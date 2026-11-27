@@ -6024,3 +6024,11 @@ Starting with the release after 0.7.0, publish the Python game SDK as `parlando-
 ## 2026-11-24 · README screenshot examples
 
 Use disposable Beacon Relay studies for participant and dashboard illustrations so the images can show a live connection, consent decision, and configured provider without participant data. The privacy figure pairs the generated final-transcript row with the external-services section. The agent figure pairs the CLI summary with outcomes from its per-session JSON files. The skill figure labels its dialogue as an example and shows output from testing, building, and checking the starter package. Refresh these figures when their controls, report fields, or CLI output change.
+
+## 2026-11-27 · Schema-typed action labels in the session timeline
+
+**Context.** The admin timeline flattened one level of each action and dumped nested values as JSON, so Night Freight's `{"type":"edit","edit":{"type":"insert_op",…}}` appeared as "**edit** edit: {…raw JSON…}".
+
+**Choice.** The server labels action bundles with the installed game's declared action `Schema` (`rust-server/src/app/timeline/action_label.rs`), applied in `session_timeline_page` after grouping so grouping stays schema-agnostic. A label is `{name, fields}`: `name` is the variant chain, with any variant whose only payload is another enum value collapsed into it (`edit › insert_op`). `fields` uses constructor notation (`op: couple(kind: boxcar, load: empty, count: 1)`). Null optional fields and a top-level `player` equal to the row's actor are omitted. The dashboard only escapes and displays the label. The raw action stays in the bundle and its events.
+
+**Tradeoffs and risks.** An installation serves one game version, but stored sessions may come from older versions. Any subvalue that does not match the current schema is therefore shown as compact JSON at that position, and an unknown top-level variant renders as plain JSON with an empty name. Strings are shown bare unless they are empty or contain notation delimiters, in which case they are JSON-quoted. Field order follows the schema declaration, not the wire object. A per-game natural-language describer (like Night Freight's replay narration) remains a possible addition and is not implemented.
