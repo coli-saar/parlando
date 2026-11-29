@@ -1,14 +1,14 @@
 import { useEffect } from "react";
 import { ParticipantApp } from "@coli-saar/parlando-client/react";
 import { GameView } from "./GameView";
-import type { Action, Completion, Observation } from "./game";
+import type { Action, Completion, Observation, View } from "./game";
 
 import "./ending.css";
 
 /** Provides the game surface and ending inside Parlando's participant lifecycle. */
 export function App() {
   return (
-    <ParticipantApp<Observation, Action, Completion>
+    <ParticipantApp<View, Action, Completion, Observation>
       renderGame={(snapshot) => <GameView snapshot={snapshot} />}
       renderCompletion={(completion) => <HotelEnding completion={completion} />}
     />

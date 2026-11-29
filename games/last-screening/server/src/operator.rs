@@ -5,7 +5,7 @@
 use crate::Screening;
 use crate::{Action, Completion, Flat, Lantern, Room, ScreeningView, Slide, POSITIONS};
 use parlando_game_sdk::agent::{
-    Agent, Definition, InitContext, Observation, RespondReason, Response, Result,
+    Agent, Definition, Delivery, InitContext, RespondReason, Response, Result,
 };
 use parlando_game_sdk::Role as PlayerRole;
 
@@ -157,8 +157,10 @@ impl ScreeningPartner {
         Ok(())
     }
 
-    /// Refreshes the view after any accepted manipulation, including its own.
-    fn observe_transition(&mut self, _: PlayerRole, _: Action, view: View) -> Result<()> {
+    /// Refreshes the view after any transition delivered to this seat: its own accepted
+    /// manipulations and partner changes that altered its view. The game sends no
+    /// observations, so the view is the only input.
+    fn observe_transition(&mut self, view: View) -> Result<()> {
         self.update_view(view);
         Ok(())
     }
@@ -210,6 +212,7 @@ impl Agent for ScreeningPartner {
     type Config = ScreeningPartnerConfig;
     type Action = Action;
     type View = ScreeningView<String>;
+    type Observation = ();
     type Completion = Completion;
 
     /// Declares compatible settings and the stable identity shared by both builds.
@@ -233,12 +236,12 @@ impl Agent for ScreeningPartner {
         Self::start(self, view.into())
     }
 
-    /// Updates the policy from the accepted action first and then any accompanying chat.
-    async fn observe(&mut self, observation: Observation<Action, Self::View>) -> Result<()> {
-        if let Some(transition) = observation.transition {
-            self.observe_transition(transition.actor, transition.action, transition.view.into())?;
+    /// Updates the policy from the new view first and then any accompanying chat.
+    async fn observe(&mut self, delivery: Delivery<(), Self::View>) -> Result<()> {
+        if let Some(transition) = delivery.transition {
+            self.observe_transition(transition.view.into())?;
         }
-        if let Some(message) = observation.message {
+        if let Some(message) = delivery.message {
             self.observe_message(message.sender, message.text)?;
         }
         Ok(())
@@ -322,15 +325,15 @@ mod tests {
                             action, message, ..
                         } = partners[index].respond().unwrap();
                         if let Some(action) = action {
+                            let before = roles.map(|seat| Screening::project(&state, seat));
                             state = Screening::apply_action(&state, &action, role).unwrap();
                             for (partner_index, recipient) in roles.into_iter().enumerate() {
-                                partners[partner_index]
-                                    .observe_transition(
-                                        role,
-                                        action,
-                                        Screening::project(&state, recipient),
-                                    )
-                                    .unwrap();
+                                let view = Screening::project(&state, recipient);
+                                // The host notifies the actor always and the partner only
+                                // when its view changed; the game sends no observations.
+                                if recipient == role || view != before[partner_index] {
+                                    partners[partner_index].observe_transition(view).unwrap();
+                                }
                             }
                         }
                         if let Some(message) = message {

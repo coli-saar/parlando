@@ -90,27 +90,22 @@ pub(super) fn bindings(destination: &Path, schema: &GameSchema) -> Result<()> {
 fn render(schema: &GameSchema) -> String {
     let mut generator = Generator {
         source: format!(
-            "{GENERATED}\n//! Compact action, seat observations, and completion for this game.\n\n"
+            "{GENERATED}\n//! Compact action, seat views and observations, and completion for this game.\n\n"
         ),
     };
     generator.root("Action", "An action accepted by the game.", &schema.action);
-    generator.root(
-        "ViewA",
-        "The private observation for seat A.",
+    generator.seat_pair(
+        ("ViewA", "ViewB"),
+        "private view",
         &schema.view_a,
+        &schema.view_b,
     );
-    if schema.view_b == schema.view_a {
-        generator.source.push_str(
-            "/// The private observation for seat B uses the same layout as seat A.\n\
-             pub type ViewB = ViewA;\n\n",
-        );
-    } else {
-        generator.root(
-            "ViewB",
-            "The private observation for seat B.",
-            &schema.view_b,
-        );
-    }
+    generator.seat_pair(
+        ("ObservationA", "ObservationB"),
+        "per-transition observation",
+        &schema.observation_a,
+        &schema.observation_b,
+    );
     generator.root(
         "Completion",
         "The shared result of a completed game.",
@@ -125,6 +120,24 @@ struct Generator {
 }
 
 impl Generator {
+    /// Emits one type per seat, aliasing seat B to seat A when both layouts agree.
+    fn seat_pair(
+        &mut self,
+        (a, b): (&str, &str),
+        what: &str,
+        a_schema: &Schema,
+        b_schema: &Schema,
+    ) {
+        self.root(a, &format!("The {what} for seat A."), a_schema);
+        if a_schema == b_schema {
+            self.source.push_str(&format!(
+                "/// The {what} for seat B uses the same layout as seat A.\npub type {b} = {a};\n\n"
+            ));
+        } else {
+            self.root(b, &format!("The {what} for seat B."), b_schema);
+        }
+    }
+
     /// Emits a public entry type, using an alias for primitives and containers.
     fn root(&mut self, name: &str, doc: &str, schema: &Schema) {
         let rust_type = self.ty(name, doc, schema);
@@ -608,6 +621,8 @@ mod tests {
             Schema::Dynamic,
             Schema::String,
             Schema::Bool,
+            Schema::I64,
+            Schema::Null,
             Schema::U64,
             Schema::Null,
         );
@@ -616,6 +631,8 @@ mod tests {
         assert!(first.contains("pub type Action = serde_json::Value;"));
         assert!(first.contains("pub type ViewA = String;"));
         assert!(first.contains("pub type ViewB = bool;"));
+        assert!(first.contains("pub type ObservationA = i64;"));
+        assert!(first.contains("pub type ObservationB = ();"));
         assert!(first.contains("pub type Completion = u64;"));
         let modified = fs::metadata(&game)?.modified()?;
         bindings(&game, &schema)?;
@@ -623,10 +640,13 @@ mod tests {
 
         let schema = GameSchema {
             view_b: schema.view_a.clone(),
+            observation_b: schema.observation_a.clone(),
             ..schema
         };
         bindings(&game, &schema)?;
-        assert!(fs::read_to_string(&game)?.contains("pub type ViewB = ViewA;"));
+        let aliased = fs::read_to_string(&game)?;
+        assert!(aliased.contains("pub type ViewB = ViewA;"));
+        assert!(aliased.contains("pub type ObservationB = ObservationA;"));
         assert_eq!(fs::read_to_string(&policy)?, "editable policy");
 
         fs::write(&game, "// Handwritten bindings\n")?;

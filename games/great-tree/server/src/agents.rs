@@ -13,7 +13,7 @@ use parlando::{
 };
 use serde_json::{json, Value};
 
-use crate::game::types::GreatTreeObservation;
+use crate::game::types::GreatTreeView;
 use crate::root_bot::RootBotAgent;
 use crate::Action;
 
@@ -24,14 +24,13 @@ impl Agent for RootBotAgent {
         Self::start(self, view.decode()?).await
     }
 
-    /// Delivers the accepted action and this seat's decoded view.
+    /// Delivers this seat's decoded view; Great Tree reports no separate observation.
     async fn observe_transition(
         &mut self,
-        actor: PlayerRole,
-        action: ComponentValue,
+        _observation: Option<ComponentValue>,
         view: ComponentValue,
     ) -> Result<()> {
-        Self::observe_transition(self, actor, action.decode()?, view.decode()?).await
+        Self::observe_transition(self, view.decode()?).await
     }
 
     /// Delivers chat without modifying game state.
@@ -82,7 +81,7 @@ impl AgentFactory for RootBotAgentFactory {
 }
 
 /// Which side of the game this agent turned out to be controlling, learned from the `role` tag
-/// on the first observation delivered to `start` — never known before that, since `AgentContext`
+/// on the first view delivered to `start` — never known before that, since `AgentContext`
 /// only carries a seat (`PlayerRole::A`/`B`), not which seat is Crown for this session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GameRole {
@@ -91,12 +90,12 @@ enum GameRole {
 }
 
 /// LLM-backed agent that plays either role without being told this game's rules. It receives
-/// exactly the same observation schema a human's client would drive its rendering from (field
+/// exactly the same view schema a human's client would drive its rendering from (field
 /// names like `sun`/`water`/`thawed`/`running`, item names like `spire`/`hand`) — that much is
 /// unavoidable for a text-only player — but it is never told the hold cap, the FIFO eviction,
 /// the frozen/thaw relationship, the win condition, or that a hidden limb–root pairing exists.
 /// It has to work all of that out the same way a human does: by acting, watching what changes
-/// (or doesn't — a rejected action produces no observation at all, exactly like a human clicking
+/// (or doesn't — a rejected action produces no view update at all, exactly like a human clicking
 /// an unresponsive gate), and talking with its partner.
 pub struct LlmAgent {
     api_key: String,
@@ -108,8 +107,9 @@ pub struct LlmAgent {
     /// no summarization or trimming is needed.
     history: Vec<Value>,
     /// Set whenever the partner does something new; cleared once this agent has considered it.
-    /// Own actions/messages echo back too (see `observe_transition`/`observe_message`) but must
-    /// not re-arm this, or the agent would keep reacting to itself and crowd out its partner.
+    /// The acceptance of this agent's own action also arrives as a view update, flagged
+    /// `own_action` by the host, and does not re-arm this, or the agent would keep reacting
+    /// to itself and crowd out its partner.
     should_consider: bool,
     last_call: Option<Instant>,
 }
@@ -135,7 +135,7 @@ impl LlmAgent {
         "You are playing a cooperative two-player exploration game with a human partner, \
 communicating over text chat. Neither of you has been told this game's rules. You must work \
 them out together, by trying things, watching what changes, and comparing notes over chat.\n\n\
-You control one side of the game; your side is named in the `role` field of every observation \
+You control one side of the game; your side is named in the `role` field of every view \
 below. You can only ever see your own side in full detail — you have no visibility into your \
 partner's side at all, except whatever they choose to tell you.\n\n\
 You have a tool called `act` that changes one property on one of your five items, and a tool \
@@ -144,14 +144,16 @@ called `message` that sends your partner a line of chat. On any turn you may cal
 sometimes the useful move is to wait and see what your partner does.\n\n\
 Since neither of you knows the rules yet, treat everything you notice as a hypothesis, not a \
 settled fact. Say things like \"I think X causes Y — want to test it?\" rather than asserting \
-confidently. If you try something and nothing in your next observation changed, that's \
+confidently. If you try something and nothing in your next view changed, that's \
 meaningful too: it likely means whatever you tried didn't work, for some reason you don't \
 understand yet. Be a curious, attentive partner: react to what your partner reports, propose \
 small experiments, and build a shared understanding together as you play. Keep messages short \
 and conversational, the way one player would actually talk to another mid-game.\n\n\
-Below is the complete history of the session so far, oldest first, as JSON: every observation \
-you've received, every action either of you has taken (and its visible effect on your side), \
-and every chat message either of you has sent. Decide what to do next."
+Below is the complete history of the session so far, oldest first, as JSON: every view of your \
+side you've received, every action you attempted, and every chat message either of you has \
+sent. You are never shown your partner's actions, only how your own side changed; a new view \
+may therefore mean your partner did something, or that your own action took effect. Decide \
+what to do next."
             .to_string()
     }
 
@@ -257,8 +259,8 @@ and every chat message either of you has sent. Decide what to do next."
 
     /// Turns one OpenAI response into an optional agent response, recording this agent's own
     /// attempted action/message into the transcript immediately — an accepted action will also
-    /// arrive later via `observe_transition`, but a rejected one never will (see the struct
-    /// doc), so this is the only record this agent gets of having tried at all.
+    /// be followed by a view update via `observe_transition`, but a rejected one never will
+    /// (see the struct doc), so this is the only record this agent gets of having tried.
     fn build_response(&mut self, raw: &Value) -> Result<Option<Response<Action>>> {
         let message = raw
             .get("choices")
@@ -323,31 +325,24 @@ and every chat message either of you has sent. Decide what to do next."
 }
 
 impl LlmAgent {
-    async fn start(&mut self, initial_observation: GreatTreeObservation) -> Result<()> {
-        self.game_role = Some(match &initial_observation {
-            GreatTreeObservation::Crown { .. } => GameRole::Crown,
-            GreatTreeObservation::Root { .. } => GameRole::Root,
+    /// Learns which side this seat plays from the first view and records it.
+    async fn start(&mut self, initial_view: GreatTreeView) -> Result<()> {
+        self.game_role = Some(match &initial_view {
+            GreatTreeView::Crown { .. } => GameRole::Crown,
+            GreatTreeView::Root { .. } => GameRole::Root,
         });
         self.history
-            .push(json!({"event": "start", "observation": initial_observation}));
+            .push(json!({"event": "start", "view": initial_view}));
         self.should_consider = true;
         Ok(())
     }
 
-    async fn observe_transition(
-        &mut self,
-        actor: PlayerRole,
-        action: Action,
-        observation: GreatTreeObservation,
-    ) -> Result<()> {
-        let is_own = actor == self.own_role;
-        self.history.push(json!({
-            "event": "action",
-            "actor": if is_own { "you" } else { "partner" },
-            "action": action,
-            "observation": observation,
-        }));
-        if !is_own {
+    /// Records the updated view. The partner's action is never delivered, so the agent can
+    /// only notice that its view changed. The acceptance of this agent's own action
+    /// (`own_action`) does not re-arm consideration; a partner-driven update does.
+    async fn observe_transition(&mut self, view: GreatTreeView, own_action: bool) -> Result<()> {
+        self.history.push(json!({"event": "view_update", "view": view}));
+        if !own_action {
             self.should_consider = true;
         }
         Ok(())
@@ -399,14 +394,17 @@ impl Agent for LlmAgent {
         Self::start(self, view.decode()?).await
     }
 
-    /// Delivers the accepted action and this seat's decoded view.
-    async fn observe_transition(
-        &mut self,
-        actor: PlayerRole,
-        action: ComponentValue,
-        view: ComponentValue,
-    ) -> Result<()> {
-        Self::observe_transition(self, actor, action.decode()?, view.decode()?).await
+    /// Delivers this seat's decoded view and whether it accepts the agent's own action, then
+    /// any chat; Great Tree reports no separate observation.
+    async fn observe(&mut self, delivery: parlando::agent::Delivery) -> Result<()> {
+        if let Some(transition) = delivery.transition {
+            Self::observe_transition(self, transition.view.decode()?, transition.own_action)
+                .await?;
+        }
+        if let Some(message) = delivery.message {
+            Self::observe_message(self, message.sender, message.text).await?;
+        }
+        Ok(())
     }
 
     /// Delivers chat without modifying game state.
@@ -517,6 +515,74 @@ mod tests {
         };
         tree.step(PlayerRole::A, action.decode().unwrap()).unwrap();
         assert_eq!(message, "I lit Hook.");
+    }
+
+    /// Builds a Crown view with no sun or water.
+    fn dark_crown_view() -> GreatTreeView {
+        use crate::game::types::LimbView;
+        GreatTreeView::Crown {
+            limbs: crate::LimbId::ALL.map(|id| LimbView {
+                id,
+                sun: false,
+                water: false,
+            }),
+        }
+    }
+
+    /// A view update from the partner re-arms the LLM agent, is recorded as a view, and
+    /// carries no action or actor in the transcript.
+    #[tokio::test]
+    async fn partner_driven_view_update_rearms_consideration_without_an_action() {
+        let mut agent = LlmAgent::new(PlayerRole::A, String::new(), "test".into());
+        agent.start(dark_crown_view()).await.unwrap();
+        agent.should_consider = false;
+
+        agent.observe_transition(dark_crown_view(), false).await.unwrap();
+
+        assert!(agent.should_consider);
+        let entry = agent.history.last().unwrap();
+        assert_eq!(entry["event"], "view_update");
+        assert!(entry.get("action").is_none() && entry.get("actor").is_none());
+    }
+
+    /// The view update that accepts the agent's own action is recorded but does not make the
+    /// agent react to itself; a later partner-driven update does.
+    #[tokio::test]
+    async fn own_acceptance_does_not_rearm_consideration_but_later_updates_do() {
+        let mut agent = LlmAgent::new(PlayerRole::A, String::new(), "test".into());
+        agent.start(dark_crown_view()).await.unwrap();
+        let reply = json!({"choices": [{"message": {"tool_calls": [
+            {"function": {"name": "act", "arguments": r#"{"limb":"hook","lit":true}"#}}
+        ]}}]});
+        agent.build_response(&reply).unwrap().unwrap();
+        agent.should_consider = false;
+
+        agent.observe_transition(dark_crown_view(), true).await.unwrap();
+        assert!(!agent.should_consider, "own acceptance must not re-arm");
+        assert_eq!(agent.history.last().unwrap()["event"], "view_update");
+
+        agent.observe_transition(dark_crown_view(), false).await.unwrap();
+        assert!(agent.should_consider, "a partner update re-arms");
+    }
+
+    /// The component-host entry point decodes the view of a delivery without an observation
+    /// and re-arms only for partner transitions, also after a rejected own action.
+    #[tokio::test]
+    async fn host_delivery_distinguishes_own_acceptance_from_partner_updates() {
+        let mut agent = LlmAgent::new(PlayerRole::A, String::new(), "test".into());
+        let delivery = |own_action| parlando::agent::Delivery {
+            transition: Some(parlando::agent::Transition {
+                observation: None,
+                view: ComponentValue::from_typed(&dark_crown_view()).unwrap(),
+                own_action,
+            }),
+            message: None,
+        };
+        agent.should_consider = false;
+        Agent::observe(&mut agent, delivery(true)).await.unwrap();
+        assert!(!agent.should_consider);
+        Agent::observe(&mut agent, delivery(false)).await.unwrap();
+        assert!(agent.should_consider);
     }
 
     #[test]

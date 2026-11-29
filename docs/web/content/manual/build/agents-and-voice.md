@@ -4,7 +4,7 @@ title: Attach a remote agent
 
 # Attach a remote agent
 
-An agent occupies one player role. It receives that role's observations and sends the same actions a human can submit. Use a service that implements the action and observation types of the exact game build you are studying.
+An agent occupies one player role. It receives that role's views and observations and sends the same actions a human can submit; it never receives either player's actions. Use a service that implements the action, view, and observation types of the exact game build you are studying.
 
 This page uses the Python gRPC SDK. For a Rust policy running inside the
 Parlando host, [build an agent ZIP](packages/#build-an-agent-zip) and upload
@@ -29,14 +29,14 @@ from parlando_agent_sdk import Agent, Response, serve
 
 
 class BeaconAgent(Agent):
-    async def start(self, observation):
-        self.observation = observation
+    async def start(self, view):
+        self.view = view
 
-    async def observe_transition(self, actor, action, observation):
-        self.observation = observation
+    async def observe_transition(self, observation, view):
+        self.view = view
 
     async def respond(self, _available_actions=None):
-        if self.observation.get("your_turn"):
+        if self.view.get("your_turn"):
             return Response.action({"ticks": 1})
         return None
 

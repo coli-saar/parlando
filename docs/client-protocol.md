@@ -16,7 +16,7 @@ More precisely, `Waiting`, `Active`, and `Paused` may transition to `Ended`. `En
 
 - `Registered` means the authenticated participant has no session.
 - `Waiting` contains the assigned session, role, and presence snapshot.
-- `Active` additionally contains the role-specific observation and available actions.
+- `Active` additionally contains the role's `view` and available actions.
 - `Paused` retains the game view and supplies a structured pause reason. Meaningful game input is rejected.
 - `Ended` contains one immutable, recipient-specific result, including any recruitment handoff.
 
@@ -38,18 +38,26 @@ All participant-bound HTTP requests use `Authorization: Bearer <participant cred
 
 ## Game WebSocket
 
-Obtain a one-use connection plan from `POST /api/sessions/{public_session_id}/game-session`, then open the returned URL with its token. Server envelopes use `protocol_version: 2`.
+Obtain a one-use connection plan from `POST /api/sessions/{public_session_id}/game-session`, then open the returned URL with its token. Server envelopes use `protocol_version: 3`.
 
-The server begins every connection with a targeted `participant_state` snapshot. It sends another full snapshot whenever lifecycle changes. Accepted game actions may use compact `transition` deltas between snapshots. Other non-lifecycle payloads are `message`, `presence`, `voice_status`, `action_rejected`, and `error`.
+The server begins every connection with a targeted `participant_state` snapshot. It sends another full snapshot whenever lifecycle changes. Between snapshots, accepted transitions arrive as `transition` deltas. Other non-lifecycle payloads are `message`, `presence`, `voice_status`, `action_rejected`, and `error`.
 
 Clients may send only:
 
 - `ready`
-- `action`
+- `action`, with the game action and a client-chosen `submission_id`
 - `message` for participant-authored text in typed mode. Sending it in speech mode returns a nonfatal `typed_messages_disabled` error.
 - `heartbeat`
 
 Explicit leave is HTTP-only. Unknown protocol versions or message variants are errors.
+
+### Transitions and submissions
+
+A `transition` tells one role what it perceives of one accepted transition. It contains the role's resulting `view` and, when the game reported one, its `observation`. The `observation` field is present exactly when the game reported an observation, so a present `null` is a valid observation of a unit type and differs from an absent field. A transition never contains the submitted action or the actor. See [Design principles](design-principles.md#one-authoritative-state-role-safe-views-and-observations) for when a role is notified.
+
+Every `action` receives exactly one answer on the submitter's socket: the `transition` that accepts it, carrying the same `submission_id`, or an `action_rejected` with that `submission_id` and a reason `code`. Rejections include game-rule codes from `step` and host checks such as `session_complete`, `participant_not_active`, `invalid_action`, and `action_too_large`. The other role's copy of a transition has `submission_id: null`, so it cannot count the submitter's attempts. Submission numbers are scoped to one socket. If the socket closes first, the answer is lost; the reconnect snapshot's view is authoritative, and the client must not resubmit on the assumption that the action failed.
+
+The standard client assigns submission numbers itself. A game calls `snapshot.act(action)` and receives a promise of `{ status: "accepted", observation? }`, `{ status: "rejected", code }`, or `{ status: "superseded" }`. The last means that the action was not sent or that its connection was replaced before an answer arrived.
 
 ## Session and participant terminal data
 

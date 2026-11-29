@@ -30,7 +30,7 @@ Use a different parent directory if you already created the Rust starter there. 
 
 ## Define the task before changing the browser
 
-Decide what each role may observe and what its actions can do. For example, if player A has a private clue, put it in A's view and keep it out of B's view and shared completion data. The browser receives its own role's observation. The server checks every proposed action in the component, including actions a participant submits outside the visible controls.
+Decide what each role may know, what each role notices of the other's actions, and what its actions can do. For example, if player A has a private clue, put it in A's view and keep it out of B's view and shared completion data. If B should notice that A moved, return an observation for B from `step`; if A's action is private, return none and leave B's view unchanged, and B is not notified at all. Players never receive actions themselves. The browser receives its own role's view and observations. The server checks every proposed action in the component, including actions a participant submits outside the visible controls.
 
 Use the session seed for any randomized task setup. An invalid action should leave the state and its random sequence unchanged. This lets Parlando reconstruct a recorded play-through from its seed and accepted actions. Use the SDK's checkpoint support if you need to save additional state for recovery.
 

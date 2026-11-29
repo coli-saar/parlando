@@ -80,18 +80,13 @@ impl Agent for RecordingObservationsAgent {
 
     async fn observe_transition(
         &mut self,
-        actor: PlayerRole,
-        action: ComponentValue,
-        resulting_observation: ComponentValue,
+        observation: Option<ComponentValue>,
+        view: ComponentValue,
     ) -> Result<()> {
-        let action: TinyAction = action.decode()?;
-        let resulting_observation: TinyObservation = resulting_observation.decode()?;
-        self.observations.lock().unwrap().push(format!(
-            "action:{}:{}:{}",
-            actor.as_str(),
-            action.finish,
-            resulting_observation.done
-        ));
+        self.observations
+            .lock()
+            .unwrap()
+            .push(describe_transition(observation, view)?);
         Ok(())
     }
 
@@ -147,14 +142,13 @@ pub(super) struct SequencedDecisionAgent {
 impl Agent for SequencedDecisionAgent {
     async fn observe_transition(
         &mut self,
-        actor: PlayerRole,
-        _action: ComponentValue,
-        _resulting_observation: ComponentValue,
+        _observation: Option<ComponentValue>,
+        _view: ComponentValue,
     ) -> Result<()> {
         self.log
             .lock()
             .unwrap()
-            .push(format!("observe_transition:{}", actor.as_str()));
+            .push("observe_transition".to_owned());
         Ok(())
     }
 

@@ -1,10 +1,10 @@
-use parlando_game_sdk::{Rejection as ActionRejection, Role as PlayerRole};
+use parlando_game_sdk::{Observed, Rejection as ActionRejection, Role as PlayerRole};
 
 use super::bijection;
 use super::ids::{LimbId, RootId};
 use super::mechanics::{apply_set_flow, apply_set_sun, flowered, running, thawed, FlowRejection};
 use super::types::{
-    GreatTreeAction, GreatTreeCompletion, GreatTreeConfig, GreatTreeObservation, GreatTreeState,
+    GreatTreeAction, GreatTreeCompletion, GreatTreeConfig, GreatTreeView, GreatTreeState,
     LimbView, RootView,
 };
 
@@ -67,7 +67,7 @@ impl GreatTree {
     }
 
     /// Projects the corresponding Crown or Root controls from either seat.
-    fn observation(state: &GreatTreeState, role: PlayerRole) -> GreatTreeObservation {
+    fn view_for(state: &GreatTreeState, role: PlayerRole) -> GreatTreeView {
         if role == state.crown_seat.role() {
             let mut limbs = [LimbView {
                 id: LimbId::Spire,
@@ -81,7 +81,7 @@ impl GreatTree {
                     water: state.limb_water[limb.index()],
                 };
             }
-            GreatTreeObservation::Crown { limbs }
+            GreatTreeView::Crown { limbs }
         } else {
             let mut roots = [RootView {
                 id: RootId::Hand,
@@ -95,7 +95,7 @@ impl GreatTree {
                     running: running(state, root),
                 };
             }
-            GreatTreeObservation::Root { roots }
+            GreatTreeView::Root { roots }
         }
     }
 
@@ -117,8 +117,11 @@ impl GreatTree {
 impl parlando_game_sdk::Game for GreatTree {
     type Config = GreatTreeConfig;
     type Action = GreatTreeAction;
-    type ViewA<'a> = GreatTreeObservation;
-    type ViewB<'a> = GreatTreeObservation;
+    type ViewA<'a> = GreatTreeView;
+    type ViewB<'a> = GreatTreeView;
+    /// Neither seat ever perceives an action directly; see `step`.
+    type ObservationA = ();
+    type ObservationB = ();
     type Completion<'a> = GreatTreeCompletion;
     type Metadata<'a> = ();
 
@@ -129,20 +132,32 @@ impl parlando_game_sdk::Game for GreatTree {
         })
     }
 
-    /// Validates and applies one operation before emitting new observations.
-    fn step(&mut self, actor: PlayerRole, action: Self::Action) -> Result<(), ActionRejection> {
+    /// Validates and applies one operation.
+    ///
+    /// Visibility rule: no action is observed by either seat, because the game's whole
+    /// puzzle is that Crown and Root cannot see which of their partner's controls was used
+    /// and must talk to learn the hidden limb-root pairing. Each seat perceives the
+    /// consequences of a partner action only through its own view: Crown's `SetSun` thaws
+    /// or freezes a root (changing Root's `thawed`/`running` flags) and Root's `SetFlow`
+    /// waters or dries a limb (changing Crown's `water` flags). The host therefore notifies
+    /// the partner exactly when its view changed, and a no-op partner action reaches nobody.
+    fn step(
+        &mut self,
+        actor: PlayerRole,
+        action: Self::Action,
+    ) -> Result<Observed<(), ()>, ActionRejection> {
         self.state = Self::apply_action(&self.state, &action, actor)?;
-        Ok(())
+        Ok(Observed::none())
     }
 
     /// Projects information visible to the first seat.
     fn view_a(&self) -> Self::ViewA<'_> {
-        Self::observation(&self.state, PlayerRole::A)
+        Self::view_for(&self.state, PlayerRole::A)
     }
 
     /// Projects information visible to the second seat.
     fn view_b(&self) -> Self::ViewB<'_> {
-        Self::observation(&self.state, PlayerRole::B)
+        Self::view_for(&self.state, PlayerRole::B)
     }
 
     /// Reports the game-defined success outcome when reached.
@@ -214,17 +229,17 @@ mod tests {
     #[test]
     fn crown_observation_never_contains_the_string_bijection() {
         let state = init(&config(), 1);
-        let obs = GreatTree::observation(&state, PlayerRole::A);
+        let obs = GreatTree::view_for(&state, PlayerRole::A);
         let json = serde_json::to_string(&obs).unwrap().to_lowercase();
         assert!(!json.contains("bijection"));
-        assert!(matches!(obs, GreatTreeObservation::Crown { .. }));
+        assert!(matches!(obs, GreatTreeView::Crown { .. }));
     }
 
     #[test]
     fn root_observation_never_contains_limb_data() {
         let state = init(&config(), 1);
-        let obs = GreatTree::observation(&state, PlayerRole::B);
-        assert!(matches!(obs, GreatTreeObservation::Root { .. }));
+        let obs = GreatTree::view_for(&state, PlayerRole::B);
+        assert!(matches!(obs, GreatTreeView::Root { .. }));
     }
 
     #[test]
@@ -261,12 +276,12 @@ mod tests {
     fn default_config_makes_crown_player_a() {
         let state = init(&config(), 1);
         assert!(matches!(
-            GreatTree::observation(&state, PlayerRole::A),
-            GreatTreeObservation::Crown { .. }
+            GreatTree::view_for(&state, PlayerRole::A),
+            GreatTreeView::Crown { .. }
         ));
         assert!(matches!(
-            GreatTree::observation(&state, PlayerRole::B),
-            GreatTreeObservation::Root { .. }
+            GreatTree::view_for(&state, PlayerRole::B),
+            GreatTreeView::Root { .. }
         ));
     }
 
@@ -278,12 +293,12 @@ mod tests {
         let state = init(&config, 1);
 
         assert!(matches!(
-            GreatTree::observation(&state, PlayerRole::B),
-            GreatTreeObservation::Crown { .. }
+            GreatTree::view_for(&state, PlayerRole::B),
+            GreatTreeView::Crown { .. }
         ));
         assert!(matches!(
-            GreatTree::observation(&state, PlayerRole::A),
-            GreatTreeObservation::Root { .. }
+            GreatTree::view_for(&state, PlayerRole::A),
+            GreatTreeView::Root { .. }
         ));
 
         // SetSun now belongs to B, not A.
@@ -324,6 +339,171 @@ mod tests {
             .code(),
             "wrong_role"
         );
+    }
+
+    /// Builds a started game plus the dealt starting limb and an unlit, non-starting limb
+    /// together with its paired root, so tests never hardcode the seeded pairing.
+    fn started_game(
+        crown_seat: Option<CrownSeat>,
+    ) -> (GreatTree, LimbId, LimbId, RootId) {
+        use parlando_game_sdk::Game;
+        let game = GreatTree::init(GreatTreeConfig { crown_seat }, 5).unwrap();
+        let starting = game.state.sun_holds[0];
+        let other = LimbId::ALL
+            .iter()
+            .copied()
+            .find(|&limb| limb != starting)
+            .unwrap();
+        let root = game.state.bijection[other.index()];
+        (game, starting, other, root)
+    }
+
+    /// Returns the Root seat's current `RootView` for `root`.
+    fn root_entry(view: GreatTreeView, root: RootId) -> RootView {
+        match view {
+            GreatTreeView::Root { roots } => roots.into_iter().find(|r| r.id == root).unwrap(),
+            GreatTreeView::Crown { .. } => panic!("expected a Root view"),
+        }
+    }
+
+    /// Returns the Crown seat's current `LimbView` for `limb`.
+    fn limb_entry(view: GreatTreeView, limb: LimbId) -> LimbView {
+        match view {
+            GreatTreeView::Crown { limbs } => limbs.into_iter().find(|l| l.id == limb).unwrap(),
+            GreatTreeView::Root { .. } => panic!("expected a Crown view"),
+        }
+    }
+
+    #[test]
+    fn crown_sun_action_is_observed_by_nobody_but_thaws_the_roots_view() {
+        use parlando_game_sdk::Game;
+        let (mut game, _, limb, root) = started_game(None);
+        let root_before = game.view_b();
+        assert!(!root_entry(root_before.clone(), root).thawed);
+
+        let observed = game
+            .step(PlayerRole::A, GreatTreeAction::SetSun { limb, lit: true })
+            .unwrap();
+
+        assert_eq!(observed, Observed::none(), "no seat observes the action");
+        let root_after = game.view_b();
+        assert_ne!(root_before, root_after, "Root's view carries the consequence");
+        assert!(root_entry(root_after, root).thawed);
+    }
+
+    #[test]
+    fn root_flow_action_is_observed_by_nobody_but_waters_the_crowns_view() {
+        use parlando_game_sdk::Game;
+        let (mut game, _, limb, root) = started_game(None);
+        game.step(PlayerRole::A, GreatTreeAction::SetSun { limb, lit: true })
+            .unwrap();
+        let crown_before = game.view_a();
+        assert!(!limb_entry(crown_before.clone(), limb).water);
+
+        let observed = game
+            .step(PlayerRole::B, GreatTreeAction::SetFlow { root, open: true })
+            .unwrap();
+
+        assert_eq!(observed, Observed::none(), "no seat observes the action");
+        let crown_after = game.view_a();
+        assert_ne!(crown_before, crown_after, "Crown's view carries the consequence");
+        assert!(limb_entry(crown_after, limb).water);
+        assert!(root_entry(game.view_b(), root).running);
+    }
+
+    #[test]
+    fn crown_removing_sun_dries_the_limb_and_refreezes_the_root_without_an_observation() {
+        use parlando_game_sdk::Game;
+        let (mut game, starting, _, _) = started_game(None);
+        let root = game.state.bijection[starting.index()];
+        assert!(root_entry(game.view_b(), root).running);
+
+        let observed = game
+            .step(
+                PlayerRole::A,
+                GreatTreeAction::SetSun {
+                    limb: starting,
+                    lit: false,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(observed, Observed::none());
+        let view = root_entry(game.view_b(), root);
+        assert!(!view.thawed && !view.running);
+    }
+
+    #[test]
+    fn private_noop_actions_leave_the_partners_view_unchanged() {
+        use parlando_game_sdk::Game;
+        let (mut game, starting, _, _) = started_game(None);
+        let starting_root = game.state.bijection[starting.index()];
+
+        // Crown re-lights the already lit starting limb: nothing changes for Root.
+        let root_before = game.view_b();
+        let observed = game
+            .step(
+                PlayerRole::A,
+                GreatTreeAction::SetSun {
+                    limb: starting,
+                    lit: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(observed, Observed::none());
+        assert_eq!(game.view_b(), root_before);
+
+        // Root re-opens the already running starting root: nothing changes for Crown.
+        let crown_before = game.view_a();
+        let observed = game
+            .step(
+                PlayerRole::B,
+                GreatTreeAction::SetFlow {
+                    root: starting_root,
+                    open: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(observed, Observed::none());
+        assert_eq!(game.view_a(), crown_before);
+    }
+
+    #[test]
+    fn rejected_flow_action_changes_no_view() {
+        use parlando_game_sdk::Game;
+        let (mut game, _, _, frozen_root) = started_game(None);
+        let (crown, root) = (game.view_a(), game.view_b());
+        let error = game
+            .step(
+                PlayerRole::B,
+                GreatTreeAction::SetFlow {
+                    root: frozen_root,
+                    open: true,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "root_frozen");
+        assert_eq!((game.view_a(), game.view_b()), (crown, root));
+    }
+
+    #[test]
+    fn visibility_follows_the_seat_that_is_crown() {
+        use parlando_game_sdk::Game;
+        let (mut game, _, limb, root) = started_game(Some(CrownSeat::B));
+        let root_before = game.view_a();
+        let observed = game
+            .step(PlayerRole::B, GreatTreeAction::SetSun { limb, lit: true })
+            .unwrap();
+        assert_eq!(observed, Observed::none());
+        assert_ne!(game.view_a(), root_before, "seat A is Root and sees the thaw");
+        assert!(root_entry(game.view_a(), root).thawed);
+
+        let crown_before = game.view_b();
+        let observed = game
+            .step(PlayerRole::A, GreatTreeAction::SetFlow { root, open: true })
+            .unwrap();
+        assert_eq!(observed, Observed::none());
+        assert_ne!(game.view_b(), crown_before, "seat B is Crown and sees the water");
     }
 
     #[test]

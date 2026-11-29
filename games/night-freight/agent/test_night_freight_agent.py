@@ -10,7 +10,7 @@ import copy
 import json
 from pathlib import Path
 
-from parlando_agent_sdk import Context, Reason, wire_value
+from parlando_agent_sdk import NO_OBSERVATION, Context, Reason
 
 from night_freight_agent import (
     MAX_RETRIES,
@@ -27,6 +27,19 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "server" / "examples"
 def view(name: str) -> dict:
     """Loads a generated example view from the game's tests."""
     return json.loads((EXAMPLES / name).read_text())
+
+
+def wire_value(value):
+    """Mimics the remote-agent wire, which carries every number as a double."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return float(value)
+    if isinstance(value, list):
+        return [wire_value(v) for v in value]
+    if isinstance(value, dict):
+        return {k: wire_value(v) for k, v in value.items()}
+    return value
 
 
 class StubLlm:
@@ -63,24 +76,41 @@ def test_replay_and_continue_are_automatic_without_the_model():
     agent = make(llm, first_view="view-routing-after-run.json")
     assert decide(agent).action == {"type": "replay_finished"}
     done = view("view-freight-scenario-done.json")
-    asyncio.run(agent.observe_transition("A", {"type": "continue"}, done))
+    asyncio.run(agent.observe_transition(NO_OBSERVATION, done))
     assert decide(agent).action == {"type": "continue"}
     assert llm.calls == []
 
 
-def test_partner_edit_payload_never_reaches_the_model():
+def test_partner_readiness_arrives_through_the_view_only():
+    """The agent hears of the partner's readiness from its view, with no action."""
     llm = StubLlm(LlmReply("Hello."))
     agent = make(llm)
-    secret = {
-        "type": "edit",
-        "edit": {"type": "insert_op", "engine": "E77", "stop": 0, "index": 0,
-                 "op": {"type": "deliver", "order": "O77"}},
-    }
-    asyncio.run(agent.observe_transition("A", secret, view("view-routing-planning.json")))
-    assert decide(agent).message == "Hello."
-    system, user = llm.calls[0]
-    assert "E77" not in system + user and "O77" not in system + user
+    ready = copy.deepcopy(view("view-routing-planning.json"))
+    ready["ready"]["partner"] = True
+    asyncio.run(agent.observe_transition(NO_OBSERVATION, ready))
+    assert agent.view["ready"]["partner"] is True
     assert agent.queue == [] and agent.pending_event is None
+    decide(agent)
+    system, _ = llm.calls[0]
+    assert '"partner": true' in system
+
+
+def test_observe_stores_the_view_whatever_the_observation_value():
+    """Whether the sentinel or the unit observation arrives, only the view is kept."""
+    agent = make(StubLlm(LlmReply("Hi.")))
+    changed = copy.deepcopy(view("view-routing-planning.json"))
+    changed["ready"]["partner"] = True
+    asyncio.run(agent.observe_transition(None, changed))
+    assert agent.view["ready"]["partner"] is True
+    assert agent.queue == [] and agent.pending_event is None
+
+
+def test_the_agent_defines_no_action_hook():
+    """Nothing in the agent can read a partner action: its delivery has no such field."""
+    import inspect
+
+    parameters = list(inspect.signature(NightFreightAgent.observe_transition).parameters)
+    assert parameters == ["self", "observation", "view"]
 
 
 def test_prompt_holds_only_the_own_role():
@@ -154,6 +184,6 @@ def test_model_failure_is_reported_once_and_does_not_crash():
 
 def test_views_survive_the_double_precision_wire():
     agent = make(StubLlm(LlmReply("Hi.")))
-    asyncio.run(agent.observe_transition("A", {}, wire_value(view("view-routing-planning.json"))))
+    asyncio.run(agent.observe_transition(NO_OBSERVATION, wire_value(view("view-routing-planning.json"))))
     assert agent.view["runs_used"] == 0 and isinstance(agent.view["runs_used"], int)
     assert '"hour": 3.0' not in build_system_prompt(agent.view)

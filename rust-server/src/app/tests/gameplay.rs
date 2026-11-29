@@ -14,7 +14,7 @@ async fn websocket_rejects_actions_until_both_players_are_connected() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": false}}),
+        json!({"type": "action", "action": {"finish": false}, "submission_id": 1}),
     )
     .await;
     let error = read_ws_type(&mut socket_a, "action_rejected").await;
@@ -60,12 +60,13 @@ async fn oversized_action_rejection_is_bounded_and_analyzable() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"padding": "x".repeat(5_000)}}),
+        json!({"type": "action", "action": {"padding": "x".repeat(5_000)}, "submission_id": 1}),
     )
     .await;
-    let error = read_ws_type(&mut socket_a, "error").await;
+    let error = read_ws_type(&mut socket_a, "action_rejected").await;
     assert_eq!(error["code"], "action_too_large");
-    assert_no_ws_type(&mut socket_b, "error").await;
+    assert_eq!(error["submission_id"], 1);
+    assert_no_ws_type(&mut socket_b, "action_rejected").await;
 
     let (export_status, export) = admin_json_request(
         router,
@@ -120,7 +121,7 @@ async fn recorded_session_reconstructs_without_per_action_states() {
     let _message_b = read_ws_type(&mut socket_b, "message").await;
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let _completed = read_participant_state(&mut socket_a, "ended").await;
@@ -164,13 +165,15 @@ async fn recorded_session_reconstructs_without_per_action_states() {
     assert_eq!(replay_status, StatusCode::OK);
     assert_eq!(replay["roles"]["A"].as_array().unwrap().len(), 3);
     assert_eq!(replay["roles"]["B"].as_array().unwrap().len(), 3);
-    assert_eq!(replay["roles"]["A"][0]["observation"]["done"], false);
+    assert_eq!(replay["roles"]["A"][0]["view"]["done"], false);
     assert_eq!(
         replay["roles"]["A"][1]["conversation"][0]["text"],
         "replay hello"
     );
-    assert_eq!(replay["roles"]["A"][2]["observation"]["done"], true);
-    assert_eq!(replay["roles"]["A"][2]["transition"]["actor"], "A");
+    assert_eq!(replay["roles"]["A"][2]["view"]["done"], true);
+    // Replay mirrors what the role perceived: no actor, no action.
+    assert_eq!(replay["roles"]["A"][2]["transition"], json!({}));
+    assert_eq!(replay["roles"]["B"][2]["view"]["done"], true);
     let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
     sqlx::query(
         "update session_events set game_state_json = ?
@@ -210,7 +213,7 @@ async fn human_human_game_accepts_actions_after_second_human_connects() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": false}}),
+        json!({"type": "action", "action": {"finish": false}, "submission_id": 1}),
     )
     .await;
     let waiting_error = read_ws_type(&mut socket_a, "action_rejected").await;
@@ -224,7 +227,7 @@ async fn human_human_game_accepts_actions_after_second_human_connects() {
     let _assigned_b = read_participant_state(&mut socket_b, "active").await;
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let completed = read_participant_state(&mut socket_a, "ended").await;
@@ -260,22 +263,28 @@ async fn websocket_accepts_actions_chat_completion_and_persists_state_changes() 
     assert_eq!(chat_a["message"]["text"], "hello from A");
     assert_eq!(chat_b["message"]["input"], "text");
 
+    // A signal leaves both views unchanged: the actor gets its acceptance, and the partner
+    // gets exactly the game's observation. Neither learns the action or the actor.
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": false}}),
+        json!({"type": "action", "action": {"signal": "ping"}, "submission_id": 7}),
     )
     .await;
     let state_a = read_ws_type(&mut socket_a, "transition").await;
     let state_b = read_ws_type(&mut socket_b, "transition").await;
-    assert_eq!(state_a["actor"], "A");
-    assert_eq!(state_b["actor"], "A");
-    assert_eq!(state_a["action"]["finish"], false);
-    assert_eq!(state_b["action"], state_a["action"]);
-    assert_eq!(state_a["observation"]["done"], false);
+    assert_eq!(state_a["submission_id"], 7);
+    assert!(state_a["observation"].is_null());
+    assert!(state_b["submission_id"].is_null());
+    assert_eq!(state_b["observation"], "ping");
+    for packet in [&state_a, &state_b] {
+        assert!(packet.get("actor").is_none() && packet.get("action").is_none());
+    }
+    assert_eq!(state_a["view"]["done"], false);
+    assert_eq!(state_b["view"]["role"], "B");
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let completed_a = read_participant_state(&mut socket_a, "ended").await;
@@ -333,7 +342,7 @@ async fn loss_completion_is_broadcast_and_exported() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let completed = read_participant_state(&mut socket_a, "ended").await;
@@ -388,14 +397,14 @@ async fn completed_rooms_reject_late_game_channel_input() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let _completed_a = read_participant_state(&mut socket_a, "ended").await;
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": false}}),
+        json!({"type": "action", "action": {"finish": false}, "submission_id": 1}),
     )
     .await;
     let action_error = read_ws_type(&mut socket_a, "action_rejected").await;

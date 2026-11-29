@@ -2,7 +2,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use parlando_game_sdk::{export, Game, GameValue, Rejection, Role};
+use parlando_game_sdk::{export, Game, GameValue, Observed, Rejection, Role};
 
 /// The input cases for a normal transition and a transition with a broken view.
 #[derive(GameValue)]
@@ -23,6 +23,8 @@ impl Game for Fixture {
     type Action = Action;
     type ViewA<'a> = f64;
     type ViewB<'a> = u64;
+    type ObservationA = ();
+    type ObservationB = ();
     type Completion<'a> = ();
     type Metadata<'a> = ();
 
@@ -35,10 +37,10 @@ impl Game for Fixture {
     }
 
     /// Commits an increment before the SDK tries to encode either view.
-    fn step(&mut self, _: Role, action: Action) -> Result<(), Rejection> {
+    fn step(&mut self, _: Role, action: Action) -> Result<Observed<(), ()>, Rejection> {
         self.count += 1;
         self.invalid_view = matches!(action, Action::InvalidView);
-        Ok(())
+        Ok(Observed::none())
     }
 
     /// Produces a non-finite float if the action injected an encoding failure.

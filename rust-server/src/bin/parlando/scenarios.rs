@@ -2,7 +2,7 @@
 
 use anyhow::{ensure, Context, Result};
 use parlando::{
-    component::{ComponentValue, GameFrame, GameSession, LoadedGame},
+    component::{ComponentValue, GameFrame, GameSession, LoadedGame, Step},
     PlayerRole,
 };
 use serde::Deserialize;
@@ -58,19 +58,72 @@ impl Frame {
     }
 }
 
+/// What one role is sent about an accepted action: `None` when it perceives nothing.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Notice {
+    /// The game's observation for the role; absent when the game reported none.
+    #[serde(default, deserialize_with = "present_completion")]
+    observation: Option<Value>,
+}
+
+/// Expected notices for both roles after one accepted action.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Notices {
+    a: Option<Notice>,
+    b: Option<Notice>,
+}
+
+impl Notices {
+    /// Captures what the host would send each role, using the runtime's notification rule.
+    fn capture(step: &Step, actor: PlayerRole) -> Result<Self> {
+        let notice = |role| {
+            step.notice(actor, role)
+                .map(|notice| {
+                    Ok::<_, anyhow::Error>(Notice {
+                        observation: notice.observation.map(serde_json::to_value).transpose()?,
+                    })
+                })
+                .transpose()
+        };
+        Ok(Self {
+            a: notice(PlayerRole::A)?,
+            b: notice(PlayerRole::B)?,
+        })
+    }
+
+    /// Compares each role's expected notice with the one the host would send.
+    fn verify(&self, actual: &Self) -> Result<()> {
+        for (role, expected, observed) in [
+            (PlayerRole::A, &self.a, &actual.a),
+            (PlayerRole::B, &self.b, &actual.b),
+        ] {
+            ensure!(
+                observed == expected,
+                "role {} notice: expected {expected:?}, got {observed:?}",
+                role.as_str()
+            );
+        }
+        Ok(())
+    }
+}
+
 /// A committed frame and its private transition data from one accepted action.
 #[derive(Debug, PartialEq)]
 struct Accepted {
     frame: Frame,
+    notices: Notices,
     metadata: Option<Value>,
 }
 
 impl Accepted {
     /// Captures all observable outputs of an accepted action through the game trait.
-    fn capture(after: &GameFrame) -> Result<Self> {
+    fn capture(step: &Step, actor: PlayerRole) -> Result<Self> {
         Ok(Self {
-            frame: Frame::capture(after)?,
-            metadata: after.transition_metadata(),
+            frame: Frame::capture(&step.frame)?,
+            notices: Notices::capture(step, actor)?,
+            metadata: step.frame.transition_metadata(),
         })
     }
 
@@ -85,6 +138,9 @@ impl Accepted {
 }
 
 /// One action and its expected effect on the committed state.
+///
+/// `notices`, when given for an accepted action, states what each role is sent:
+/// `null` for nothing, `{}` for a notice without observation, or `{observation: …}`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Turn {
@@ -95,6 +151,8 @@ struct Turn {
     #[serde(default)]
     recover: bool,
     expect: Frame,
+    #[serde(default)]
+    notices: Option<Notices>,
 }
 
 /// A seeded component session with expected frames at start and after every attempt.
@@ -123,6 +181,14 @@ pub(super) fn read(path: &Path) -> Result<Vec<Scenario>> {
         ensure!(
             !scenario.steps.is_empty(),
             "scenario {:?} requires at least one action",
+            scenario.name
+        );
+        ensure!(
+            scenario
+                .steps
+                .iter()
+                .all(|step| step.reject.is_none() || step.notices.is_none()),
+            "scenario {:?}: notices apply only to accepted actions",
             scenario.name
         );
     }
@@ -192,9 +258,9 @@ impl Session {
         action: &ComponentValue,
     ) -> Result<std::result::Result<Accepted, parlando::ActionRejection>> {
         match self.game.step(&self.state, action, actor)? {
-            Ok(next) => {
-                let output = Accepted::capture(&next)?;
-                self.state = next;
+            Ok(step) => {
+                let output = Accepted::capture(&step, actor)?;
+                self.state = step.frame;
                 Ok(Ok(output))
             }
             Err(rejection) => Ok(Err(rejection)),
@@ -220,7 +286,11 @@ impl Turn {
                     anyhow::anyhow!("control rejected the accepted action: {}", rejection.code)
                 })?;
                 output.verify_control(&expected)?;
-                self.expect.verify(&output.frame)
+                self.expect.verify(&output.frame)?;
+                match &self.notices {
+                    Some(notices) => notices.verify(&output.notices),
+                    None => Ok(()),
+                }
             }
             (Ok(_), Some(expected)) => {
                 anyhow::bail!("expected rejection {expected:?}, action was accepted")
@@ -250,14 +320,122 @@ mod tests {
             b: Value::Null,
             completion: None,
         };
+        let notices = || Notices { a: None, b: None };
         let control = Accepted {
             frame: frame(),
+            notices: notices(),
             metadata: Some(Value::Bool(false)),
         };
         let actual = Accepted {
             frame: frame(),
+            notices: notices(),
             metadata: Some(Value::Bool(true)),
         };
         assert!(actual.verify_control(&control).is_err());
+    }
+
+    /// Renders a scenario file for the counter fixture with the given notice declarations.
+    ///
+    /// Step one is a public increment by A; step two is A's private mark, which only A can see.
+    fn counter_scenarios(public_notices: &str, private_notices: &str) -> String {
+        format!(
+            r#"
+- name: counter
+  seed: 1
+  config: {{ target: 10 }}
+  initial:
+    a: {{ count: 0, role: A, marks: 0 }}
+    b: {{ count: 0, role: B, marks: 0 }}
+  steps:
+    - actor: A
+      action: {{ amount: 3 }}
+      expect:
+        a: {{ count: 3, role: A, marks: 0 }}
+        b: {{ count: 3, role: B, marks: 0 }}
+      notices: {public_notices}
+    - actor: A
+      action: {{ amount: 100 }}
+      expect:
+        a: {{ count: 3, role: A, marks: 1 }}
+        b: {{ count: 3, role: B, marks: 0 }}
+      notices: {private_notices}
+"#
+        )
+    }
+
+    /// Reads and runs scenario YAML against the counter fixture.
+    fn run_counter(yaml: &str) -> Result<()> {
+        let directory = tempfile::TempDir::new()?;
+        let path = directory.path().join("scenarios.yaml");
+        std::fs::write(&path, yaml)?;
+        let game =
+            LoadedGame::from_bytes(include_bytes!("../../agent_experiment/tests/headless.wasm"))?;
+        for scenario in read(&path)? {
+            scenario.run(&game)?;
+        }
+        Ok(())
+    }
+
+    /// Declared notices that match the host's notification rule pass.
+    #[test]
+    fn matching_notices_pass() {
+        run_counter(&counter_scenarios(
+            "{ a: {}, b: { observation: 3 } }",
+            "{ a: {}, b: null }",
+        ))
+        .unwrap();
+    }
+
+    /// Scenarios that omit `notices` still run, without asserting on notifications.
+    #[test]
+    fn omitted_notices_are_not_checked() {
+        run_counter(&counter_scenarios("null", "null")).unwrap();
+    }
+
+    /// A wrong observation, a missing notice, and a notice that should not exist all fail.
+    #[test]
+    fn mismatching_notices_fail() {
+        for (public, private) in [
+            ("{ a: {}, b: { observation: 4 } }", "{ a: {}, b: null }"),
+            ("{ a: {}, b: {} }", "{ a: {}, b: null }"),
+            ("{ a: {}, b: { observation: 3 } }", "{ a: {}, b: {} }"),
+            ("{ a: {}, b: { observation: 3 } }", "{ a: null, b: null }"),
+        ] {
+            let error = run_counter(&counter_scenarios(public, private)).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("notice: expected"),
+                "{public} / {private}: {error:#}"
+            );
+        }
+    }
+
+    /// Declaring notices for a rejected step is refused when the file is read.
+    #[test]
+    fn notices_on_a_rejected_step_are_refused_at_parse_time() {
+        let yaml = r#"
+- name: rejected
+  seed: 1
+  config: { target: 10 }
+  initial:
+    a: { count: 0, role: A, marks: 0 }
+    b: { count: 0, role: B, marks: 0 }
+  steps:
+    - actor: A
+      action: { amount: 0 }
+      reject: zero_increment
+      expect:
+        a: { count: 0, role: A, marks: 0 }
+        b: { count: 0, role: B, marks: 0 }
+      notices: { a: {}, b: null }
+"#;
+        let directory = tempfile::TempDir::new().unwrap();
+        let path = directory.path().join("scenarios.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        let error = read(&path)
+            .err()
+            .expect("notices on a rejection must be refused");
+        assert!(error
+            .to_string()
+            .contains("notices apply only to accepted actions"));
     }
 }

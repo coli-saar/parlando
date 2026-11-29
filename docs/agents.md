@@ -1,6 +1,6 @@
 # Agents
 
-An agent controls `PlayerRole::A` or `PlayerRole::B` under exactly the same game rules and information boundary as a human. It receives role-specific observations, accepted actions, messages from the other player, and the same shared completion delivered to human players. It never receives authoritative state or frontend events.
+An agent controls `PlayerRole::A` or `PlayerRole::B` under exactly the same game rules and information boundary as a human. It receives its role's views and observations, messages from the other player, and the same shared completion delivered to human players. It never receives submitted actions, authoritative state, or frontend events.
 
 ## Start a standalone agent project
 
@@ -136,22 +136,29 @@ Build the policy against the Beacon game ZIP, deploy both packages, and select `
 
 ### Use the policy callbacks
 
-Declare `Config`, `Action`, `View`, and `Completion` on the policy type.
-The action, view, and completion match the game's compact layouts. If your
+Declare `Config`, `Action`, `View`, `Observation`, and `Completion` on the
+policy type. The action, view, observation, and completion match the game's
+compact layouts; the view and observation must match the same seat. If your
 game and agent are in separate crates, you can share these types in a library.
 `InitContext` provides typed settings, the assigned `Role`, and the recorded
 seed. The SDK exports `Role` and `GameValue` at the crate root.
 
-`start` receives the first private view. `observe` receives an optional
-accepted transition and an optional partner message. A transition carries the
-actor, action, and resulting view for your seat. When both fields are present,
-process the transition before the message. `respond` proposes an action,
+`start` receives the first private view. `observe` receives a `Delivery` with
+an optional transition and an optional partner message. A transition is what
+your seat perceives of one accepted action: the game's optional `observation`
+for your seat and your resulting `view`. It never contains the action or the
+actor. Your policy is notified after each of its own accepted actions, and after
+a partner action only when the game gave your seat an observation or your view
+changed; a partner action that does neither is not delivered at all. The
+transition's `own_action` flag is true exactly when it accepts your policy's own
+action, so a policy can tell its acceptance apart from a perceived partner action.
+When both fields are present, process the transition before the message. `respond` proposes an action,
 sends a message, requests a wakeup, or yields with an empty response. The game
 validates proposed actions. A response with an action and a message sends the
 message when the action is accepted.
 
 Most policies can use an eager view such as `type View = MyView`. If a
-policy handles frequent transitions from the action alone, use
+policy handles frequent transitions from the observation alone, use
 `type View = LazyView<MyView>`. Call `transition.view.decode()?` on the
 branches that need it. Every transition still carries the complete
 role-private view, and the WASM boundary still transfers its bytes.
@@ -178,19 +185,20 @@ policy's compact layouts against the game and creates a new instance
 for each seat.
 
 For direct integration with the host, implement `parlando::agent::Agent`
-and `parlando::agent::Factory`. The host passes actions, views, and completion
-as `ComponentValue`. Decode inputs to match the game's schema and use
+and `parlando::agent::Factory`. The host passes views, observations, and
+completion as `ComponentValue`; `observe_transition(observation, view)` receives
+`None` when the game reported no observation. Decode inputs to match the game's schema and use
 `ComponentValue::from_typed` to encode an action. Return a
 `parlando::agent::Decision` from `decide` to supply an action, a message, or
 a wakeup request.
 
-In a live human–agent session, the server queues up to 64 observations while an agent callback is running. If the queue fills and another input needs delivery, the server ends that session with a technical failure before accepting the input. The agent can drain the observations already queued. Other sessions continue independently.
+In a live human–agent session, the server queues up to 64 deliveries while an agent callback is running. If the queue fills and another input needs delivery, the server ends that session with a technical failure before accepting the input. The agent can drain the deliveries already queued. Other sessions continue independently.
 
-Once completion is known, the runtime requests no further responses. It delivers queued observations through the terminal transition, calls
+Once completion is known, the runtime requests no further responses. It delivers queued deliveries through the terminal transition, calls
 `finish` with the shared completion, and then calls `shutdown` to release
 resources.
 
-`Factory::create(Context { role, seed, settings, factory_secrets, agent_instance_secrets }).await` constructs the agent before game state is delivered. Settings are server-validated, normalized non-secret JSON. The two secret sets contain only explicitly referenced values and redact their debug output. They are available to in-process factories and agents; the standard remote adapter declares no secret references and does not transport either set. After construction returns, the runtime creates the initial game state and calls `start(initial_observation)`.
+`Factory::create(Context { role, seed, settings, factory_secrets, agent_instance_secrets }).await` constructs the agent before game state is delivered. Settings are server-validated, normalized non-secret JSON. The two secret sets contain only explicitly referenced values and redact their debug output. They are available to in-process factories and agents; the standard remote adapter declares no secret references and does not transport either set. After construction returns, the runtime creates the initial game state and calls `start(view)`.
 
 A factory's `Definition` uses semantic `ConfigValue` types: strings (optionally URI-formatted), booleans, bounded integers and numbers, choices, nested objects, and purpose-tagged secret references. The server validates definitions at registration and settings at save and runtime; the dashboard derives controls from these semantics. Secret fields store a `game.<key>` reference, never its value. Every factory must implement `identity(settings)` and supply a non-empty semantic name and implementation version for the automated participant. Configuration choices such as model and prompt belong in normalized settings and their fingerprint, not in the implementation-version field. Register the factory with `Server::agent`.
 
@@ -198,19 +206,24 @@ Each automated participant also records `sha256:<hex>` over a versioned canonica
 
 ## Remote Python agents
 
-The Python SDK delivers the same role-specific values as dictionaries. Its
+The Python SDK delivers the same role-specific values as decoded JSON.
+`observe_transition(observation, view)` receives the sentinel
+`NO_OBSERVATION` when the game reported none, which differs from `None`, the
+JSON value of a unit observation. Its
 `respond` callback keeps the optional action argument for protocol compatibility.
 Read legal moves from the view if the game publishes them.
 
 ```python
-from parlando_agent_sdk import Agent, Response, serve
+from parlando_agent_sdk import NO_OBSERVATION, Agent, Response, serve
 
 class FirstActionAgent(Agent):
-    async def start(self, initial_observation):
-        self.observation = initial_observation
+    async def start(self, view):
+        self.view = view
 
-    async def observe_transition(self, actor, action, observation):
-        self.observation = observation
+    async def observe_transition(self, observation, view):
+        self.view = view
+        if observation is not NO_OBSERVATION:
+            self.last_observation = observation
 
     async def observe_message(self, sender, text):
         self.last_message = (sender, text)
@@ -219,7 +232,7 @@ class FirstActionAgent(Agent):
         self.completion = completion
 
     async def respond(self, _available_actions):
-        legal_actions = self.observation.get("available_actions", [])
+        legal_actions = self.view.get("available_actions", [])
         if legal_actions:
             return Response.action(legal_actions[0])
         return None
@@ -234,7 +247,7 @@ workflow](#run-a-local-wasm-agent). An empty YAML document sends an empty settin
 and delivers them to Python as `Context.settings`.
 
 Keep model credentials and other agent secrets in the remote process's own configuration or
-environment. Protocol v5 has no secret-delivery field. Loopback HTTP needs no transport
+environment. Protocol v6 has no secret-delivery field. Loopback HTTP needs no transport
 credential. For a non-loopback endpoint, use HTTPS, list the host in
 `PARLANDO_REMOTE_AGENT_ALLOWED_HOSTS`, and set the same `PARLANDO_REMOTE_AGENT_TOKEN` in the
 Parlando server and remote-agent processes. Both adapters read that transport token automatically;
@@ -243,7 +256,7 @@ it is never stored in experiment configuration or shown in the dashboard.
 ## Construction readiness
 
 The runtime considers an agent constructed when asynchronous factory creation, or remote
-`CreateAgent`, returns. `start` then delivers the initial observation. The protocol has no separate
+`CreateAgent`, returns. `start` then delivers the initial view. The protocol has no separate
 readiness signal and no distinct timeout for initialization. Synchronous model loading can therefore
 block the agent process, and long initialization consumes the configured action-timeout budget.
 Agents must not emulate readiness with player messages or game actions.

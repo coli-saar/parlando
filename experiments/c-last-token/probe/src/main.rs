@@ -23,7 +23,14 @@ fn take(
     actor: PlayerRole,
     action: &ComponentValue,
 ) -> GameFrame {
-    game.step(state, action, actor).unwrap().unwrap()
+    let step = game.step(state, action, actor).unwrap().unwrap();
+    // The partner's view changes with every move, so the partner is always notified,
+    // and neither role ever receives an observation.
+    for role in [A, B] {
+        let notice = step.notice(actor, role).expect("both seats are notified");
+        assert!(notice.observation.is_none());
+    }
+    step.frame
 }
 
 /// Assert that both views are correct and that only the active seat can move.

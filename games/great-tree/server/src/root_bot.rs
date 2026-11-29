@@ -1,6 +1,6 @@
 //! Root Bot reacts to its own controls and answers questions about visible roots.
 use crate::agent_response::Response;
-use crate::game::types::{GreatTreeCompletion, GreatTreeObservation, RootView};
+use crate::game::types::{GreatTreeCompletion, GreatTreeView, RootView};
 use crate::{Action, RootId};
 use parlando_game_sdk::{agent as sdk, Role as PlayerRole};
 use sdk::Result;
@@ -10,7 +10,8 @@ use crate::ScriptedConfig as Config;
 #[sdk::async_trait]
 impl sdk::Agent for RootBotAgent {
     type Config = Config;
-    type View = GreatTreeObservation;
+    type View = GreatTreeView;
+    type Observation = ();
     type Action = Action;
     type Completion = GreatTreeCompletion;
     /// Identifies the agent in the deployment host.
@@ -31,11 +32,10 @@ impl sdk::Agent for RootBotAgent {
     async fn start(&mut self, view: Self::View) -> Result<()> {
         Self::start(self, view).await
     }
-    /// Updates the state before handling a message delivered with an action.
-    async fn observe(&mut self, event: sdk::Observation<Action, Self::View>) -> Result<()> {
+    /// Updates the state from the latest view before handling a delivered message.
+    async fn observe(&mut self, event: sdk::Delivery<(), Self::View>) -> Result<()> {
         if let Some(transition) = event.transition {
-            self.observe_transition(transition.actor, transition.action, transition.view)
-                .await?;
+            self.observe_transition(transition.view).await?;
         }
         if let Some(message) = event.message {
             self.observe_message(message.sender, message.text).await?;
@@ -54,7 +54,7 @@ impl sdk::Agent for RootBotAgent {
 const ROOT_BOT_ORIENTATION: &str =
     "I'll open any root that warms up on my side, and keep it open once it's flowing.";
 
-/// Non-LLM agent that plays Root by reacting only to its own observation. Its entire policy:
+/// Non-LLM agent that plays Root by reacting only to its own view. Its entire policy:
 /// open any root that is thawed and not already running, and never voluntarily close one.
 ///
 /// This is always safe against Root's own 3-hold cap without any eviction logic: Crown can
@@ -161,29 +161,24 @@ impl RootBotAgent {
 
 impl RootBotAgent {
     /// Queues the opening remarks and observes the initial controls.
-    pub(super) async fn start(&mut self, initial_observation: GreatTreeObservation) -> Result<()> {
+    pub(super) async fn start(&mut self, initial_view: GreatTreeView) -> Result<()> {
         self.log("RootBot started and queued its orientation message");
         self.pending_message = Some(ROOT_BOT_ORIENTATION.to_string());
-        if let GreatTreeObservation::Root { roots } = initial_observation {
+        if let GreatTreeView::Root { roots } = initial_view {
             self.react(&roots);
         } else {
-            self.log("RootBot received a Crown observation and cannot apply its Root policy");
+            self.log("RootBot received a Crown view and cannot apply its Root policy");
         }
         Ok(())
     }
 
-    /// Applies the latest private root view after an accepted move.
-    pub(super) async fn observe_transition(
-        &mut self,
-        actor: PlayerRole,
-        action: Action,
-        observation: GreatTreeObservation,
-    ) -> Result<()> {
-        self.log(format!(
-            "RootBot observed accepted action from role {}: {action:?}",
-            actor.as_str()
-        ));
-        if let GreatTreeObservation::Root { roots } = observation {
+    /// Applies the latest private root view. Great Tree reports no per-transition
+    /// observations, so the view alone carries everything the bot may know; it is delivered
+    /// after each of the bot's own accepted moves and after each partner move that changed
+    /// which roots are thawed or running.
+    pub(super) async fn observe_transition(&mut self, view: GreatTreeView) -> Result<()> {
+        self.log("RootBot received an updated view");
+        if let GreatTreeView::Root { roots } = view {
             self.react(&roots);
         }
         Ok(())
@@ -264,6 +259,55 @@ mod tests {
                 "Opened Knot — it's running now.".to_string(),
             )
         );
+    }
+
+    /// Wraps root states in the view a Root seat receives.
+    fn root_view(thawed_running: [(bool, bool); 5]) -> GreatTreeView {
+        GreatTreeView::Root {
+            roots: roots(thawed_running),
+        }
+    }
+
+    #[tokio::test]
+    async fn opens_a_root_that_a_delivered_view_shows_as_newly_thawed() {
+        let mut agent = RootBotAgent::testing();
+        agent
+            .start(root_view([(false, false); 5]))
+            .await
+            .unwrap();
+        take_response(&mut agent).await; // drain the orientation message
+
+        // The partner's action is never delivered; only the resulting view is.
+        agent
+            .observe_transition(root_view([
+                (false, false),
+                (false, false),
+                (false, false),
+                (true, false),
+                (false, false),
+            ]))
+            .await
+            .unwrap();
+        assert_eq!(
+            take_response(&mut agent).await,
+            Some(Response::action_and_message(
+                Action::SetFlow {
+                    root: RootId::Swollen,
+                    open: true
+                },
+                "Opened Swollen — it's running now.".to_string(),
+            ))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_delivered_view_with_nothing_to_open_queues_nothing() {
+        let mut agent = RootBotAgent::testing();
+        agent
+            .observe_transition(root_view([(true, true); 5]))
+            .await
+            .unwrap();
+        assert_eq!(take_response(&mut agent).await, None);
     }
 
     #[tokio::test]

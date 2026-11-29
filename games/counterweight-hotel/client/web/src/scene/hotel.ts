@@ -19,7 +19,7 @@ import { createBaggageTransfers, rackPosition } from "./baggage";
 import { createSuspension } from "./suspension";
 import { installAirWell } from "./air-well";
 import { createGuestAvatar } from "./guest-avatar";
-import type { BridgePose, Observation, Seal } from "../game";
+import type { BridgePose, Seal, View } from "../game";
 import { drawSealMark, type Booking } from "../document-art";
 import { applyWingFrame, exchangeLanding, wingPoint } from "./hotel-layout";
 import { createRoomDetails, doorwayHalfWidth, doorwayJambWidth, doorwaySillDepth, doorwayWallEdge, rearWallZ } from "./room-details";
@@ -54,7 +54,7 @@ export interface HotelSceneState extends Booking {
   hasBrakeKey: boolean;
   loads: number;
   partnerLoads: number;
-  route: Observation["route"];
+  route: View["route"];
   /** Both cars are braked at the paired rescue landings after the key exchange. */
   atRescueBridge: boolean;
   landingLoads: number[];
@@ -66,7 +66,7 @@ export interface HotelSceneState extends Booking {
   canStepOntoLanding: boolean;
   /** Whether clicking a case on the cabin rack can dispatch it. */
   canUnloadCase: boolean;
-  freightStatus: Observation["freight_status"];
+  freightStatus: View["freight_status"];
   freightFloor: number | null;
   canCollectFreight: boolean;
   /** Service landings from which the game currently permits direct loading. */

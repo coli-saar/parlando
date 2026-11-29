@@ -147,7 +147,8 @@ async fn agent_tts_continues_after_provider_failure() {
     let _ = wait_for_tts_diagnostic(router.clone(), "tts_message_failed").await;
     send_ws_json(
         &mut socket,
-        json!({"type": "action", "action": {"finish": false, "invalid": false}}),
+        // The signal is what wakes the agent: a view-neutral action it cannot otherwise perceive.
+        json!({"type": "action", "action": {"signal": "go"}, "submission_id": 1}),
     )
     .await;
     let export = wait_for_tts_diagnostic(router, "tts_message_completed").await;

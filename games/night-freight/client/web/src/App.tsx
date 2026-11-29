@@ -7,7 +7,7 @@
  */
 import { ParticipantApp } from "@coli-saar/parlando-client/react";
 import { GameView } from "./GameView";
-import type { Action, Completion, Observation } from "./game";
+import type { Action, Completion, View } from "./game";
 
 /** Final screen shown when both players have continued past the last scenario. */
 export function Ending({ completion }: { completion: Completion }) {
@@ -30,9 +30,9 @@ export function Ending({ completion }: { completion: Completion }) {
 /** Root component of the browser client. */
 export function App() {
   return (
-    <ParticipantApp<Observation, Action, Completion>
+    <ParticipantApp<View, Action, Completion, never>
       communicationPlacement="game"
-      renderGame={(snapshot) => <GameView snapshot={snapshot as never} />}
+      renderGame={(snapshot) => <GameView snapshot={snapshot} />}
       renderCompletion={(completion) => <Ending completion={completion} />}
     />
   );

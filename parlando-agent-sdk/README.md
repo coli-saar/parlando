@@ -22,29 +22,37 @@ Minimal agent:
 from parlando_agent_sdk import Agent, Context, Decision, serve
 
 class FirstActionAgent(Agent):
-    async def start(self, observation):
-        self.observation = observation
+    async def start(self, view):
+        self.view = view
 
-    async def observe(self, observation):
-        if observation.transition is not None:
-            self.observation = observation.transition.view
+    async def observe_transition(self, observation, view):
+        self.view = view
 
     async def decide(self, reason):
-        legal_actions = self.observation.get("available_actions", [])
+        legal_actions = self.view.get("available_actions", [])
         if legal_actions:
             return Decision(action=legal_actions[0])
         return Decision()
 
 def create_agent(context: Context) -> Agent:
-    # Expensive model loading may happen here. The initial observation is sent
+    # Expensive model loading may happen here. The initial view is sent
     # only after this function returns.
     return FirstActionAgent()
 
 serve(create_agent, host="127.0.0.1", port=50051)
 ```
 
-An observation can contain an accepted transition, a message from the other player,
-or both. The transition contains the complete role-specific view after the move.
+A delivery can contain a perceived transition, a message from the other player, or
+both. The default `observe` calls `observe_transition(observation, view)` and then
+`observe_message(sender, text)`. Accepted actions are never delivered: an agent learns
+about a transition only through the game's observation for its role and the resulting
+complete role-specific view. `observation` is `NO_OBSERVATION` (a sentinel exported by
+the package) when the game reported none for this role, `None` when the game reported
+the unit observation (JSON null), and otherwise the decoded JSON value. Compare with
+`observation is NO_OBSERVATION`. To tell the agent's own accepted actions apart from
+perceived partner actions, override `observe(delivery)` and read
+`delivery.transition.own_action`.
+
 The decision reason identifies live session start, observation delivery, headless
 scheduling, timer expiry, or rejection of a proposed action. Rejection reasons include
 the game's rejection code.

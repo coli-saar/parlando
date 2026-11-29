@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_LIMB_IDS, ALL_ROOT_IDS, type GreatTreeAction, type GreatTreeObservation } from "./types";
+import { ALL_LIMB_IDS, ALL_ROOT_IDS, type GreatTreeAction, type GreatTreeView } from "./types";
 
 describe("great tree types", () => {
   it("lists exactly the five limb ids the server serializes", () => {
@@ -10,16 +10,16 @@ describe("great tree types", () => {
     expect(ALL_ROOT_IDS).toEqual(["hand", "knot", "tip", "swollen", "deep"]);
   });
 
-  it("accepts a crown observation shaped like the Rust adapter's JSON", () => {
-    const sample: GreatTreeObservation = {
+  it("accepts a crown view shaped like the Rust adapter's JSON", () => {
+    const sample: GreatTreeView = {
       role: "crown",
       limbs: ALL_LIMB_IDS.map((id) => ({ id, sun: false, water: false }))
     };
     expect(sample.role).toBe("crown");
   });
 
-  it("accepts a root observation shaped like the Rust adapter's JSON", () => {
-    const sample: GreatTreeObservation = {
+  it("accepts a root view shaped like the Rust adapter's JSON", () => {
+    const sample: GreatTreeView = {
       role: "root",
       roots: ALL_ROOT_IDS.map((id) => ({ id, thawed: false, running: false }))
     };

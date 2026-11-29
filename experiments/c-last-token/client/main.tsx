@@ -8,8 +8,8 @@ type Completion = { winner: "A" | "B" };
 const moves = ["take_one", "take_two", "take_three"] as const;
 
 /** Render the role's view and send selected moves through the participant SDK. */
-function Pile({ observation, interactionEnabled, act }: GameSnapshot<View, Action>) {
-  const { remaining, your_turn: yourTurn } = observation;
+function Pile({ view, interactionEnabled, act }: GameSnapshot<View, Action>) {
+  const { remaining, your_turn: yourTurn } = view;
 
   return (
     <section className="pile">

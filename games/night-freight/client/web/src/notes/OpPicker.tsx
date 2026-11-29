@@ -12,7 +12,7 @@
  * fields are only a belief about Freight's plan), so it keeps those options open.
  */
 import { useState } from "react";
-import type { CarKind, Commodity, GameMap, LoadFilter, Observation, Op, StationId } from "../game";
+import type { CarKind, Commodity, GameMap, LoadFilter, View, Op, StationId } from "../game";
 import { commoditiesFor } from "../game";
 
 const KINDS: { value: Op["type"]; label: string }[] = [
@@ -34,7 +34,7 @@ export interface StopFacts {
 }
 
 /** Derives the offered choices for a stop from the viewer's role, the shared map and the briefing. */
-export function stopFacts(o: Observation, station: StationId, map: GameMap = o.map): StopFacts {
+export function stopFacts(o: View, station: StationId, map: GameMap = o.map): StopFacts {
   const unavailable: StopFacts["unavailable"] = {};
   if (!map.stations.find((s) => s.id === station)?.factory) unavailable.process = "no factory here";
   const b = o.briefing;

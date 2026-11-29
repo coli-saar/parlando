@@ -4,7 +4,7 @@ import json
 
 from componentize_py_types import Err
 from wit_world import exports
-from wit_world.exports.mechanics import Frame, Role
+from wit_world.exports.mechanics import Frame, Role, Transition
 
 _VIEW = {
     "type": "struct",
@@ -27,6 +27,8 @@ _DESCRIPTION = json.dumps({
     },
     "view_a": _VIEW,
     "view_b": _VIEW,
+    "observation_a": {"type": "null"},
+    "observation_b": {"type": "null"},
     "completion": {
         "type": "struct",
         "value": [{"name": "winner", "schema": {"type": "string"}}],
@@ -70,8 +72,13 @@ class Mechanics(exports.Mechanics):
         """Reject checkpoint input because recovery uses deterministic replay."""
         raise Err("unsupported_checkpoint")
 
-    def step(self, actor: Role, action: bytes) -> Frame:
-        """Validate before changing state and retain the final actor as the winner."""
+    def step(self, actor: Role, action: bytes) -> Transition:
+        """Validate before changing state and retain the final actor as the winner.
+
+        Neither seat observes anything beyond its view, because the pile and turn
+        flag already show the partner's move. The host still notifies the partner
+        since its view changes with every accepted move.
+        """
         global _remaining, _turn
         # The host encodes the three unit variants as one-byte positive fixints.
         if len(action) != 1 or action[0] > 2:
@@ -87,4 +94,4 @@ class Mechanics(exports.Mechanics):
         _remaining -= amount
         if _remaining:
             _turn = Role.B if actor == Role.A else Role.A
-        return _frame()
+        return Transition(frame=_frame(), observation_a=None, observation_b=None)

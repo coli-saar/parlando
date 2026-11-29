@@ -8,7 +8,7 @@
  * `Timeline` with the same inputs the player uses. Pure data, no Babylon scene.
  * Callers rely on `motionFixtures()` returning fresh timelines on every call.
  */
-import type { Car, CarKind, EventKind, GameMap, Observation, Op, StationId, Trace } from "../../game";
+import type { Car, CarKind, EventKind, GameMap, View, Op, StationId, Trace } from "../../game";
 import { Geography } from "../../scene/geography";
 import { Timeline } from "../timeline";
 
@@ -16,10 +16,10 @@ import { Timeline } from "../timeline";
 export interface MotionFixture { name: string; trace: Trace; geo: Geography; tl: Timeline }
 
 /** The generated example views, keyed by their path; Vite inlines them at test time. */
-const EXAMPLES = import.meta.glob<Observation>("../../../../../server/examples/*.json", { eager: true, import: "default" });
+const EXAMPLES = import.meta.glob<View>("../../../../../server/examples/*.json", { eager: true, import: "default" });
 
 /** The failed tutorial run of the development preview (`Preview.tsx` builds the same one): the engine leaves with nothing. */
-function failedRun(base: Observation): Observation {
+function failedRun(base: View): View {
   const run = structuredClone(base.last_run!);
   const op = (o: object) => o as never;
   const ev = (hour: number, kind: object) => ({ hour, kind } as never);

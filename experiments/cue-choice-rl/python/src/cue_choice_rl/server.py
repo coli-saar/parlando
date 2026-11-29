@@ -7,7 +7,7 @@ import asyncio
 from typing import Any
 
 import grpc
-from parlando_agent_sdk import Agent, Context, Decision, Learner, Observation, Reason, add_agent_service, add_learner_service
+from parlando_agent_sdk import Agent, Context, Decision, Delivery, Learner, Reason, add_agent_service, add_learner_service
 
 from .runtime import LearnerRuntime, RandomBackend
 
@@ -27,11 +27,11 @@ class CueChoiceAgent(Agent):
         self._temperature = float(context.settings["temperature"])
         self._observation: dict[str, Any] = {}
 
-    async def start(self, observation: dict[str, Any]) -> None:
-        """Stores the initial learner observation."""
-        self._observation = observation
+    async def start(self, view: dict[str, Any]) -> None:
+        """Stores the initial learner view."""
+        self._observation = view
 
-    async def observe(self, observation: Observation) -> None:
+    async def observe(self, observation: Delivery) -> None:
         """Keep the learner's role-safe view across action and chat deliveries."""
         if observation.transition is not None:
             self._observation = observation.transition.view

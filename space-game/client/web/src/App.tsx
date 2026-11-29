@@ -12,7 +12,7 @@ import {
 } from "./game/level";
 import { describeAction } from "./game/stateEngine";
 import type { DerivedSystems, DeviceDefinition, Direction, GameAction, PlayerId, Position, StationState } from "./game/types";
-import type { StationObservation } from "./game/types";
+import type { StationObservation, StationView } from "./game/types";
 const movementKeys: Record<string, Direction> = {
   arrowup: "up",
   arrowdown: "down",
@@ -20,12 +20,15 @@ const movementKeys: Record<string, Direction> = {
   arrowright: "right"
 };
 
-type SpaceGameSnapshot = GameSnapshot<StationObservation, GameAction>;
+/** Shared empty effect list for views that arrive without a perceived transition. */
+const NO_EFFECTS: string[] = [];
+
+type SpaceGameSnapshot = GameSnapshot<StationView, GameAction, StationObservation>;
 
 export function App() {
   return (
     <main className="app-shell">
-      <ParticipantApp<StationObservation, GameAction>
+      <ParticipantApp<StationView, GameAction, Record<string, unknown>, StationObservation>
         renderGame={(snapshot) => <ActiveSpaceGame snapshot={snapshot} />}
       />
     </main>
@@ -34,14 +37,16 @@ export function App() {
 
 function ActiveSpaceGame({ snapshot }: { snapshot: SpaceGameSnapshot }) {
   const [preview, setPreview] = useState<ActionPreview | null>(null);
-  const state = snapshot.observation;
+  const state = snapshot.view;
+  // Flashes show what the last perceived action caused; a view alone never carries them.
+  const effects = snapshot.transition?.observation?.effects ?? NO_EFFECTS;
   const systems = state.systems;
   const serverAvailableActions = state.actions;
   const assignedRole = snapshot.role;
   const onlineReady = snapshot.interactionEnabled;
   const dispatch = useCallback(
     (action: GameAction) => {
-      snapshot.act(action);
+      void snapshot.act(action);
     },
     [snapshot]
   );
@@ -97,7 +102,7 @@ function ActiveSpaceGame({ snapshot }: { snapshot: SpaceGameSnapshot }) {
           />
         )}
         <section className="playfield-zone" aria-label="Top-down station playfield">
-          <StationPlayfield preview={preview} state={state} systems={systems} />
+          <StationPlayfield effects={effects} preview={preview} state={state} systems={systems} />
           <SharedConsole preview={preview} state={state} systems={systems} />
         </section>
         {assignedRole === "B" && (
@@ -198,10 +203,12 @@ function PlayerPanel({
 }
 
 function StationPlayfield({
+  effects,
   preview,
   state,
   systems
 }: {
+  effects: string[];
   preview: ActionPreview | null;
   state: StationState;
   systems: DerivedSystems;
@@ -264,7 +271,7 @@ function StationPlayfield({
               room ? "floor" : "void",
               room ? `cell-${room}` : "",
               device ? "has-device" : "",
-              state.visualEffects.includes(`room:${room}`) ? "effect-flash" : "",
+              effects.includes(`room:${room}`) ? "effect-flash" : "",
               deviceIsNearby ? "device-nearby" : "",
               deviceIsUnderPlayer ? "device-ready" : "",
               sealedAirlock ? "sealed" : ""
@@ -276,6 +283,7 @@ function StationPlayfield({
             {device && (
               <DeviceSprite
                 device={device}
+                effects={effects}
                 isPreviewed={Boolean(preview?.devices.includes(device.id))}
                 state={state}
                 systems={systems}
@@ -295,11 +303,13 @@ function StationPlayfield({
 
 function DeviceSprite({
   device,
+  effects,
   isPreviewed,
   state,
   systems
 }: {
   device: DeviceDefinition;
+  effects: string[];
   isPreviewed: boolean;
   state: StationState;
   systems: DerivedSystems;
@@ -307,7 +317,7 @@ function DeviceSprite({
   return (
     <span
       className={`device device-${device.kind} device-${device.id} ${deviceStateClass(device, state, systems)} ${
-        state.visualEffects.includes(`device:${device.id}`) ? "effect-flash" : ""
+        effects.includes(`device:${device.id}`) ? "effect-flash" : ""
       } ${isPreviewed ? "preview-target" : ""}`}
       title={device.label}
       aria-label={device.label}
@@ -326,10 +336,7 @@ function SharedConsole({
   state: StationState;
   systems: DerivedSystems;
 }) {
-  const recentEvents =
-    state.log.length > 0
-      ? state.log
-      : ["Emergency lamps are on. The beacon checklist is dark: power, oxygen, access, signal."];
+  const recentEvents = ["Emergency lamps are on. The beacon checklist is dark: power, oxygen, access, signal."];
   return (
     <section className="console-grid simplified-console">
       <div className="objective-card">

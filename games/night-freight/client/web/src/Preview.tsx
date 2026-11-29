@@ -9,7 +9,7 @@
  */
 import { useState } from "react";
 import { GameView } from "./GameView";
-import type { Action, Observation } from "./game";
+import type { Action, View } from "./game";
 import freightPlanning from "../../../server/examples/view-freight-planning.json";
 import routingPlanning from "../../../server/examples/view-routing-planning.json";
 import freightAfterRun from "../../../server/examples/view-freight-after-run.json";
@@ -24,7 +24,7 @@ import freightDone from "../../../server/examples/view-freight-scenario-done.jso
  * A failed tutorial run built from the successful example: the first plan (couple a boxcar of oranges, then
  * load) cannot work because the yard boxcar is empty, so the engine leaves with nothing and O1 is missed.
  */
-function failedRun(base: Observation): Observation {
+function failedRun(base: View): View {
   const run = structuredClone(base.last_run!);
   const op = (o: object) => o as never;
   const ev = (hour: number, kind: object) => ({ hour, kind } as never);
@@ -52,18 +52,19 @@ const fixtures: Record<string, unknown> = {
   "freight-planning": freightPlanning, "routing-planning": routingPlanning,
   "freight-after-run": freightAfterRun, "routing-after-run": routingAfterRun,
   "freight-interrupted": freightInterrupted, "routing-interrupted": routingInterrupted,
-  "freight-failed": failedRun(freightAfterRun as unknown as Observation), "routing-failed": failedRun(routingAfterRun as unknown as Observation),
+  "freight-failed": failedRun(freightAfterRun as unknown as View), "routing-failed": failedRun(routingAfterRun as unknown as View),
   "freight-act2": freightAct2, "routing-act2": routingAct2, "freight-done": freightDone
 };
 
 /** Hosts one example view inside the real GameView. */
 export default function Preview() {
   const name = new URLSearchParams(window.location.search).get("preview") ?? "freight-planning";
-  const [observation, setObservation] = useState(() => (fixtures[name] ?? freightPlanning) as unknown as Observation);
-  const act = (action: Action) => {
+  const [view, setView] = useState(() => (fixtures[name] ?? freightPlanning) as unknown as View);
+  const act = async (action: Action) => {
     console.info("preview action", action);
-    if (action.type === "replay_finished") setObservation((o) => ({ ...o, phase: "planning", replay_finished: { me: false, partner: false } }));
-    if (action.type === "set_ready") setObservation((o) => ({ ...o, ready: { ...o.ready, me: action.ready } }));
+    if (action.type === "replay_finished") setView((o) => ({ ...o, phase: "planning", replay_finished: { me: false, partner: false } }));
+    if (action.type === "set_ready") setView((o) => ({ ...o, ready: { ...o.ready, me: action.ready } }));
+    return { status: "accepted" as const };
   };
-  return <GameView snapshot={{ observation, interactionEnabled: true, act }} />;
+  return <GameView snapshot={{ view, interactionEnabled: true, act }} />;
 }

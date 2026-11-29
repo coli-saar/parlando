@@ -299,13 +299,13 @@ pub(super) async fn commit_conversation_message(
     }
     if let Some(permit) = delivery {
         permit.send(AgentObservation::Delivery {
-            observation: crate::agent::Observation {
+            delivery: Some(crate::agent::Delivery {
                 transition: None,
                 message: Some(crate::agent::Message {
                     sender: sender_role,
                     text: message.text.clone(),
                 }),
-            },
+            }),
             completion: None,
         });
     }

@@ -1,5 +1,5 @@
 //! Idle fills a seat without taking any action.
-use crate::game::types::{GreatTreeCompletion, GreatTreeObservation};
+use crate::game::types::{GreatTreeCompletion, GreatTreeView};
 use crate::Action;
 use crate::ScriptedConfig as Config;
 use parlando_game_sdk::agent::{self as sdk, Result};
@@ -10,7 +10,8 @@ pub struct IdleAgent;
 #[sdk::async_trait]
 impl sdk::Agent for IdleAgent {
     type Config = Config;
-    type View = GreatTreeObservation;
+    type View = GreatTreeView;
+    type Observation = ();
     type Action = Action;
     type Completion = GreatTreeCompletion;
     /// Identifies the idle participant in the dashboard.

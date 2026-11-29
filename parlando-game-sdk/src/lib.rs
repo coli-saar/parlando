@@ -18,7 +18,7 @@ mod encoder;
 mod export;
 pub mod game;
 
-pub use game::{Game, Rejection, Role};
+pub use game::{Game, Observed, Rejection, Role};
 
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
@@ -33,7 +33,7 @@ pub mod __bindings {
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
 pub mod __session {
-    pub use crate::game::{Frame, Session};
+    pub use crate::game::{Frame, Session, Transition};
 }
 mod projection;
 mod schema;

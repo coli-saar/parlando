@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { HotelEnding } from "./App";
 import { GameView } from "./GameView";
-import type { Action, Observation } from "./game";
+import type { Action, View } from "./game";
 
 const params = new URLSearchParams(window.location.search);
 const west = params.get("wing") === "west";
@@ -10,7 +10,7 @@ const atBridge = params.get("at") === "bridge";
 
 const eastBridge = 4;
 const eastFloor = atBridge ? eastBridge : 3;
-const initial: Observation = {
+const initial: View = {
   wing: west ? "west" : "east",
   route: supplies ? "rescue_supplies" : "escape",
   route_title: supplies ? "Rescue Supplies" : "Bridge Escape",
@@ -42,7 +42,7 @@ const initial: Observation = {
 };
 
 /** Applies visual changes to one fixture so instrument panels can be exercised without a server. */
-function adjust(before: Observation, action: Action): Observation {
+function adjust(before: View, action: Action): View {
   switch (action.type) {
     case "bridge_pose": return before;
     case "step_onto_landing": return { ...before, on_landing: true };
@@ -76,36 +76,36 @@ function adjust(before: Observation, action: Action): Observation {
 
 /** Supplies development-only controls to inspect the two lift scenes independently. */
 export default function Preview() {
-  const [observation, setObservation] = useState(initial);
-  if (observation.exited) return <HotelEnding completion={{ escaped: true, route: observation.route }} />;
-  const actions: Action[] = observation.gate_open ? [{ type: "reach_refuge" }]
-    : observation.on_landing ? [{ type: "board_lift" }] : [
-      ...(observation.freight_status === "awaiting_pickup" && !west && observation.handed_over && observation.floor === observation.freight_floor && observation.cargo < 3 ? [{ type: "collect_rescue_case" } as const] : []),
+  const [fixture, setFixture] = useState(initial);
+  if (fixture.exited) return <HotelEnding completion={{ escaped: true, route: fixture.route }} />;
+  const actions: Action[] = fixture.gate_open ? [{ type: "reach_refuge" }]
+    : fixture.on_landing ? [{ type: "board_lift" }] : [
+      ...(fixture.freight_status === "awaiting_pickup" && !west && fixture.handed_over && fixture.floor === fixture.freight_floor && fixture.cargo < 3 ? [{ type: "collect_rescue_case" } as const] : []),
       { type: "step_onto_landing" }, { type: "load" }, { type: "unload" },
-      ...observation.landing_loads.flatMap((count, floor): Action[] => count && observation.cargo < 3 ? [{ type: "load_rack", floor }] : []),
+      ...fixture.landing_loads.flatMap((count, floor): Action[] => count && fixture.cargo < 3 ? [{ type: "load_rack", floor }] : []),
       { type: "release" }, { type: "pass" },
-      ...(observation.lock_tripped ? [{ type: "reset_lock" } as const] :
+      ...(fixture.lock_tripped ? [{ type: "reset_lock" } as const] :
         (["stag", "rose", "key"] as const).map(seal => ({ type: "exit" as const, seal }))),
     ];
   // The live server supplies these two rack addresses. Recompute them for the local fixture.
-  const nearest = (stockOk: (count: number) => boolean) => observation.landing_loads
+  const nearest = (stockOk: (count: number) => boolean) => fixture.landing_loads
     .map((count, floor) => ({ count, floor }))
     .filter(({ count }) => stockOk(count))
-    .sort((a, b) => Math.abs(a.floor - observation.floor) - Math.abs(b.floor - observation.floor))[0].floor;
-  const direction = Math.sign(observation.partner_cargo - observation.cargo);
-  const next = observation.floor + direction;
+    .sort((a, b) => Math.abs(a.floor - fixture.floor) - Math.abs(b.floor - fixture.floor))[0].floor;
+  const direction = Math.sign(fixture.partner_cargo - fixture.cargo);
+  const next = fixture.floor + direction;
   const release_floor = direction !== 0 && next >= 0 && next <= 4 ? next : null;
-  const manifestsMatch = observation.cargo === (west ? 1 : 2) && observation.partner_cargo === observation.partner_delivery;
-  const freightStatus = observation.freight_status === "ready" || observation.freight_status === "aboard"
-    ? (manifestsMatch ? "ready" as const : "aboard" as const) : observation.freight_status;
-  const view = { ...observation, freight_status: freightStatus, release_floor, load_floor: nearest(n => n > 0), unload_floor: nearest(n => n < 6) };
+  const manifestsMatch = fixture.cargo === (west ? 1 : 2) && fixture.partner_cargo === fixture.partner_delivery;
+  const freightStatus = fixture.freight_status === "ready" || fixture.freight_status === "aboard"
+    ? (manifestsMatch ? "ready" as const : "aboard" as const) : fixture.freight_status;
+  const view = { ...fixture, freight_status: freightStatus, release_floor, load_floor: nearest(n => n > 0), unload_floor: nearest(n => n < 6) };
   return <GameView snapshot={{
-    observation: { ...view, actions: actions.filter(action =>
+    view: { ...view, actions: actions.filter(action =>
       (action.type !== "pass" || (view.wing === "east" && !view.handed_over && view.floor === 2)) &&
       (action.type !== "release" || (view.handle === view.wing && release_floor !== null)) &&
       (action.type !== "exit" || (view.handed_over && view.partner_floor === view.partner_destination && (!supplies || view.freight_status === "ready"))) &&
       (action.type !== "load" || view.cargo < 3) && (action.type !== "unload" || view.cargo > Number(!west && (view.freight_status === "aboard" || view.freight_status === "ready")))) },
-    interactionEnabled: !observation.exited,
-    act: (action) => setObservation(adjust(view, action))
+    interactionEnabled: !fixture.exited,
+    act: async (action) => setFixture(adjust(view, action))
   }} />;
 }

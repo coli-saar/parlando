@@ -1,6 +1,7 @@
 //! The HTTP handlers, game socket, and participant client exchange these serialized requests,
-//! snapshots, and events. Participant state carries the result or observation for its
-//! recipient. The server marks outgoing messages as targeted or broadcast so the socket loop
+//! snapshots, and events. Participant state carries the result or view for its
+//! recipient. Accepted actions are never sent to participants; each role receives only the
+//! game's observation for it and its resulting view. The server marks outgoing messages as targeted or broadcast so the socket loop
 //! can select what each participant receives.
 
 use crate::config::CommunicationConfig;
@@ -244,7 +245,7 @@ pub struct ParticipantResult {
     pub outcome: ParticipantOutcomeKind,
     pub reason: String,
     pub completion: Option<Value>,
-    pub final_observation: Option<Value>,
+    pub final_view: Option<Value>,
     pub handoff: Option<RecruitmentHandoff>,
 }
 
@@ -279,7 +280,7 @@ pub enum ParticipantState {
         recruitment_source: String,
         public_session_id: String,
         role: String,
-        observation: Value,
+        view: Value,
         available_actions: Option<Vec<Value>>,
         presence: Value,
         idle_deadline_at: String,
@@ -291,7 +292,7 @@ pub enum ParticipantState {
         public_session_id: String,
         role: String,
         reason: ParticipantPauseReason,
-        observation: Value,
+        view: Value,
         available_actions: Option<Vec<Value>>,
         presence: Value,
         idle_deadline_at: String,
@@ -320,8 +321,10 @@ pub enum ParticipantPauseReason {
 pub enum ClientMessage {
     /// Declares that the participant's game channel is ready.
     Ready,
-    /// Proposes one game-specific action.
-    Action { action: Value },
+    /// Proposes one game-specific action. The client library numbers submissions on each
+    /// connection; the server echoes the number only to the submitter, in the transition
+    /// that accepts it or the `action_rejected` that refuses it.
+    Action { action: Value, submission_id: u64 },
     /// Sends text to the other player without changing game state.
     Message { text: String },
     /// Maintains transport liveness without recording research activity.
@@ -334,12 +337,17 @@ pub enum ClientMessage {
 pub enum ServerPayload {
     /// Replaces lifecycle inference with one complete authoritative participant snapshot.
     ParticipantState { participant_state: ParticipantState },
-    /// Reports one accepted action and the receiving role's resulting observation.
+    /// Reports one accepted transition as the receiving role perceives it: the game's
+    /// optional observation and the role's resulting view. The submitter always receives
+    /// it with its `submission_id`; the other role receives it, without an ID, only when the
+    /// game gave it an observation or its view changed.
     Transition {
         public_session_id: String,
-        actor: String,
-        action: Value,
-        observation: Value,
+        submission_id: Option<u64>,
+        /// Present exactly when the game reported an observation; `null` is a unit one.
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "present")]
+        observation: Option<Value>,
+        view: Value,
         available_actions: Option<Vec<Value>>,
     },
     /// Delivers one player-to-player message.
@@ -357,10 +365,11 @@ pub enum ServerPayload {
         public_session_id: String,
         voice: Value,
     },
-    /// Reports an expected game-rule rejection without ending the session.
+    /// Reports to the submitter that one submission had no effect, without ending the session.
     ActionRejected {
         public_session_id: String,
         code: String,
+        submission_id: u64,
     },
     /// Reports a transport or runtime failure using presentation-neutral fields.
     Error {
@@ -368,6 +377,30 @@ pub enum ServerPayload {
         code: String,
         fatal: bool,
     },
+}
+
+/// Encodes an optional value as a JSON field that is present exactly when the value is.
+///
+/// Unlike Serde's default for `Option`, a present `null` decodes as `Some(Value::Null)`, so
+/// "no observation" and "an observation whose value is null" stay distinct on the wire.
+mod present {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::Value;
+
+    /// Writes the contained value; callers skip the field when it is absent.
+    pub fn serialize<S: Serializer>(
+        value: &Option<Value>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Reads a present field, including `null`, as `Some`.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Value>, D::Error> {
+        Value::deserialize(deserializer).map(Some)
+    }
 }
 
 /// Versioned server message with an optional internal-only recipient selector.
@@ -387,7 +420,7 @@ impl ServerMessage {
     /// Creates a broadcast message for every player connected to the session bus.
     pub fn broadcast(payload: ServerPayload) -> Self {
         Self {
-            protocol_version: 2,
+            protocol_version: 3,
             payload,
             recipient: None,
         }
@@ -396,7 +429,7 @@ impl ServerMessage {
     /// Creates a message routed only to one authenticated participant session.
     pub fn targeted(recipient: impl Into<String>, payload: ServerPayload) -> Self {
         Self {
-            protocol_version: 2,
+            protocol_version: 3,
             payload,
             recipient: Some(recipient.into()),
         }
@@ -412,14 +445,14 @@ impl ServerMessage {
 mod tests {
     use serde_json::Value;
 
-    use super::{ClientMessage, ServerMessage};
+    use super::{ClientMessage, ServerMessage, ServerPayload};
 
     /// Confirms the game channel accepts only the current four operation names.
     #[test]
     fn client_message_protocol_has_no_legacy_consent_variant() {
         for payload in [
             r#"{"type":"ready"}"#,
-            r#"{"type":"action","action":{"move":1}}"#,
+            r#"{"type":"action","action":{"move":1},"submission_id":1}"#,
             r#"{"type":"message","text":"hello"}"#,
             r#"{"type":"heartbeat"}"#,
         ] {
@@ -432,11 +465,11 @@ mod tests {
         .is_err());
     }
 
-    /// Keeps every version-two client and server JSON fixture round-trippable in Rust.
+    /// Keeps every version-three client and server JSON fixture round-trippable in Rust.
     #[test]
     fn shared_participant_protocol_fixtures_round_trip() {
         let fixtures: Value = serde_json::from_str(include_str!(
-            "../../proto/participant_protocol_v2.fixtures.json"
+            "../../proto/participant_protocol_v3.fixtures.json"
         ))
         .unwrap();
         for fixture in fixtures["client_messages"].as_array().unwrap() {
@@ -451,5 +484,49 @@ mod tests {
             assert!(encoded.get("room_id").is_none());
             assert!(encoded.get("participant_session_id").is_none());
         }
+    }
+
+    /// Decodes one transition packet with the given extra JSON fields.
+    fn transition_packet(extra: &str) -> ServerMessage {
+        serde_json::from_str(&format!(
+            r#"{{"protocol_version":3,"type":"transition","public_session_id":"room",
+                "submission_id":null,"view":{{"done":false}},"available_actions":null{extra}}}"#
+        ))
+        .unwrap()
+    }
+
+    /// Returns the observation of a decoded transition packet.
+    fn observation_of(message: ServerMessage) -> Option<Value> {
+        match message.payload {
+            ServerPayload::Transition { observation, .. } => observation,
+            other => panic!("expected a transition, got {other:?}"),
+        }
+    }
+
+    /// A present `null` observation is a unit observation, not an absent one.
+    #[test]
+    fn transition_observation_distinguishes_null_from_absent() {
+        let null = transition_packet(r#","observation":null"#);
+        assert_eq!(observation_of(null.clone()), Some(Value::Null));
+        let encoded = serde_json::to_value(null).unwrap();
+        assert!(encoded.as_object().unwrap().contains_key("observation"));
+        assert!(encoded["observation"].is_null());
+
+        let absent = transition_packet("");
+        assert_eq!(observation_of(absent.clone()), None);
+        assert!(!serde_json::to_value(absent)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("observation"));
+
+        let valued = transition_packet(r#","observation":"hi""#);
+        assert_eq!(observation_of(valued), Some(Value::from("hi")));
+    }
+
+    /// Client actions must carry a submission ID so that acceptance can be matched.
+    #[test]
+    fn client_action_requires_a_submission_id() {
+        assert!(serde_json::from_str::<ClientMessage>(r#"{"type":"action","action":1}"#).is_err());
     }
 }

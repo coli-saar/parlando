@@ -178,7 +178,7 @@ has the form `cue-qwen25/update-000003`; it is an opaque identifier to Rust.
 
 The Python process hosts two gRPC services on the same local endpoint:
 
-- the existing `parlando.agent.v5.AgentService` performs checkpoint-pinned
+- the existing `parlando.agent.v6.AgentService` performs checkpoint-pinned
   inference for each session-local agent;
 - Parlando's `parlando.rl.v1.LearnerService` applies training batches.
 

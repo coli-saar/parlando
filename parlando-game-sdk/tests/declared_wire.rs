@@ -126,6 +126,8 @@ fn parsed_description_interprets_external_values() {
         Action::schema(),
         Turn::schema(),
         Schema::String,
+        Schema::Bool,
+        Schema::Null,
         Schema::U64,
         Schema::Dynamic,
     );

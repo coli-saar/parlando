@@ -8,4 +8,4 @@ features:
 dependency:
   source: ../../dist/great-tree-0.1.0.zip
   version: 0.1.0
-  sha256: 00e8908fa817d05ff73a7e911f72ce6b091e9ef3bb3a8b17c47231c5a5edb49b
+  sha256: f419154faefe1f7fd1a5c6736cfe9cb4be437c18eacc0711b0e4cbda7a6c0931

@@ -1,8 +1,9 @@
 //! Preparation and ordered commitment of a live game action.
 //!
 //! Browser input and agent decisions enter through `submit_action`. Under the room's
-//! transition lock, it derives each role's view from the same proposed game state and
-//! reserves any required agent delivery. A successful storage commit authorizes
+//! transition lock, it derives each role's notice from the same proposed game state and
+//! reserves any required agent delivery. A role that perceives nothing of the transition
+//! receives no packet. A successful storage commit authorizes
 //! installation and publication. A failed commit or an already-ended room leaves the
 //! proposed move unpublished.
 
@@ -27,12 +28,17 @@ struct PreparedAction {
     agent: Option<(mpsc::Sender<AgentObservation>, AgentObservation)>,
 }
 
-/// Derives every recipient's view, terminal result, and event from the same revision.
+/// Derives every recipient's notice, terminal result, and event from the same revision.
+///
+/// Each role receives what [`crate::component::Step::notice`] selects for it, and nothing
+/// when it perceives nothing. The research event records the action, every role's
+/// observation and which roles were notified.
 fn prepare_action(
     config: &ExperimentConfig,
     session: &LiveSession,
     actor: PlayerRole,
     action: ComponentValue,
+    submission_id: Option<u64>,
 ) -> Result<PreparedAction> {
     if session.lifecycle().is_ended() {
         return Err(anyhow!(SubmissionRejection("session_complete")));
@@ -48,7 +54,8 @@ fn prepare_action(
         };
         return Err(anyhow!(SubmissionRejection(reason)));
     }
-    let after = session.game.step(session.state(), &action, actor)??;
+    let step = session.game.step(session.state(), &action, actor)??;
+    let after = &step.frame;
     let checkpoint = after.turn_checkpoint()?;
     let completion = after.completion();
     let mut end = completion
@@ -60,32 +67,49 @@ fn prepare_action(
             completion: Some(completion),
             participant_results: HashMap::new(),
         });
-    let action_json = protocol_json(&action)?;
-    let event = json!({"action": action_json, "metadata": after.transition_metadata()});
+    let mut observations = serde_json::Map::new();
+    let mut notified = Vec::new();
+    for role in [PlayerRole::A, PlayerRole::B] {
+        if let Some(observation) = step.observation(role) {
+            observations.insert(role.as_str().to_owned(), protocol_json(observation)?);
+        }
+        if step.notice(actor, role).is_some() {
+            notified.push(role.as_str());
+        }
+    }
+    let event = json!({
+        "action": protocol_json(&action)?,
+        "metadata": after.transition_metadata(),
+        "observations": observations,
+        "notified": notified,
+    });
     let mut participants = Vec::new();
     let mut agent = None;
     for participant in session.participants.values() {
-        let observation = after.observation(participant.role);
+        let notice = step.notice(actor, participant.role);
         if participant.source == "agent" {
-            agent = session.agent_inbox.clone().map(|sender| {
-                (
-                    sender,
-                    AgentObservation::Delivery {
-                        observation: crate::agent::Observation {
-                            transition: Some(crate::agent::Transition {
-                                actor,
-                                action: action.clone(),
-                                view: observation,
-                            }),
-                            message: None,
-                        },
-                        completion: completion.clone(),
-                    },
-                )
+            let delivery = notice.map(|notice| crate::agent::Delivery {
+                transition: Some(crate::agent::Transition {
+                    observation: notice.observation,
+                    view: notice.view,
+                    own_action: participant.role == actor,
+                }),
+                message: None,
             });
+            if delivery.is_some() || completion.is_some() {
+                agent = session.agent_inbox.clone().map(|sender| {
+                    (
+                        sender,
+                        AgentObservation::Delivery {
+                            delivery,
+                            completion: completion.clone(),
+                        },
+                    )
+                });
+            }
             continue;
         }
-        let observation = protocol_json(&observation)?;
+        let view = protocol_json(&after.observation(participant.role))?;
         if let Some(end) = end.as_mut() {
             let outcome = ParticipantOutcomeKind::Completed;
             end.participant_results.insert(
@@ -97,20 +121,22 @@ fn prepare_action(
                     outcome,
                     reason: "game_completed".to_string(),
                     completion: end.completion.clone(),
-                    final_observation: Some(observation.clone()),
+                    final_view: Some(view.clone()),
                 },
             );
         }
-        participants.push(super::participant_state::action_message(
-            session,
-            participant,
-            actor,
-            &action_json,
-            observation,
-        ));
+        if let Some(notice) = notice {
+            participants.push(super::participant_state::transition_message(
+                session,
+                participant,
+                submission_id.filter(|_| participant.role == actor),
+                notice.observation.as_ref().map(protocol_json).transpose()?,
+                view,
+            ));
+        }
     }
     Ok(PreparedAction {
-        after,
+        after: step.frame,
         checkpoint,
         end,
         event,
@@ -130,6 +156,7 @@ pub(super) async fn submit_action(
     participant_session_id: &str,
     role: PlayerRole,
     action: ComponentValue,
+    submission_id: Option<u64>,
 ) -> Result<()> {
     let (transition_lock, pending_sender) = {
         let memory = state.memory.read().await;
@@ -162,6 +189,7 @@ pub(super) async fn submit_action(
             &participant_session_id,
             role,
             action,
+            submission_id,
             &pending_sender,
         )
         .await;
@@ -184,6 +212,7 @@ async fn commit_action(
     participant_session_id: &str,
     role: PlayerRole,
     action: ComponentValue,
+    submission_id: Option<u64>,
     pending: &tokio::sync::watch::Sender<bool>,
 ) -> Result<()> {
     if expire_if_due_locked(&state, public_session_id).await? {
@@ -202,7 +231,7 @@ async fn commit_action(
             .sessions
             .get(public_session_id)
             .ok_or_else(|| anyhow!("Session not found."))?;
-        prepare_action(&state.context.config, session, role, action)?
+        prepare_action(&state.context.config, session, role, action, submission_id)?
     };
     let completed = session_end.is_some();
     let agent_delivery = match agent {

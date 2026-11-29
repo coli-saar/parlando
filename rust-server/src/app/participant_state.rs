@@ -171,10 +171,10 @@ pub(super) async fn participant_state_response(
                 public_session_id: public_session_id.to_string(),
                 role: role.as_str().to_string(),
                 reason: reason.clone(),
-                observation: view.observation.ok_or_else(|| {
+                view: view.observation.ok_or_else(|| {
                     AppError::new(
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        "Running session has no observation",
+                        "Running session has no view",
                     )
                 })?,
                 available_actions: None,
@@ -190,10 +190,10 @@ pub(super) async fn participant_state_response(
                 recruitment_source: recruitment_source()?,
                 public_session_id: public_session_id.to_string(),
                 role: role.as_str().to_string(),
-                observation: view.observation.ok_or_else(|| {
+                view: view.observation.ok_or_else(|| {
                     AppError::new(
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        "Running session has no observation",
+                        "Running session has no view",
                     )
                 })?,
                 available_actions: None,
@@ -362,17 +362,19 @@ pub(super) fn error_message(
     )
 }
 
-/// Builds a machine-readable expected game-rule rejection.
+/// Tells the submitter that one submission had no effect, with a machine-readable reason.
 pub(super) fn action_rejected_message(
     recipient: &str,
     public_session_id: &str,
     code: &str,
+    submission_id: u64,
 ) -> ServerMessage {
     ServerMessage::targeted(
         recipient,
         ServerPayload::ActionRejected {
             public_session_id: public_session_id.to_string(),
             code: code.to_string(),
+            submission_id,
         },
     )
 }
@@ -382,21 +384,22 @@ pub(super) fn internal_error_message(recipient: &str, public_session_id: &str) -
     error_message(recipient, public_session_id, "internal_error", true)
 }
 
-/// Constructs the browser delta for a prepared revision before the transition is committed.
-pub(super) fn action_message(
+/// Constructs one role's transition packet for a prepared revision before it is committed.
+/// Only the submitter's packet carries `submission_id`.
+pub(super) fn transition_message(
     session: &LiveSession,
     participant: &SessionParticipant,
-    actor: PlayerRole,
-    action: &Value,
-    observation: Value,
+    submission_id: Option<u64>,
+    observation: Option<Value>,
+    view: Value,
 ) -> ServerMessage {
     ServerMessage::targeted(
         participant.participant_session_id.clone(),
         ServerPayload::Transition {
             public_session_id: session.id.clone(),
-            actor: actor.as_str().to_string(),
-            action: action.clone(),
+            submission_id,
             observation,
+            view,
             available_actions: None,
         },
     )

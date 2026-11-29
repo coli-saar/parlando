@@ -1313,8 +1313,7 @@ async fn drive_typed_session(
             let steady_end = measured_start + total / 2;
             let steady = phase_name(sent_at.duration_since(measured_start), total) == "steady";
             send_json(&mut game_a, json!({
-                "type":"action","action":{"type":"mark","sequence":action_sequence,"finish":false}
-            })).await?;
+                "type":"action","action":{"type":"mark","sequence":action_sequence,"finish":false}, "submission_id": 1})).await?;
             counters.actions.fetch_add(1, Ordering::Relaxed);
             if steady {
                 counters.steady_actions_sent.fetch_add(1, Ordering::Relaxed);
@@ -1580,7 +1579,7 @@ async fn drive_session(
             next_message += Duration::from_secs(4);
         }
         if Instant::now() >= next_action {
-            let action = json!({"type":"action","action":{"type":"mark","sequence":sequence,"finish":false}});
+            let action = json!({"type":"action","action":{"type":"mark","sequence":sequence,"finish":false}, "submission_id": 1});
             let sent_at = Instant::now();
             send_json(&mut game_a, action).await?;
             if phase_name(sent_at.duration_since(measured_start), total) == "steady" {
@@ -1699,7 +1698,7 @@ async fn finish_session(
     loop {
         send_json(
             game,
-            json!({"type":"action","action":{"type":"mark","sequence":sequence,"finish":true}}),
+            json!({"type":"action","action":{"type":"mark","sequence":sequence,"finish":true}, "submission_id": 1}),
         )
         .await?;
         counters.actions.fetch_add(1, Ordering::Relaxed);

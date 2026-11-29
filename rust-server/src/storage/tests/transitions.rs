@@ -114,7 +114,7 @@ async fn sqlite_retains_recipient_terminal_state_for_reconciliation() {
         outcome: crate::protocol::ParticipantOutcomeKind::IdleLimitReached,
         reason: "idle_timeout".to_string(),
         completion: None,
-        final_observation: Some(json!({"turn": 4})),
+        final_view: Some(json!({"turn": 4})),
         handoff: None,
     };
     let mut results = HashMap::new();

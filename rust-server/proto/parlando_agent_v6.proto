@@ -5,7 +5,7 @@ syntax = "proto3";
 // callbacks. Respond distinguishes an omitted action list from an empty one,
 // and an absent response lets the agent yield. Replies carry session log entries
 // back to the caller that owns the session.
-package parlando.agent.v5;
+package parlando.agent.v6;
 
 import "google/protobuf/struct.proto";
 import "google/protobuf/duration.proto";
@@ -14,8 +14,6 @@ service AgentService {
   rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse);
   rpc Start(StartRequest) returns (ObserveResponse);
   rpc Observe(ObserveRequest) returns (ObserveResponse);
-  rpc ObserveTransition(ObserveTransitionRequest) returns (ObserveResponse);
-  rpc ObserveMessage(ObserveMessageRequest) returns (ObserveResponse);
   rpc Finish(FinishRequest) returns (ObserveResponse);
   rpc Respond(RespondRequest) returns (RespondResponse);
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
@@ -34,22 +32,10 @@ message CreateAgentResponse {
   repeated string session_logs = 2;
 }
 
+// Delivers the agent's first complete role-private view.
 message StartRequest {
   string agent_id = 1;
-  google.protobuf.Struct observation = 2;
-}
-
-message ObserveTransitionRequest {
-  string agent_id = 1;
-  string actor = 2;
-  google.protobuf.Struct action = 3;
-  google.protobuf.Struct observation = 4;
-}
-
-message ObserveMessageRequest {
-  string agent_id = 1;
-  string sender = 2;
-  string text = 3;
+  google.protobuf.Struct view = 2;
 }
 
 message FinishRequest {
@@ -57,13 +43,19 @@ message FinishRequest {
   google.protobuf.Struct completion = 2;
 }
 
-// One role-safe delivery. An action and accompanying chat share one request.
+// One role-safe delivery. A perceived transition and accompanying chat share one
+// request. Submitted actions are never delivered: an agent learns about a transition
+// only through the game's observation for its role and its resulting view. The agent is
+// always notified of its own accepted actions; of partner actions only when the game
+// gave it an observation or its view changed.
 message ObserveRequest {
   string agent_id = 1;
   message Transition {
-    string actor = 1;
-    google.protobuf.Struct action = 2;
-    google.protobuf.Struct view = 3;
+    // Absent when the game reported no observation; a JSON null is a unit observation.
+    google.protobuf.Value observation = 1;
+    google.protobuf.Struct view = 2;
+    // True when this transition accepts the agent's own action.
+    bool own_action = 3;
   }
 
   message Message {

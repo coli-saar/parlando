@@ -567,7 +567,7 @@ async fn prolific_participant_with_new_session_id_enters_new_session() {
     let _ = read_participant_state(&mut partner_socket, "active").await;
     send_ws_json(
         &mut first_socket,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let ended = read_participant_state(&mut first_socket, "ended").await;
@@ -653,7 +653,7 @@ async fn prolific_participant_with_ended_session_id_rejoins_recorded_outcome() {
     let _ = read_participant_state(&mut partner_socket, "active").await;
     send_ws_json(
         &mut participant_socket,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let _ = read_participant_state(&mut participant_socket, "ended").await;

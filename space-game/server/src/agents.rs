@@ -1,7 +1,7 @@
 //! Back and forth uses the same typed callbacks for native and component play.
-use crate::game::state_engine::{SpaceAction, SpaceCompletion, SpaceObservation};
+use crate::game::state_engine::{SpaceAction, SpaceCompletion, SpaceObservation, SpaceView};
 use parlando_game_sdk::agent::{
-    async_trait, Agent, Definition, InitContext, Observation, RespondReason, Response, Result,
+    async_trait, Agent, Definition, Delivery, InitContext, RespondReason, Response, Result,
 };
 use parlando_game_sdk::Role as PlayerRole;
 use rand::{rngs::StdRng, Rng, SeedableRng};
@@ -20,7 +20,7 @@ pub struct BackAndForthAgent {
     pending_step: bool,
     other_player_moved: bool,
     utterances: Vec<&'static str>,
-    current_observation: Option<SpaceObservation>,
+    current_view: Option<SpaceView>,
     pending_question: Option<(PlayerRole, String)>,
 }
 
@@ -41,14 +41,27 @@ impl BackAndForthAgent {
                 "Alles klar, ich habe dich gesehen.",
                 "Verstanden, ich mache weiter.",
             ],
-            current_observation: None,
+            current_view: None,
             pending_question: None,
         }
     }
 
-    /// Answers one participant question using only the agent's visible world observation.
+    /// Whether the partner stands elsewhere in `next` than in the last view received.
+    fn partner_moved(&self, next: &SpaceView) -> bool {
+        let Some(previous) = &self.current_view else {
+            return false;
+        };
+        let (before, after) = if self.role == "A" {
+            (&previous.players.b, &next.players.b)
+        } else {
+            (&previous.players.a, &next.players.a)
+        };
+        before.position != after.position
+    }
+
+    /// Answers one participant question using only the agent's visible world view.
     fn answer_world_question(&self, speaker: PlayerRole, question: &str) -> String {
-        let Some(world) = &self.current_observation else {
+        let Some(world) = &self.current_view else {
             return "Ich habe noch keine Weltinformationen erhalten.".to_string();
         };
         let normalized = question.to_lowercase();
@@ -188,7 +201,8 @@ impl BackAndForthAgent {
 impl Agent for BackAndForthAgent {
     type Config = Config;
     type Action = SpaceAction;
-    type View = SpaceObservation;
+    type View = SpaceView;
+    type Observation = SpaceObservation;
     type Completion = SpaceCompletion;
 
     /// Identifies the agent for native and uploaded games.
@@ -209,15 +223,18 @@ impl Agent for BackAndForthAgent {
     }
 
     /// Retains the current role-private snapshot for station questions.
-    async fn start(&mut self, view: SpaceObservation) -> Result<()> {
-        self.current_observation = Some(view);
+    async fn start(&mut self, view: SpaceView) -> Result<()> {
+        self.current_view = Some(view);
         Ok(())
     }
 
-    /// Reacts to partner moves and answers questions against the latest view.
-    async fn observe(&mut self, event: Observation<SpaceAction, SpaceObservation>) -> Result<()> {
+    /// Reacts to a partner who visibly changed position and answers questions against the latest view.
+    ///
+    /// The agent is never told which action produced a change. It notices the partner
+    /// moving because the partner's position in the new view differs from the last one.
+    async fn observe(&mut self, event: Delivery<SpaceObservation, SpaceView>) -> Result<()> {
         if let Some(transition) = event.transition {
-            if transition.actor.as_str() != self.role {
+            if self.partner_moved(&transition.view) {
                 self.pending_step = true;
                 self.other_player_moved = true;
             }
@@ -326,7 +343,7 @@ mod tests {
         .await
         .unwrap();
         agent
-            .start(crate::SpaceGame::observation(&initial_state(), role))
+            .start(crate::SpaceGame::view(&initial_state(), role))
             .await
             .unwrap();
         agent
@@ -335,7 +352,7 @@ mod tests {
     /// Delivers a message from the other seat.
     async fn ask(agent: &mut BackAndForthAgent, text: &str) -> String {
         agent
-            .observe(Observation {
+            .observe(Delivery {
                 transition: None,
                 message: Some(Message {
                     sender: PlayerRole::A,
@@ -358,17 +375,17 @@ mod tests {
         let first = agent.respond(RespondReason::SessionStarted).await.unwrap();
         assert!(first.action.is_some());
         assert!(first.wakeup.is_some());
-        let view = crate::SpaceGame::observation(&initial_state(), PlayerRole::B);
+        // A moved right: B sees A's position change in its view, and nothing else.
+        let mut state = initial_state();
+        state.players.a.position.x += 1;
+        let view = crate::SpaceGame::view(&state, PlayerRole::B);
         agent
-            .observe(Observation {
+            .observe(Delivery {
                 message: None,
                 transition: Some(Transition {
-                    actor: PlayerRole::A,
-                    action: SpaceAction::MoveStep {
-                        player: "A".into(),
-                        direction: "right".into(),
-                    },
+                    observation: None,
                     view,
+                    own_action: false,
                 }),
             })
             .await

@@ -5,10 +5,10 @@
  * Owns presentation only. The last score is the one the server appended for
  * this scenario; orders met and runs are shown side by side and never combined.
  */
-import type { Action, Observation } from "../game";
+import type { Action, View } from "../game";
 
 /** The result screen between scenarios. */
-export function ScenarioDone({ observation: o, enabled, act }: { observation: Observation; enabled: boolean; act(a: Action): void }) {
+export function ScenarioDone({ view: o, enabled, act }: { view: View; enabled: boolean; act(a: Action): void }) {
   const last = o.scores[o.scores.length - 1];
   const failed = !!last && last.orders_met < last.orders_total;
   return (

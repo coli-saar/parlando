@@ -4,7 +4,9 @@ The Rust remote-agent adapter calls this service with protobuf requests. Each cr
 agent has its own callback lock and session logger. Observations, decisions, and shutdown
 acquire that lock, and successful callback responses carry the drained log entries. A
 yielded decision and a missing list of available actions retain their distinct wire
-meanings. The learner service passes update identity, base checkpoint, and trajectory data
+meanings. Accepted actions are never delivered to agents; a transition carries the game's
+observation for the role (`NO_OBSERVATION` when absent, `None` for JSON null) and the
+resulting view. The learner service passes update identity, base checkpoint, and trajectory data
 to Learner.train and returns its checkpoint ID.
 """
 
@@ -24,11 +26,11 @@ from typing import Any, Awaitable, Callable, Literal, Optional
 
 import grpc
 from google.protobuf import json_format
-from google.protobuf.struct_pb2 import Struct
+from google.protobuf.struct_pb2 import Struct, Value
 
 from .generated import (
-    parlando_agent_v5_pb2,
-    parlando_agent_v5_pb2_grpc,
+    parlando_agent_v6_pb2,
+    parlando_agent_v6_pb2_grpc,
     parlando_rl_v1_pb2,
     parlando_rl_v1_pb2_grpc,
 )
@@ -36,7 +38,7 @@ from .generated import (
 
 def _generated_modules() -> tuple[Any, Any]:
     """Returns the package-relative generated agent protocol modules."""
-    return parlando_agent_v5_pb2, parlando_agent_v5_pb2_grpc
+    return parlando_agent_v6_pb2, parlando_agent_v6_pb2_grpc
 
 
 def _learner_modules() -> tuple[Any, Any]:
@@ -91,13 +93,49 @@ class Context:
     logger: SessionLogger = field(default_factory=SessionLogger)
 
 
+class _NoObservation:
+    """Type of the NO_OBSERVATION sentinel."""
+
+    _instance: "_NoObservation | None" = None
+
+    def __new__(cls) -> "_NoObservation":
+        """Returns the unique sentinel instance."""
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self) -> str:
+        """Names the sentinel in logs and test failures."""
+        return "NO_OBSERVATION"
+
+    def __bool__(self) -> bool:
+        """Makes the sentinel falsy, like an absent value."""
+        return False
+
+
+NO_OBSERVATION = _NoObservation()
+"""Marks a transition for which the game reported no observation.
+
+It is distinct from `None`: a game whose observation is the unit value delivers JSON null,
+which arrives as `None`. Test with `observation is NO_OBSERVATION`.
+"""
+
+
 @dataclass(frozen=True)
 class Transition:
-    """An accepted action and the resulting role-private view."""
+    """One perceived transition: the game's observation for this role and the resulting view.
 
-    actor: PlayerRole
-    action: dict[str, Any]
+    Accepted actions are never delivered, so a transition has neither actor nor action. The
+    observation is `NO_OBSERVATION` when the game reported none for this role (the agent was
+    notified because it acted itself or because its view changed). It is `None` when the game
+    reported the unit observation (JSON null), and otherwise the decoded JSON value.
+    """
+
+    observation: Any
     view: dict[str, Any]
+    own_action: bool = False
+    """True when this transition accepts the agent's own action, false for a perceived
+    partner action."""
 
 
 @dataclass(frozen=True)
@@ -109,8 +147,8 @@ class Message:
 
 
 @dataclass(frozen=True)
-class Observation:
-    """One committed delivery containing a transition, chat, or both."""
+class Delivery:
+    """One committed delivery containing a perceived transition, chat, or both."""
 
     transition: Transition | None = None
     message: Message | None = None
@@ -188,17 +226,20 @@ class Response:
 class Agent:
     """Base class for Python remote agents."""
 
-    async def start(self, observation: dict[str, Any]) -> None:
-        """Receives the first role-specific observation after initialization."""
+    async def start(self, view: dict[str, Any]) -> None:
+        """Receives the first complete role-private view after initialization."""
         return None
 
-    async def observe(self, observation: Observation) -> None:
-        """Receives one role-specific delivery, including both facets of a combined response."""
-        if observation.transition is not None:
-            transition = observation.transition
-            await self.observe_transition(transition.actor, transition.action, transition.view)
-        if observation.message is not None:
-            message = observation.message
+    async def observe(self, delivery: Delivery) -> None:
+        """Receives one role-specific delivery, including both facets of a combined response.
+
+        Override this instead of `observe_transition` to read `Transition.own_action`.
+        """
+        if delivery.transition is not None:
+            transition = delivery.transition
+            await self.observe_transition(transition.observation, transition.view)
+        if delivery.message is not None:
+            message = delivery.message
             await self.observe_message(message.sender, message.text)
 
     async def decide(self, reason: Reason) -> Decision:
@@ -208,13 +249,14 @@ class Agent:
             return Decision()
         return Decision(action=response._action, message=response._message)
 
-    async def observe_transition(
-        self,
-        actor: PlayerRole,
-        action: dict[str, Any],
-        observation: dict[str, Any],
-    ) -> None:
-        """Observes an accepted action and the resulting role-specific observation."""
+    async def observe_transition(self, observation: Any, view: dict[str, Any]) -> None:
+        """Observes one perceived transition and the resulting role-private view.
+
+        Accepted actions are never delivered; the agent learns of a transition only through
+        the game's observation for its role and its resulting view. `observation` is
+        `NO_OBSERVATION` when the game reported none, `None` for the unit observation (JSON
+        null), and otherwise the decoded JSON value. Compare with `is NO_OBSERVATION`.
+        """
         return None
 
     async def observe_message(self, sender: PlayerRole, text: str) -> None:
@@ -322,7 +364,7 @@ class _AgentService:
     async def Start(self, request: Any, context: grpc.aio.ServicerContext) -> Any:
         """Handles a remote Start request from the Rust server."""
         async with self._instance(request.agent_id, context) as instance:
-            await instance.agent.start(_struct_to_dict(request.observation))
+            await instance.agent.start(_struct_to_dict(request.view))
             return self._pb2.ObserveResponse(session_logs=instance.logger._drain())
 
     async def Observe(self, request: Any, context: grpc.aio.ServicerContext) -> Any:
@@ -331,30 +373,17 @@ class _AgentService:
             transition = None
             message = None
             if request.HasField("transition"):
+                incoming = request.transition
                 transition = Transition(
-                    request.transition.actor,
-                    _struct_to_dict(request.transition.action),
-                    _struct_to_dict(request.transition.view),
+                    _value_to_python(incoming.observation)
+                    if incoming.HasField("observation")
+                    else NO_OBSERVATION,
+                    _struct_to_dict(incoming.view),
+                    incoming.own_action,
                 )
             if request.HasField("message"):
                 message = Message(request.message.sender, request.message.text)
-            await instance.agent.observe(Observation(transition, message))
-            return self._pb2.ObserveResponse(session_logs=instance.logger._drain())
-
-    async def ObserveTransition(self, request: Any, context: grpc.aio.ServicerContext) -> Any:
-        """Handles a remote ObserveTransition request from the Rust server."""
-        async with self._instance(request.agent_id, context) as instance:
-            await instance.agent.observe_transition(
-                request.actor,
-                _struct_to_dict(request.action),
-                _struct_to_dict(request.observation),
-            )
-            return self._pb2.ObserveResponse(session_logs=instance.logger._drain())
-
-    async def ObserveMessage(self, request: Any, context: grpc.aio.ServicerContext) -> Any:
-        """Handles a remote ObserveMessage request from the Rust server."""
-        async with self._instance(request.agent_id, context) as instance:
-            await instance.agent.observe_message(request.sender, request.text)
+            await instance.agent.observe(Delivery(transition, message))
             return self._pb2.ObserveResponse(session_logs=instance.logger._drain())
 
     async def Finish(self, request: Any, context: grpc.aio.ServicerContext) -> Any:
@@ -551,6 +580,11 @@ def serve(
 
 def _struct_to_dict(value: Struct) -> dict[str, Any]:
     """Converts a protobuf Struct into a plain Python dictionary."""
+    return json_format.MessageToDict(value, preserving_proto_field_name=True)
+
+
+def _value_to_python(value: Value) -> Any:
+    """Converts a protobuf Value into its JSON-compatible Python value; null becomes None."""
     return json_format.MessageToDict(value, preserving_proto_field_name=True)
 
 

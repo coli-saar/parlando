@@ -7,19 +7,19 @@
  * (`Timeline`, `Geography`, station names). Pure data; no Babylon scene.
  * Callers rely on `fixtures()` returning a fresh film per call.
  */
-import type { LastRun, Observation } from "../../game";
+import type { LastRun, View } from "../../game";
 import { Geography } from "../../scene/geography";
 import { direct, type Film } from "../director";
 import { Timeline } from "../timeline";
 
 /** One film with everything a test needs to evaluate the world next to the camera. */
-export interface FilmFixture { name: string; film: Film; tl: Timeline; geo: Geography; run: LastRun; map: Observation["map"] }
+export interface FilmFixture { name: string; film: Film; tl: Timeline; geo: Geography; run: LastRun; map: View["map"] }
 
 /** The generated example views, keyed by their path; Vite inlines them at test time, so no Node typings are needed. */
-const EXAMPLES = import.meta.glob<Observation>("../../../../../server/examples/view-*.json", { eager: true, import: "default" });
+const EXAMPLES = import.meta.glob<View>("../../../../../server/examples/view-*.json", { eager: true, import: "default" });
 
 /** The example view of `name` (for example `freight-after-run`). */
-function example(name: string): Observation {
+function example(name: string): View {
   const hit = Object.entries(EXAMPLES).find(([path]) => path.endsWith(`/view-${name}.json`));
   return structuredClone(hit![1]);
 }
@@ -28,7 +28,7 @@ function example(name: string): Observation {
  * The failed tutorial run of the development preview (`Preview.tsx` builds the same one): the first plan cannot
  * couple a boxcar of oranges, the engine leaves with nothing and order O1 is missed.
  */
-function failedRun(base: Observation): Observation {
+function failedRun(base: View): View {
   const run = structuredClone(base.last_run!);
   const op = (o: object) => o as never;
   const ev = (hour: number, kind: object) => ({ hour, kind } as never);
@@ -52,8 +52,8 @@ function failedRun(base: Observation): Observation {
   return { ...base, last_run: run };
 }
 
-/** Builds the film of an observation's last run exactly as the player does. */
-function build(name: string, o: Observation): FilmFixture {
+/** Builds the film of a view's last run exactly as the player does. */
+function build(name: string, o: View): FilmFixture {
   const run = o.last_run!;
   const geo = new Geography(o.map);
   const tl = new Timeline(run.actual, geo, o.map.engines.map((e) => e.id));

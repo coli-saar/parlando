@@ -3,7 +3,9 @@
 //! The component scenarios record both role views and the completion after
 //! every action of two scripted sessions, so that the compiled component can be
 //! compared against the native implementation, including rejected actions and
-//! checkpoint recovery (`recover: true`). Because the expected views are large,
+//! checkpoint recovery (`recover: true`). Every accepted step also pins down the
+//! notices: the actor is always notified, and the partner only when its own
+//! view changed, so a note edit (private) sends the partner nothing. Because the expected views are large,
 //! they are generated rather than written by hand:
 //!
 //! ```sh
@@ -36,6 +38,26 @@ fn frame(game: &NightFreight) -> Value {
     frame
 }
 
+/// The other role.
+fn partner(role: Role) -> Role {
+    if role == Role::A {
+        Role::B
+    } else {
+        Role::A
+    }
+}
+
+/// One role's view as JSON.
+fn frame_of(game: &NightFreight, role: Role) -> Value {
+    let view = if role == Role::A {
+        game.view_a()
+    } else {
+        game.view_b()
+    };
+    serde_json::to_value(view).unwrap()
+}
+
+/// The role's letter as written in scenario files.
 fn role_name(role: Role) -> &'static str {
     if role == Role::A {
         "A"
@@ -74,9 +96,12 @@ impl Recorder {
     /// Applies an action, checking the expected rejection, and records the frame.
     fn step(&mut self, actor: Role, action: Action, reject: Option<&str>, recover: bool) {
         let json_action = serde_json::to_value(&action).unwrap();
+        let partner_before = frame_of(&self.game, partner(actor));
         let outcome = self.game.step(actor, action);
         match (&outcome, reject) {
-            (Ok(()), None) => {}
+            (Ok(observed), None) => {
+                assert!(observed.a.is_none() && observed.b.is_none());
+            }
             (Err(r), Some(code)) => assert_eq!(r.code(), code),
             (got, want) => panic!(
                 "step outcome {:?}, expected rejection {want:?}",
@@ -90,6 +115,18 @@ impl Recorder {
         });
         if let Some(code) = reject {
             step["reject"] = json!(code);
+        } else {
+            // The actor is always notified; the partner only if its view changed.
+            let partner_notice = if frame_of(&self.game, partner(actor)) == partner_before {
+                Value::Null
+            } else {
+                json!({})
+            };
+            step["notices"] = if actor == Role::A {
+                json!({"a": {}, "b": partner_notice})
+            } else {
+                json!({"a": partner_notice, "b": {}})
+            };
         }
         if recover {
             step["recover"] = json!(true);

@@ -21,9 +21,8 @@ use parlando::{
             agent_service_server::{AgentService, AgentServiceServer},
             decision_reason::Kind as DecisionReasonKind,
             AgentResponse as PbAgentResponse, CreateAgentRequest, CreateAgentResponse,
-            FinishRequest, ObserveMessageRequest, ObserveRequest, ObserveResponse,
-            ObserveTransitionRequest, RespondRequest, RespondResponse, ShutdownRequest,
-            ShutdownResponse, StartRequest,
+            FinishRequest, ObserveRequest, ObserveResponse, RespondRequest, RespondResponse,
+            ShutdownRequest, ShutdownResponse, StartRequest,
         },
         AgentsConfig, AgentsMode, AudioChunk, ConsentItemConfig, DatabaseConfig, DirectConfig,
         ExperimentConfig, ExperimentIdentityConfig, HumanVsAgentConfig, ServeOptions,
@@ -176,24 +175,6 @@ impl AgentService for MockRemoteAgentService {
             .lock()
             .unwrap()
             .push(request.into_inner());
-        Ok(TonicResponse::new(ObserveResponse {
-            session_logs: Vec::new(),
-        }))
-    }
-
-    async fn observe_transition(
-        &self,
-        _request: TonicRequest<ObserveTransitionRequest>,
-    ) -> std::result::Result<TonicResponse<ObserveResponse>, Status> {
-        Ok(TonicResponse::new(ObserveResponse {
-            session_logs: Vec::new(),
-        }))
-    }
-
-    async fn observe_message(
-        &self,
-        _request: TonicRequest<ObserveMessageRequest>,
-    ) -> std::result::Result<TonicResponse<ObserveResponse>, Status> {
         Ok(TonicResponse::new(ObserveResponse {
             session_logs: Vec::new(),
         }))
@@ -693,14 +674,20 @@ async fn mock_browser_two_human_flow_covers_http_ws_chat_audio_and_export() -> R
 
     send_ws(
         &mut socket_a,
-        json!({"type": "action", "action": {"type": "mark", "finish": true}}),
+        json!({"type": "action", "action": {"type": "mark", "finish": true}, "submission_id": 1}),
     )
     .await?;
     for (socket, role) in [(&mut socket_a, "A"), (&mut socket_b, "B")] {
         let transition = read_ws_type(socket, "transition").await?;
-        assert_eq!(transition["actor"], "A");
+        // Only the submitter learns its submission ID; nobody learns the actor or action.
         assert_eq!(
-            transition["observation"],
+            transition["submission_id"],
+            if role == "A" { json!(1) } else { Value::Null }
+        );
+        assert!(transition.get("actor").is_none() && transition.get("action").is_none());
+        assert!(transition.get("observation").is_none());
+        assert_eq!(
+            transition["view"],
             json!({"role": role, "actions": 1, "done": true})
         );
     }
@@ -920,7 +907,7 @@ async fn mock_browser_human_vs_remote_grpc_agent_flow_uses_normal_runtime_and_pe
     assert_eq!(start_requests[0].agent_id, "remote-agent-1");
     assert_eq!(
         start_requests[0]
-            .observation
+            .view
             .as_ref()
             .unwrap()
             .fields
@@ -952,9 +939,17 @@ async fn mock_browser_human_vs_remote_grpc_agent_flow_uses_normal_runtime_and_pe
         })
         .collect::<Vec<_>>();
     assert_eq!(transitions.len(), 2);
-    assert!(transitions
-        .iter()
-        .all(|(request, transition)| transition.actor == "B" && request.message.is_none()));
+    // The remote agent is told of its own accepted actions by observation and view only.
+    assert!(transitions.iter().all(|(request, transition)| {
+        request.message.is_none()
+            && transition.observation.is_none()
+            && transition
+                .view
+                .as_ref()
+                .and_then(|view| view.fields.get("role"))
+                .and_then(|role| role.kind.as_ref())
+                == Some(&Kind::StringValue("B".to_string()))
+    }));
     let finish_requests = remote.state.finish_requests.lock().unwrap().clone();
     assert_eq!(finish_requests.len(), 1);
     assert_eq!(finish_requests[0].agent_id, "remote-agent-1");
@@ -995,7 +990,7 @@ async fn mock_browser_human_vs_remote_grpc_agent_flow_uses_normal_runtime_and_pe
     );
     assert_eq!(
         remote_participant["agent_identity"]["agent_version"],
-        "parlando-agent-v5"
+        "parlando-agent-v6"
     );
     assert!(events
         .iter()

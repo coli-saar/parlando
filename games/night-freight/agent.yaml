@@ -8,4 +8,4 @@ features:
 dependency:
   source: dist/night-freight-v2-0.1.5.zip
   version: 0.1.5
-  sha256: 16f856e3857353cf0bb2f0287fe04adb9be56d08eb82e6ce0aab29c9f961c008
+  sha256: 1f1f6c80b69d436006c0445e263a9dd564d677dfdafbbc48d4e81b7c063dc9cc

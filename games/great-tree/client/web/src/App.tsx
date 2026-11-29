@@ -1,14 +1,14 @@
 import { ParticipantApp, type GameSnapshot } from "@coli-saar/parlando-client/react";
 import { CrownView } from "./game/CrownView";
 import { RootView } from "./game/RootView";
-import type { GreatTreeAction, GreatTreeCompletion, GreatTreeObservation } from "./game/types";
+import type { GreatTreeAction, GreatTreeCompletion, GreatTreeView } from "./game/types";
 
-type Snapshot = Pick<GameSnapshot<GreatTreeObservation, GreatTreeAction>, "observation" | "interactionEnabled" | "act">;
+type Snapshot = Pick<GameSnapshot<GreatTreeView, GreatTreeAction>, "view" | "interactionEnabled" | "act">;
 
 export function App() {
   return (
     <main className="app-shell">
-      <ParticipantApp<GreatTreeObservation, GreatTreeAction, GreatTreeCompletion>
+      <ParticipantApp<GreatTreeView, GreatTreeAction, GreatTreeCompletion>
         renderGame={(snapshot) => <ActiveGreatTree snapshot={snapshot} />}
         renderCompletion={(completion) => <GreatTreeSuccess completion={completion} />}
       />
@@ -16,22 +16,28 @@ export function App() {
   );
 }
 
-/** Renders the role view and offers its controls only during an interactive session. */
+/**
+ * Renders the role view and offers its controls only during an interactive session.
+ *
+ * Great Tree delivers no per-transition observations, so the view is the only thing rendered.
+ * `act` resolves with the submission's fate; a rejected or superseded move needs no handling
+ * here because the next view (or the unchanged current one) already shows the true state.
+ */
 export function ActiveGreatTree({ snapshot }: { snapshot: Snapshot }) {
-  const observation = snapshot.observation;
+  const view = snapshot.view;
   return (
     <div className="game-shell">
       <div className="game-panel">
         <p className="hint">Make three flowers bloom.</p>
-        {observation.role === "crown" ? (
+        {view.role === "crown" ? (
           <CrownView
-            limbs={observation.limbs}
-            onSetSun={snapshot.interactionEnabled ? (limb, lit) => snapshot.act({ type: "setSun", limb, lit }) : undefined}
+            limbs={view.limbs}
+            onSetSun={snapshot.interactionEnabled ? (limb, lit) => void snapshot.act({ type: "setSun", limb, lit }) : undefined}
           />
         ) : (
           <RootView
-            roots={observation.roots}
-            onSetFlow={snapshot.interactionEnabled ? (root, open) => snapshot.act({ type: "setFlow", root, open }) : undefined}
+            roots={view.roots}
+            onSetFlow={snapshot.interactionEnabled ? (root, open) => void snapshot.act({ type: "setFlow", root, open }) : undefined}
           />
         )}
       </div>

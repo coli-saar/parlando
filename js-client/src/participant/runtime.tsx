@@ -2,7 +2,7 @@
  * ParticipantAppRuntime coordinates live registration, consent, room entry, and terminal views
  * for ParticipantApp. ParticipantClient handles HTTP, ParticipantConnection reconciles the
  * role-specific game state, and useParticipantVoice manages audio. The game renderer receives
- * the current observation and actions through GameSnapshot.
+ * the current view, the last perceived transition and actions through GameSnapshot.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -20,8 +20,8 @@ import { StartupShell, ReadinessBoard, normalizePresence } from "./lobby.js";
 import { VoicePreparationControls, isVoiceEnabled, voiceStatusUpdate } from "./microphone.js";
 import { farewellVoiceIsOpen, useParticipantVoice } from "./useParticipantVoice.js";
 
-interface ParticipantAppRuntimeProps<TObservation, TAction, TCompletion = Record<string, unknown>> {
-  renderGame(snapshot: GameSnapshot<TObservation, TAction>): ReactNode;
+interface ParticipantAppRuntimeProps<TView, TAction, TCompletion = Record<string, unknown>, TObservation = unknown> {
+  renderGame(snapshot: GameSnapshot<TView, TAction, TObservation>): ReactNode;
   renderCompletion?(completion: TCompletion): ReactNode;
   communicationPlacement?: CommunicationPlacement;
   apiClient: ParticipantClient;
@@ -32,10 +32,11 @@ interface ParticipantAppRuntimeProps<TObservation, TAction, TCompletion = Record
  * A pending admission or leave keeps its current view until the server responds.
  * Reconnecting and paused sessions disable game interaction. */
 export function ParticipantAppRuntime<
-  TObservation,
+  TView,
   TAction = unknown,
-  TCompletion = Record<string, unknown>
->({ renderGame, renderCompletion, apiClient, createAudioController, communicationPlacement = "default" }: ParticipantAppRuntimeProps<TObservation, TAction, TCompletion>) {
+  TCompletion = Record<string, unknown>,
+  TObservation = unknown
+>({ renderGame, renderCompletion, apiClient, createAudioController, communicationPlacement = "default" }: ParticipantAppRuntimeProps<TView, TAction, TCompletion, TObservation>) {
   const audioControllerRef = useRef<AudioSessionController | null>(null);
   if (!audioControllerRef.current) audioControllerRef.current = createAudioController();
   const audioController = audioControllerRef.current;
@@ -44,12 +45,12 @@ export function ParticipantAppRuntime<
   const [configLoading, setConfigLoading] = useState(true);
   const [consentDecisions, setConsentDecisions] = useState<Record<string, boolean>>({});
   const [consentDeclined, setConsentDeclined] = useState(false);
-  const [session, setSession] = useState<LiveSession<TObservation, TAction, TCompletion> | null>(null);
+  const [session, setSession] = useState<LiveSession<TView, TAction, TCompletion, TObservation> | null>(null);
   const [error, setError] = useState("");
 
   const [entering, setEntering] = useState(false);
   const enteringRef = useRef(false);
-  const connection = useMemo(() => new ParticipantConnection<TObservation, TAction, TCompletion>(apiClient, {
+  const connection = useMemo(() => new ParticipantConnection<TView, TAction, TCompletion, TObservation>(apiClient, {
     change: setSession,
     error: setError,
     terminal: (snapshot) => { if (!farewellVoiceIsOpen(snapshot)) void audioController.disconnect(true); },
@@ -216,11 +217,11 @@ export function ParticipantAppRuntime<
 
   if (session?.participantState.state === "active" || session?.participantState.state === "paused") {
     const participantState = session.participantState;
-    const gameSnapshot: GameSnapshot<TObservation, TAction> = {
+    const gameSnapshot: GameSnapshot<TView, TAction, TObservation> = {
       sessionId: participantState.public_session_id,
       role: participantState.role,
       recruitmentSource: participantState.recruitment_source ?? null,
-      observation: participantState.observation,
+      view: participantState.view,
       transition: session.transition,
       availableActions: participantState.available_actions,
       interactionEnabled: participantState.state === "active" && session.synchronization === "connected",

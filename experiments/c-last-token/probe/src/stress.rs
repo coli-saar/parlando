@@ -99,7 +99,7 @@ pub(super) fn run(
                         if failure.is_none() {
                             for (game, state) in shard.iter_mut() {
                                 match game.step(state, action, actor) {
-                                    Ok(Ok(next)) => *state = next,
+                                    Ok(Ok(next)) => *state = next.frame,
                                     Ok(Err(error)) => failure = Some(error.to_string()),
                                     Err(error) => failure = Some(error.to_string()),
                                 }

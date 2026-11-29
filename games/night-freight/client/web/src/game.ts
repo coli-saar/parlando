@@ -207,8 +207,8 @@ export interface Score {
 export type Phase = "planning" | "replaying" | "scenario_done" | "finished";
 export interface Flag { me: boolean; partner: boolean }
 
-/** The role view delivered as `snapshot.observation`. */
-export interface Observation {
+/** The role view delivered as `snapshot.view`. */
+export interface View {
   role: Role;
   phase: Phase;
   act: number;

@@ -1,4 +1,4 @@
-use parlando_game_sdk::{Game, GameValue, Rejection, Role};
+use parlando_game_sdk::{Game, GameValue, Observed, Rejection, Role};
 use serde::{Deserialize, Serialize};
 
 /// The four stable semantic choices available to the learning policy.
@@ -114,6 +114,11 @@ impl Game for CueChoiceState {
     type Action = CueChoiceAction;
     type ViewA<'a> = CueChoiceObservation;
     type ViewB<'a> = CueChoiceObservation;
+    // Every consequence of an action is already part of the partner's view
+    // (the cue appears, the result appears), so no role needs a separate
+    // observation. The partner is still notified because its view changes.
+    type ObservationA = ();
+    type ObservationB = ();
     type Completion<'a> = CueChoiceCompletion;
     type Metadata<'a> = ();
 
@@ -126,7 +131,15 @@ impl Game for CueChoiceState {
     }
 
     /// Applies the phase- and role-authorized transition atomically.
-    fn step(&mut self, actor: Role, action: Self::Action) -> Result<(), Rejection> {
+    ///
+    /// Neither role receives an observation: the learner learns of the deal
+    /// from its new view (the cue), and the dealer learns the outcome from its
+    /// new view (the finished result). Both notices follow from view changes.
+    fn step(
+        &mut self,
+        actor: Role,
+        action: Self::Action,
+    ) -> Result<Observed<Self::ObservationA, Self::ObservationB>, Rejection> {
         let next = match (&*self, action, actor) {
             (CueChoiceState::AwaitingDeal { level, nonce }, CueChoiceAction::Deal, Role::B) => {
                 CueChoiceState::Choosing {
@@ -151,7 +164,7 @@ impl Game for CueChoiceState {
             _ => return Err(Rejection::new("wrong_phase")),
         };
         *self = next;
-        Ok(())
+        Ok(Observed::none())
     }
 
     /// Projects the learner view with legal choices when the cue is available.
@@ -250,6 +263,60 @@ mod tests {
         )
         .unwrap();
         assert!(game.completion().unwrap().correct);
+    }
+
+    /// Serializes a view for change detection in visibility tests.
+    fn json<T: serde::Serialize>(view: &T) -> String {
+        serde_json::to_string(view).unwrap()
+    }
+
+    /// Pins the visibility rules: no action yields an observation for either
+    /// role, and each action changes the partner's view so the host notifies it.
+    #[test]
+    fn actions_notify_partner_through_view_changes_only() {
+        let mut game = initial(Level::Wug, 3);
+        let learner_before = json(&game.view_a());
+        let dealer_before = json(&game.view_b());
+
+        let observed = game.step(Role::B, CueChoiceAction::Deal).unwrap();
+        assert!(observed.a.is_none() && observed.b.is_none());
+        assert_ne!(json(&game.view_a()), learner_before);
+        assert!(json(&game.view_a()).contains("wug"));
+        assert_ne!(json(&game.view_b()), dealer_before);
+
+        let dealer_waiting = json(&game.view_b());
+        let observed = game
+            .step(
+                Role::A,
+                CueChoiceAction::Choose {
+                    choice: Choice::Elm,
+                },
+            )
+            .unwrap();
+        assert!(observed.a.is_none() && observed.b.is_none());
+        assert_ne!(json(&game.view_b()), dealer_waiting);
+        assert!(matches!(
+            game.view_b(),
+            CueChoiceObservation::Finished { correct: false, .. }
+        ));
+    }
+
+    /// Rejected actions leave both views unchanged.
+    #[test]
+    fn rejected_actions_change_nothing() {
+        let mut game = initial(Level::Dax, 3);
+        let a = json(&game.view_a());
+        let b = json(&game.view_b());
+        assert!(game
+            .step(
+                Role::A,
+                CueChoiceAction::Choose {
+                    choice: Choice::Oak
+                }
+            )
+            .is_err());
+        assert_eq!(json(&game.view_a()), a);
+        assert_eq!(json(&game.view_b()), b);
     }
 
     /// Confirms seeds affect only the visible nonce and remain deterministic.

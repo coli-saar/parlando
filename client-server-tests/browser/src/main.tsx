@@ -31,13 +31,13 @@ function ContractGame({ snapshot, placeCommunication }: {
       <h1>Contract game</h1>
       <dl>
         <dt>Role</dt><dd data-testid="role">{snapshot.role}</dd>
-        <dt>Actions</dt><dd data-testid="actions">{snapshot.observation.actions}</dd>
+        <dt>Actions</dt><dd data-testid="actions">{snapshot.view.actions}</dd>
         <dt>Interaction</dt><dd data-testid="interaction">{snapshot.interactionEnabled ? "enabled" : "paused"}</dd>
       </dl>
       <div className="actions">
-        <button onClick={() => snapshot.act({ type: "mark", finish: false })}>Advance</button>
-        <button onClick={() => snapshot.act({ type: "reject" })}>Reject action</button>
-        <button onClick={() => snapshot.act({ type: "mark", finish: true })}>Finish game</button>
+        <button onClick={() => void snapshot.act({ type: "mark", finish: false })}>Advance</button>
+        <button onClick={() => void snapshot.act({ type: "reject" })}>Reject action</button>
+        <button onClick={() => void snapshot.act({ type: "mark", finish: true })}>Finish game</button>
       </div>
       {placeCommunication && <aside data-testid="game-communication"><CommunicationWidget /></aside>}
     </main>

@@ -360,7 +360,7 @@ async fn completed_admission_rejoins_recorded_terminal_session() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let _ = read_participant_state(&mut socket_a, "ended").await;

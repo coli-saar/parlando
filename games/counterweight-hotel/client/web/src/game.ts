@@ -18,7 +18,8 @@ export type Action =
   | { type: "exit"; seal: Seal }
   | { type: "bridge_pose"; pose: BridgePose | null };
 
-export interface Observation {
+/** The complete role-private view the server sends, a function of the game state alone. */
+export interface View {
   wing: Wing;
   route: Route;
   route_title: string;
@@ -59,6 +60,17 @@ export interface Observation {
   partner_delivery: number | null;
   actions: Action[];
 }
+
+/**
+ * What this guest perceived of the last accepted operation, beyond the resulting view.
+ * Accepted actions are never delivered, so a guest learns of a partner's operations only
+ * through its view and these observations.
+ */
+export type Observation =
+  | { type: "lifts_moved" }
+  | { type: "key_passed" }
+  | { type: "pose_recorded" }
+  | { type: "partner_moved" };
 
 export type Completion = { escaped: true; route: Route };
 

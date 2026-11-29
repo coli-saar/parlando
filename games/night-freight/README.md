@@ -55,6 +55,20 @@ The exact event fields are in [`server/WIRE-FORMAT.md`](server/WIRE-FORMAT.md).
 All keys are optional. `freight_seat` chooses which Parlando seat plays Freight.
 `max_runs` limits the joint runs per scenario, both acts together.
 
+## What each player perceives
+
+Night Freight reports no separate observations. A player learns of the
+partner's actions only through their own view, and the partner is told only
+when the view changes:
+
+- **Note edits are private.** The partner is not told and nothing in their
+  view changes. The one exception is readiness: an edit withdraws the
+  editor's *Ready*, and the partner sees that flag go off.
+- **Readiness, replay and continue are public.** Each role sees whether the
+  partner is ready, has finished the replay or has continued.
+- **The joint run, the end of a replay and the end of a scenario** reach both
+  players, because the phase changes in both views.
+
 ## Scenarios
 
 | Id | Content |
@@ -89,8 +103,9 @@ if the agent is in seat B, or swap the seats. The agent plays whichever role
 its seat has.
 
 There are two partners. Both read only their own role's briefing, notes and
-the chat. Parlando also delivers your `Edit` actions to the agent; neither
-partner reads them, and your notes never reach the model. Both press
+the chat. Your note edits are private: the agent is not told about them, and
+it learns only of your readiness and replay acknowledgements, which are
+public, through its view. Both press
 `ReplayFinished` after each replay and `Continue` at the end of a scenario
 by themselves.
 

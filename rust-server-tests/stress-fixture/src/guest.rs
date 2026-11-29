@@ -10,7 +10,7 @@ wit_bindgen::generate!({
     world: "game",
 });
 
-use exports::parlando::game::mechanics::{Frame, Guest, Role};
+use exports::parlando::game::mechanics::{Frame, Guest, Role, Transition};
 
 thread_local! {
     /// Owns one component instance's checkpoint for its entire session.
@@ -28,6 +28,8 @@ impl Guest for Fixture {
             action: StressAction::schema().into(),
             view_a: StressObservation::schema().into(),
             view_b: StressObservation::schema().into(),
+            observation_a: Schema::Null.into(),
+            observation_b: Schema::Null.into(),
             completion: StressCompletion::schema().into(),
             metadata: Schema::Dynamic.into(),
         }
@@ -47,8 +49,9 @@ impl Guest for Fixture {
         Ok(())
     }
 
-    /// Applies one action and derives every outward projection before committing.
-    fn step(actor: Role, action: Vec<u8>) -> Result<Frame, String> {
+    /// Applies one action and derives every outward projection before committing. The
+    /// fixture never reports observations, so roles learn only through their views.
+    fn step(actor: Role, action: Vec<u8>) -> Result<Transition, String> {
         let actor = match actor {
             Role::A => StressRole::A,
             Role::B => StressRole::B,
@@ -57,12 +60,13 @@ impl Guest for Fixture {
             decode_declared(&action).map_err(|_| "invalid_fixture_action")?;
         #[cfg(feature = "test-traps")]
         if !matches!(action, StressAction::Mark { .. }) {
-            return test_failure(action);
+            return test_failure(action).map(unobserved);
         }
         STATE.with_borrow_mut(|state| {
             let current = state.as_mut().ok_or("missing_fixture_checkpoint")?;
             apply_action_and_project(current, &action, actor, frame)
         })
+        .map(unobserved)
     }
 }
 
@@ -96,6 +100,15 @@ fn test_failure(action: StressAction) -> Result<Frame, String> {
             Ok(frame)
         }),
         StressAction::Mark { .. } => Err("expected_test_action".into()),
+    }
+}
+
+/// Wraps an accepted frame as a transition that neither role observes.
+fn unobserved(frame: Frame) -> Transition {
+    Transition {
+        frame,
+        observation_a: None,
+        observation_b: None,
     }
 }
 

@@ -89,10 +89,21 @@ A rejected action leaves the state unchanged and returns one of these codes
 Edits are validated only against facts both roles share. A step that cannot
 work (coupling a car that is not there) is accepted and fails in the run.
 
-**Important for the client.** Parlando delivers every accepted action to
-both roles. The partner's `edit` actions therefore arrive in your browser; the
-client must ignore them. Only the view is authoritative, and it never contains
-the partner's notes.
+**What each role perceives.** Parlando never delivers actions, and Night Freight
+reports no observations (`snapshot.transition?.observation` is always absent).
+A role learns of its partner's actions only through its own view, and the host
+notifies a role that did not act only when its view changed:
+
+| Action | Partner is notified? | What changes in the partner's view |
+| --- | --- | --- |
+| `edit` | no, unless it withdrew the actor's readiness | nothing; with a withdrawal only `ready.partner` becomes `false` |
+| `set_ready` | yes | `ready.partner`; the second `true` starts the run (phase `replaying`, `last_run`) |
+| `replay_finished` | yes | `replay_finished.partner`; the second one ends the replay for both |
+| `continue` | yes | `continue.partner`; the second one starts the next scenario or ends the session |
+
+The acting role is always notified, which is how its own action is acknowledged.
+`snapshot.act(action)` resolves with `accepted`, `rejected` (with the code) or
+`superseded`. The view is authoritative and never contains the partner's notes.
 
 ## Plan, Stop, Depart, Op
 
@@ -437,7 +448,7 @@ world: travel times via `depart`/`arrive_hour`, cars, orders, capacities in
 
 ## Analysis metadata (researchers, not sent to participants)
 
-On each accepted `edit`: `{"type":"edit","actor":"routing","agreement":0.4}`
+On each accepted `edit` (recorded for researchers although the partner never perceives it): `{"type":"edit","actor":"routing","agreement":0.4}`
 (fraction of stops and ops identical by visit key across the two notes). On
 each run: `{"type":"run", number, act, freight_notes, routing_notes, merged,
 unreached, actual, expected_freight, expected_routing, divergence_freight,

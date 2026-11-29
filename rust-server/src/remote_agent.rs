@@ -22,15 +22,14 @@ use crate::component::ComponentValue;
 use crate::{
     agent_experiment::{CheckpointId, RLAgent, RLTrainingContext, TrainingBatch, TrajectoryStep},
     agents::{
-        Agent, AgentContext, AgentFactory, AgentIdentity, Decision, Observation, Reason,
-        WakeupRequest,
+        Agent, AgentContext, AgentFactory, AgentIdentity, Decision, Delivery, Reason, WakeupRequest,
     },
-    game::{AgentConfigField, AgentConfigValue, AgentDefinition, PlayerRole, StringFormat},
+    game::{AgentConfigField, AgentConfigValue, AgentDefinition, StringFormat},
 };
 
 /// Generated protobuf types and gRPC service clients for remote agents.
 pub mod pb {
-    tonic::include_proto!("parlando.agent.v5");
+    tonic::include_proto!("parlando.agent.v6");
 }
 
 /// Generated protobuf types and gRPC client for remote learners.
@@ -39,9 +38,8 @@ pub mod learner_pb {
 }
 
 use pb::{
-    agent_service_client::AgentServiceClient, CreateAgentRequest, FinishRequest,
-    ObserveMessageRequest, ObserveRequest, ObserveTransitionRequest, RespondRequest,
-    ShutdownRequest, StartRequest,
+    agent_service_client::AgentServiceClient, CreateAgentRequest, FinishRequest, ObserveRequest,
+    RespondRequest, ShutdownRequest, StartRequest,
 };
 
 /// Configuration for a remote gRPC agent backend.
@@ -160,7 +158,7 @@ impl AgentFactory for RemoteAgent {
         remote_config_from_settings(settings)?;
         Ok(AgentIdentity {
             name: "remote-agent".to_string(),
-            version: "parlando-agent-v5".to_string(),
+            version: "parlando-agent-v6".to_string(),
         })
     }
 }
@@ -379,12 +377,12 @@ fn validate_remote_endpoint(endpoint: &str, has_auth_token: bool) -> Result<()> 
 
 #[async_trait]
 impl Agent for RemoteAgentInstance {
-    /// Delivers the first observation after the remote process has created the agent.
-    async fn start(&mut self, initial_observation: ComponentValue) -> Result<()> {
+    /// Delivers the first view after the remote process has created the agent.
+    async fn start(&mut self, view: ComponentValue) -> Result<()> {
         let (client, agent_id) = self.active()?;
         let request = StartRequest {
             agent_id,
-            observation: Some(component_to_struct(initial_observation)?),
+            view: Some(component_to_struct(view)?),
         };
         let logs = client
             .start(request)
@@ -396,85 +394,14 @@ impl Agent for RemoteAgentInstance {
         Ok(())
     }
 
-    /// Sends both facets of one committed delivery in the same request.
-    async fn observe(&mut self, observation: Observation) -> Result<()> {
+    /// Sends both facets of one delivery in the same request.
+    async fn observe(&mut self, delivery: Delivery) -> Result<()> {
         let (client, agent_id) = self.active()?;
-        let transition = observation
-            .transition
-            .as_ref()
-            .map(|transition| {
-                Ok::<_, anyhow::Error>(pb::observe_request::Transition {
-                    actor: transition.actor.as_str().to_owned(),
-                    action: Some(component_to_struct(transition.action.clone())?),
-                    view: Some(component_to_struct(transition.view.clone())?),
-                })
-            })
-            .transpose()?;
-        let message = observation
-            .message
-            .as_ref()
-            .map(|message| pb::observe_request::Message {
-                sender: message.sender.as_str().to_owned(),
-                text: message.text.clone(),
-            });
-        let request = ObserveRequest {
-            agent_id,
-            transition,
-            message,
-        };
-        let response = client.observe(request).await;
-        match response {
-            Ok(response) => self.record_remote_logs(response.into_inner().session_logs),
-            Err(error) if error.code() == tonic::Code::Unimplemented => {
-                if let Some(transition) = observation.transition {
-                    self.observe_transition(transition.actor, transition.action, transition.view)
-                        .await?;
-                }
-                if let Some(message) = observation.message {
-                    self.observe_message(message.sender, message.text).await?;
-                }
-            }
-            Err(error) => return Err(error).context("remote agent observe failed"),
-        }
-        Ok(())
-    }
-
-    /// Sends an accepted action and resulting observation to the remote agent.
-    async fn observe_transition(
-        &mut self,
-        actor: PlayerRole,
-        action: ComponentValue,
-        observation: ComponentValue,
-    ) -> Result<()> {
-        let (client, agent_id) = self.active()?;
-        let request = ObserveTransitionRequest {
-            agent_id,
-            actor: actor.as_str().to_string(),
-            action: Some(component_to_struct(action)?),
-            observation: Some(component_to_struct(observation)?),
-        };
+        let request = observe_request(agent_id, delivery)?;
         let logs = client
-            .observe_transition(request)
+            .observe(request)
             .await
-            .context("remote agent observe_transition failed")?
-            .into_inner()
-            .session_logs;
-        self.record_remote_logs(logs);
-        Ok(())
-    }
-
-    /// Sends a conversation utterance to the remote agent.
-    async fn observe_message(&mut self, sender: PlayerRole, text: String) -> Result<()> {
-        let (client, agent_id) = self.active()?;
-        let request = ObserveMessageRequest {
-            agent_id,
-            sender: sender.as_str().to_string(),
-            text,
-        };
-        let logs = client
-            .observe_message(request)
-            .await
-            .context("remote agent observe_message failed")?
+            .context("remote agent observe failed")?
             .into_inner()
             .session_logs;
         self.record_remote_logs(logs);
@@ -558,6 +485,38 @@ impl RemoteAgentInstance {
 }
 
 /// Encodes the exact decision trigger without exposing any session state.
+/// Builds the wire form of one delivery.
+///
+/// The transition's observation is present exactly when the game reported one, so an
+/// absent observation and a unit (`null`) observation remain distinct for the remote
+/// policy. The submitted action is never part of a delivery.
+fn observe_request(agent_id: String, delivery: Delivery) -> Result<ObserveRequest> {
+    let transition = delivery
+        .transition
+        .map(|transition| {
+            Ok::<_, anyhow::Error>(pb::observe_request::Transition {
+                observation: transition
+                    .observation
+                    .map(|value| json_to_prost(serde_json::to_value(value)?))
+                    .transpose()?,
+                view: Some(component_to_struct(transition.view)?),
+                own_action: transition.own_action,
+            })
+        })
+        .transpose()?;
+    let message = delivery
+        .message
+        .map(|message| pb::observe_request::Message {
+            sender: message.sender.as_str().to_owned(),
+            text: message.text,
+        });
+    Ok(ObserveRequest {
+        agent_id,
+        transition,
+        message,
+    })
+}
+
 fn reason_to_proto(reason: Reason) -> pb::DecisionReason {
     use pb::decision_reason::Kind;
     let (kind, rejection_code) = match reason {
@@ -724,6 +683,65 @@ fn trajectory_to_proto(step: TrajectoryStep) -> Result<learner_pb::TrajectorySte
 mod tests {
     use super::*;
 
+    /// Builds a delivery whose view is an empty object and whose observation is `observation`.
+    fn delivery_with(observation: Option<serde_json::Value>) -> Delivery {
+        Delivery {
+            transition: Some(crate::agents::Transition {
+                observation: observation.map(|value| ComponentValue::from_typed(&value).unwrap()),
+                view: ComponentValue::from_typed(&serde_json::json!({"role": "B"})).unwrap(),
+                own_action: true,
+            }),
+            message: None,
+        }
+    }
+
+    /// An absent observation, a null observation and a valued one are three distinct requests.
+    #[test]
+    fn observe_request_keeps_absent_and_null_observations_distinct() {
+        let transition = |observation| {
+            observe_request("agent".to_owned(), delivery_with(observation))
+                .unwrap()
+                .transition
+                .unwrap()
+        };
+        assert!(transition(None).observation.is_none());
+        assert!(transition(None).own_action);
+        let null = transition(Some(serde_json::Value::Null))
+            .observation
+            .unwrap();
+        assert!(matches!(
+            null.kind,
+            Some(prost_types::value::Kind::NullValue(_))
+        ));
+        let valued = transition(Some(serde_json::json!(7)));
+        assert!(matches!(
+            valued.observation.unwrap().kind,
+            Some(prost_types::value::Kind::NumberValue(number)) if number == 7.0
+        ));
+        assert_eq!(
+            struct_to_json(valued.view.unwrap()),
+            serde_json::json!({"role": "B"})
+        );
+    }
+
+    /// A message-only delivery carries no transition, and no action field exists to carry one.
+    #[test]
+    fn observe_request_without_a_transition_omits_it() {
+        let request = observe_request(
+            "agent".to_owned(),
+            Delivery {
+                transition: None,
+                message: Some(crate::agents::Message {
+                    sender: crate::game::PlayerRole::A,
+                    text: "hi".to_owned(),
+                }),
+            },
+        )
+        .unwrap();
+        assert!(request.transition.is_none());
+        assert_eq!(request.message.unwrap().text, "hi");
+    }
+
     #[test]
     fn json_struct_conversion_preserves_nested_values() {
         let original = serde_json::json!({
@@ -775,7 +793,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(identity.name, "remote-agent");
-        assert_eq!(identity.version, "parlando-agent-v5");
+        assert_eq!(identity.version, "parlando-agent-v6");
     }
 
     /// The dashboard contract contains only endpoint and optional YAML settings.

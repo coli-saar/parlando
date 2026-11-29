@@ -16,11 +16,12 @@ pub struct Action {
     amount: u8,
 }
 
-/// Complete role-private view of the counter.
+/// Complete role-private view of the counter, with the seat's own private marks.
 #[derive(GameValue)]
 pub struct View {
     count: u8,
     role: String,
+    marks: u8,
 }
 
 /// Shared terminal counter.
@@ -37,6 +38,8 @@ impl Agent for CounterPolicy {
     type Config = Config;
     type Action = Action;
     type View = View;
+    /// The amount of the partner's public increment.
+    type Observation = u8;
     type Completion = Completion;
 
     /// Registers the counter fixture under the ID used by the runner tests.

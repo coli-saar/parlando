@@ -21,12 +21,11 @@ use wasmtime::{
 
 use crate::{
     agents::{
-        Agent, AgentContext, AgentFactory, AgentIdentity, Decision, Observation, Reason,
-        WakeupRequest,
+        Agent, AgentContext, AgentFactory, AgentIdentity, Decision, Delivery, Reason, WakeupRequest,
     },
     component::{ComponentValue, LoadedGame, Schema, WasmMetering},
     game::AgentDefinition,
-    native_agent::PolicyLayouts,
+    native_agent::{PolicyLayouts, SeatLayouts},
     PlayerRole,
 };
 
@@ -46,6 +45,7 @@ struct Description {
     version: String,
     action: Schema,
     view: Schema,
+    observation: Schema,
     completion: Schema,
 }
 
@@ -68,6 +68,7 @@ fn layouts(description: &Description, game: &LoadedGame) -> Result<PolicyLayouts
         game,
         &description.action,
         &description.view,
+        &description.observation,
         &description.completion,
     )
 }
@@ -382,7 +383,7 @@ impl AgentFactory for WasmAgentFactory {
             context.factory_secrets.is_empty() && context.agent_instance_secrets.is_empty(),
             "WASM agents do not receive secrets"
         );
-        let view = self.layouts.view(context.role)?;
+        let seat = self.layouts.seat(context.role)?.clone();
         let (mut store, instance) = instantiate(&self.compiled, self.metering)?;
         #[cfg(test)]
         if let Some(telemetry) = &self.telemetry {
@@ -406,7 +407,7 @@ impl AgentFactory for WasmAgentFactory {
             instance,
             metering: self.metering,
             action: Arc::clone(&self.layouts.action),
-            view: Arc::clone(view),
+            seat,
             completion: Arc::clone(&self.layouts.completion),
             telemetry: self.telemetry.clone(),
         }))
@@ -448,17 +449,17 @@ struct WasmAgent {
     instance: bindings::Agent,
     metering: WasmMetering,
     action: Arc<Schema>,
-    view: Arc<Schema>,
+    seat: SeatLayouts,
     completion: Arc<Schema>,
     telemetry: Option<Arc<WasmAgentTelemetry>>,
 }
 
 #[async_trait]
 impl Agent for WasmAgent {
-    /// Borrows the initial game observation in the seat's compact layout.
+    /// Borrows the initial game view in the seat's compact layout.
     async fn start(&mut self, view: ComponentValue) -> Result<()> {
         let started = self.telemetry.as_ref().map(|_| Instant::now());
-        let view = view.to_schema_messagepack(&self.view)?;
+        let view = view.to_schema_messagepack(&self.seat.view)?;
         self.metering.begin_call(&mut self.store)?;
         let guest_started = started.map(|_| Instant::now());
         guest_result(
@@ -476,43 +477,44 @@ impl Agent for WasmAgent {
         Ok(())
     }
 
-    /// Sends accepted game and messaging events in one boundary call.
-    async fn observe(&mut self, observation: Observation) -> Result<()> {
+    /// Sends a perceived transition and messaging event in one boundary call.
+    async fn observe(&mut self, delivery: Delivery) -> Result<()> {
         let started = self.telemetry.as_ref().map(|_| Instant::now());
-        let compact = observation
+        let compact = delivery
             .transition
             .as_ref()
             .map(|transition| {
                 Ok::<_, anyhow::Error>((
-                    transition.action.to_schema_messagepack(&self.action)?,
-                    transition.view.to_schema_messagepack(&self.view)?,
+                    transition
+                        .observation
+                        .as_ref()
+                        .map(|value| value.to_schema_messagepack(&self.seat.observation))
+                        .transpose()?,
+                    transition.view.to_schema_messagepack(&self.seat.view)?,
                 ))
             })
             .transpose()?;
-        let transition = observation.transition.as_ref().zip(compact.as_ref()).map(
-            |(transition, (action, view))| wire::Transition {
-                actor: lower_role(transition.actor),
-                action,
+        let transition = compact.as_ref().zip(delivery.transition.as_ref()).map(
+            |((observation, view), transition)| wire::Transition {
+                observation: observation.as_deref(),
                 view,
+                own_action: transition.own_action,
             },
         );
-        let message = observation.message.as_ref().map(|message| wire::Message {
+        let message = delivery.message.as_ref().map(|message| wire::Message {
             sender: lower_role(message.sender),
             text: &message.text,
         });
-        let observation = wire::Observation {
+        let delivery = wire::Delivery {
             transition,
             message,
         };
 
         let traffic = self.telemetry.as_ref().map(|telemetry| {
-            let index = category(
-                observation.transition.is_some(),
-                observation.message.is_some(),
-            );
-            let bytes = observation.transition.as_ref().map_or(0, |transition| {
-                transition.action.len() + transition.view.len()
-            }) + observation
+            let index = category(delivery.transition.is_some(), delivery.message.is_some());
+            let bytes = delivery.transition.as_ref().map_or(0, |transition| {
+                transition.observation.map_or(0, <[u8]>::len) + transition.view.len()
+            }) + delivery
                 .message
                 .as_ref()
                 .map_or(0, |message| message.text.len());
@@ -523,7 +525,7 @@ impl Agent for WasmAgent {
         guest_result(
             self.instance
                 .parlando_agent_policy()
-                .call_observe(&mut self.store, observation)?,
+                .call_observe(&mut self.store, delivery)?,
         )?;
         if let (Some((totals, bytes)), Some(started), Some(guest_started)) =
             (traffic, started, guest_started)

@@ -6,11 +6,12 @@
 //! the facts that only its role knows:
 //!
 //! * **Information boundary.** The policy reads its own role view and the
-//!   human's chat messages, nothing else. Parlando also delivers the human's
-//!   accepted `Edit` actions to the policy (design note 15.1). Their payloads
-//!   are never inspected: [`Partner::observe`] looks only at the view that
-//!   comes with a transition and at the chat message. The partner's notes are
-//!   not part of that view.
+//!   human's chat messages, nothing else. The game reports no observations
+//!   and the human's note edits change only the human's own view, so Parlando
+//!   never delivers them to the policy: it hears of the human's readiness and
+//!   acknowledgements through its view and of everything else through chat.
+//!   [`Partner::observe`] stores the view that comes with a transition and
+//!   reads the chat message. The human's notes are not part of that view.
 //! * **Automatic steps.** `ReplayFinished` after a replay and `Continue` at the
 //!   end of a scenario are sent as soon as they are legal.
 //! * **Dialogue.** On entering a planning phase the policy introduces itself
@@ -25,8 +26,9 @@
 //!   player may edit every field of their own notes, so the policy accepts
 //!   every command and says when the field is not used by its role. Each
 //!   command compiles to [`Action::Edit`]s. A policy proposes one action per
-//!   decision, so the edits wait in a queue: every accepted edit reaches the
-//!   policy as an observation, which prompts the next decision. The
+//!   decision, so the edits wait in a queue: the acceptance of each edit is
+//!   delivered to the policy with its new view, which prompts the next
+//!   decision. The
 //!   confirmation travels with the last edit and is sent when the game accepts
 //!   it; a rejection drops the rest of the queue and is reported in words.
 //!
@@ -41,7 +43,7 @@ use crate::plan::NoteEdit;
 use crate::world::{CarAt, CarKind, Commodity};
 use crate::{Action, Briefing, Completion, LastRun, Phase, Seat, View};
 use parlando_game_sdk::agent::{
-    Agent, Definition, InitContext, Observation, RespondReason, Response, Result,
+    Agent, Definition, Delivery, InitContext, RespondReason, Response, Result,
 };
 use serde::Deserialize;
 use std::collections::VecDeque;
@@ -304,8 +306,7 @@ impl Partner {
         }
     }
 
-    /// Stores a fresh view. Transition payloads (actor and action) are not
-    /// passed here on purpose.
+    /// Stores a fresh view.
     pub fn update(&mut self, view: View) {
         self.view = Some(view);
     }
@@ -516,6 +517,7 @@ impl Default for Partner {
 impl Agent for Partner {
     type Config = PartnerConfig;
     type Action = Action;
+    type Observation = ();
     type View = View;
     type Completion = Completion;
 
@@ -547,11 +549,10 @@ impl Agent for Partner {
         Ok(())
     }
 
-    /// Handles the view of an accepted transition, then a chat message.
+    /// Handles the view of a perceived transition, then a chat message.
     ///
-    /// The transition's actor and action are deliberately not read: they may
-    /// be the human's `Edit`, which belongs to the human's notes.
-    async fn observe(&mut self, event: Observation<Action, View>) -> Result<()> {
+    /// The game gives this role no observations, so only the view is read.
+    async fn observe(&mut self, event: Delivery<(), View>) -> Result<()> {
         if let Some(t) = event.transition {
             self.update(t.view);
         }

@@ -276,7 +276,7 @@ pub(super) async fn finalize_interrupted_experiment(
                         outcome,
                         reason: "server_restart".to_string(),
                         completion: None,
-                        final_observation: None,
+                        final_view: None,
                     },
                 )
             })

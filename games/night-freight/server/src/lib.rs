@@ -35,7 +35,7 @@ pub mod scenario;
 pub mod sim;
 pub mod world;
 
-use parlando_game_sdk::{Game, GameValue, Rejection, Role};
+use parlando_game_sdk::{Game, GameValue, Observed, Rejection, Role};
 use serde::{Deserialize, Serialize};
 
 use crate::disruption::{plan_disruption, Announcement, Planned};
@@ -785,6 +785,8 @@ impl Game for NightFreight {
     type Action = Action;
     type ViewA<'a> = View;
     type ViewB<'a> = View;
+    type ObservationA = ();
+    type ObservationB = ();
     type Completion<'a> = Completion;
     type Metadata<'a> = &'a Analysis;
 
@@ -828,7 +830,17 @@ impl Game for NightFreight {
 
     /// Validates the action for the current phase, then applies it. Rejected
     /// actions change nothing.
-    fn step(&mut self, actor: Role, action: Action) -> Result<(), Rejection> {
+    ///
+    /// Night Freight reports no observations: what a role perceives of its
+    /// partner is exactly the change of its own view. Readiness, replay
+    /// acknowledgements and continuation flags are public ([`Pair`]), so the
+    /// partner learns of them through its view, and the phase change that a
+    /// joint run or a completed acknowledgement causes reaches both views. A
+    /// note edit changes only the actor's `notes`, so the partner's view stays
+    /// equal and the host sends the partner nothing. The one public trace of
+    /// an edit is the withdrawal of the actor's readiness, which flips the
+    /// partner's `ready.partner` flag.
+    fn step(&mut self, actor: Role, action: Action) -> Result<Observed<(), ()>, Rejection> {
         let seat = self.seat(actor);
         let me = seat.index();
         let wrong_phase = || Rejection::new("wrong_phase");
@@ -886,7 +898,7 @@ impl Game for NightFreight {
                 }
             }
         }
-        Ok(())
+        Ok(Observed::none())
     }
 
     /// Projects Freight's or Routing's view for seat A.

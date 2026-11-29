@@ -48,7 +48,11 @@ impl Driver {
                 assert_eq!(before, after, "a rejection must not change the views");
                 Err(r.code().to_string())
             }
-            Ok(()) => {
+            Ok(observed) => {
+                assert!(
+                    observed.a.is_none() && observed.b.is_none(),
+                    "Night Freight reports no observations"
+                );
                 if self.restore {
                     let seen = (
                         view_json(&self.game, Role::A),

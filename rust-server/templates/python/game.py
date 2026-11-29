@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from parlando_game_sdk import Game, Rejection, Role, U8, mechanics
+from parlando_game_sdk import Game, Observed, Rejection, Role, U8, mechanics
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,13 @@ class View:
 
 
 @dataclass(frozen=True)
+class PartnerPulse:
+    """What a player perceives of its partner's pulse; the action itself is never shown."""
+
+    ticks: U8
+
+
+@dataclass(frozen=True)
 class Outcome:
     """The exact charge at which the team activated the beacon."""
 
@@ -34,8 +41,14 @@ class Outcome:
 
 
 @dataclass
-class Beacon(Game[Config, Pulse, View, View, Outcome, None]):
-    """Owns a session's charge, deterministic target, and active role."""
+class Beacon(Game[Config, Pulse, View, View, PartnerPulse, PartnerPulse, Outcome, None]):
+    """Owns a session's charge, deterministic target, and active role.
+
+    The type arguments are, in order: configuration, action, the two views,
+    the two observations, completion, and metadata. Views describe the current
+    state; observations describe one transition. Here the partner observes how
+    many ticks were added, which the shared view alone does not say.
+    """
 
     charge: int
     target: int
@@ -46,8 +59,12 @@ class Beacon(Game[Config, Pulse, View, View, Outcome, None]):
         """Derive a target of four, five, or six ticks from the session seed."""
         return cls(charge=0, target=4 + seed % 3, turn=Role.A)
 
-    def step(self, actor: Role, action: Pulse) -> None:
-        """Apply a legal pulse and advance the turn, or reject without mutation."""
+    def step(self, actor: Role, action: Pulse) -> Observed[PartnerPulse, PartnerPulse]:
+        """Apply a legal pulse and advance the turn, or reject without mutation.
+
+        The partner observes the pulse size; the actor observes nothing beyond
+        its own new view.
+        """
         if self.charge == self.target:
             raise Rejection("already_activated")
         if actor != self.turn:
@@ -58,6 +75,8 @@ class Beacon(Game[Config, Pulse, View, View, Outcome, None]):
             raise Rejection("overcharge")
         self.charge += action.ticks
         self.turn = Role.B if actor == Role.A else Role.A
+        seen = PartnerPulse(ticks=action.ticks)
+        return Observed(b=seen) if actor == Role.A else Observed(a=seen)
 
     def _view(self, role: Role) -> View:
         """Project the current charge and whether this role can act."""
@@ -68,11 +87,11 @@ class Beacon(Game[Config, Pulse, View, View, Outcome, None]):
         )
 
     def view_a(self) -> View:
-        """Project the observation for participant A."""
+        """Project the view for participant A."""
         return self._view(Role.A)
 
     def view_b(self) -> View:
-        """Project the observation for participant B."""
+        """Project the view for participant B."""
         return self._view(Role.B)
 
     def completion(self) -> Outcome | None:

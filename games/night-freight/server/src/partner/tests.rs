@@ -35,8 +35,9 @@ fn ix(role: Role) -> usize {
     usize::from(role == Role::B)
 }
 
-/// Applies a decision of `role` to the game and delivers the result to both
-/// partners the way Parlando does: every accepted action reaches both seats.
+/// Applies a decision of `role` to the game and refreshes both partners' views.
+/// A partner whose view did not change would not be notified by Parlando; giving
+/// it the equal view is harmless.
 fn commit(g: &mut NightFreight, ps: &mut [Partner; 2], role: Role, action: Action) {
     g.step(role, action.clone())
         .unwrap_or_else(|e| panic!("{role:?} {action:?} rejected: {}", e.code()));
@@ -64,35 +65,42 @@ fn briefing_states_only_the_own_roles_facts() {
     assert!(routing.contains("avon to dansville takes 3h") && !routing.contains("order O1"));
 }
 
-/// The partner's `Edit` payload must never influence the policy.
+/// The human's note edits never reach the policy: the game gives the
+/// partner no observation and its view does not change, so the host sends it
+/// nothing. A delivery that does arrive only refreshes the view and adds no
+/// chat cue.
 #[test]
-fn partner_edit_payloads_are_ignored() {
-    let g = game(2);
+fn partner_does_not_hear_of_human_edits() {
+    let mut g = game(2);
     let mut p = Partner::new();
     p.update(view_of(&g, Role::B));
     let before = p.decide();
-    // The human (Freight, seat A) edits; Parlando also delivers it to us.
-    let secret = Action::Edit {
+    let human_edit = Action::Edit {
         edit: NoteEdit::InsertOp {
-            engine: "E77".into(),
+            engine: "E1".into(),
             stop: 0,
             index: 0,
-            op: Op::Deliver { order: "O77".into() },
+            op: Op::Deliver { order: "O1".into() },
         },
     };
-    let event = Observation {
+    let routing_before = view_of(&g, Role::B);
+    g.step(Role::A, human_edit).unwrap();
+    assert_eq!(
+        serde_json::to_value(view_of(&g, Role::B)).unwrap(),
+        serde_json::to_value(routing_before).unwrap(),
+        "the human's edit leaves the partner's view unchanged"
+    );
+    let event = Delivery {
         transition: Some(Transition {
-            actor: Role::A,
-            action: secret,
+            observation: None,
             view: view_of(&g, Role::B),
+            own_action: false,
         }),
         message: None,
     };
     futures_lite_block_on(p.observe(event)).unwrap();
-    assert_eq!(p.cues, Cues::default(), "an edit is not a chat cue");
+    assert_eq!(p.cues, Cues::default(), "a view is not a chat cue");
     let after = p.decide();
-    let render = |r: &Response<Action>| format!("{:?} {:?}", r.action, r.message);
-    assert!(!render(&after).contains("77"));
     // The first decision introduced the partner; the second adds nothing.
     assert!(before.message.is_some());
     assert!(after.action.is_none() && after.message.is_none());
@@ -181,7 +189,7 @@ fn drive(g: &mut NightFreight, ps: &mut [Partner; 2], role: Role) -> Vec<String>
         let r = ps[ix(role)].decide();
         match r.action {
             Some(action) => match g.step(role, action) {
-                Ok(()) => {
+                Ok(_) => {
                     for seat in [Role::A, Role::B] {
                         ps[ix(seat)].update(view_of(g, seat));
                     }

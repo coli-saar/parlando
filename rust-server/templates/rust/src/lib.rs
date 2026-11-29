@@ -1,6 +1,6 @@
 //! Beacon Relay is a cooperative game for two players who alternate charging a beacon.
 
-use parlando_game_sdk::{export, Game, GameValue, Rejection, Role};
+use parlando_game_sdk::{export, Game, GameValue, Observed, Rejection, Role};
 
 /// The starter uses a seed-derived target and needs no experiment settings.
 #[derive(GameValue)]
@@ -18,6 +18,13 @@ pub struct View {
     charge: u8,
     target: u8,
     your_turn: bool,
+}
+
+/// What a player perceives of its partner's pulse. The submitter observes nothing beyond
+/// its own new view; Parlando never shows either player the action itself.
+#[derive(Debug, PartialEq, GameValue)]
+pub struct PartnerPulse {
+    ticks: u8,
 }
 
 /// Records how much charge the team reached when the beacon activated.
@@ -49,6 +56,8 @@ impl Game for Beacon {
     type Action = Pulse;
     type ViewA<'a> = View;
     type ViewB<'a> = View;
+    type ObservationA = PartnerPulse;
+    type ObservationB = PartnerPulse;
     type Completion<'a> = Outcome;
     type Metadata<'a> = ();
 
@@ -61,8 +70,13 @@ impl Game for Beacon {
         })
     }
 
-    /// Accepts a one- or two-tick pulse if it comes from the active player and fits the beacon.
-    fn step(&mut self, actor: Role, pulse: Pulse) -> Result<(), Rejection> {
+    /// Accepts a one- or two-tick pulse if it comes from the active player and fits the
+    /// beacon, and lets the partner observe how many ticks were added.
+    fn step(
+        &mut self,
+        actor: Role,
+        pulse: Pulse,
+    ) -> Result<Observed<PartnerPulse, PartnerPulse>, Rejection> {
         if self.charge == self.target {
             return Err(Rejection::new("already_activated"));
         }
@@ -76,19 +90,21 @@ impl Game for Beacon {
             return Err(Rejection::new("overcharge"));
         }
         self.charge += pulse.ticks;
-        self.turn = match actor {
-            Role::A => Role::B,
-            Role::B => Role::A,
+        let seen = PartnerPulse { ticks: pulse.ticks };
+        let (observed, next) = match actor {
+            Role::A => (Observed::none().with_b(seen), Role::B),
+            Role::B => (Observed::none().with_a(seen), Role::A),
         };
-        Ok(())
+        self.turn = next;
+        Ok(observed)
     }
 
-    /// Projects the observation for participant A.
+    /// Projects the view for participant A.
     fn view_a(&self) -> View {
         self.view(Role::A)
     }
 
-    /// Projects the observation for participant B.
+    /// Projects the view for participant B.
     fn view_b(&self) -> View {
         self.view(Role::B)
     }
@@ -124,8 +140,10 @@ mod tests {
                 your_turn: true
             }
         );
-        game.step(Role::A, Pulse { ticks: 2 }).unwrap();
-        game.step(Role::B, Pulse { ticks: 1 }).unwrap();
+        let observed = game.step(Role::A, Pulse { ticks: 2 }).unwrap();
+        assert_eq!(observed, Observed::none().with_b(PartnerPulse { ticks: 2 }));
+        let observed = game.step(Role::B, Pulse { ticks: 1 }).unwrap();
+        assert_eq!(observed, Observed::none().with_a(PartnerPulse { ticks: 1 }));
         assert_eq!(
             game.step(Role::A, Pulse { ticks: 2 }).unwrap_err().code(),
             "overcharge"

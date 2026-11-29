@@ -1358,6 +1358,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -1561,6 +1564,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -1770,6 +1776,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -1980,6 +1989,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       ready: true
       type: set_ready
@@ -2187,6 +2199,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: {}
     recover: true
   - action:
       ready: true
@@ -2990,6 +3005,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       ready: false
       type: set_ready
@@ -4179,6 +4197,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       type: replay_finished
     actor: B
@@ -4772,6 +4793,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       edit:
         engine: E1
@@ -5365,6 +5389,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -5969,6 +5996,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -6574,6 +6604,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       ready: true
       type: set_ready
@@ -7171,6 +7204,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       ready: true
       type: set_ready
@@ -7816,6 +7852,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       type: replay_finished
     actor: A
@@ -8460,6 +8499,9 @@
         scenario_summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
         scenario_title: Oranges for Dansville
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       type: replay_finished
     actor: B
@@ -9114,6 +9156,9 @@
           replanned: false
           runs_used: 2
           scenario: tutorial
+    notices:
+      a: {}
+      b: {}
     recover: true
   - action:
       type: continue
@@ -9769,6 +9814,9 @@
           replanned: false
           runs_used: 2
           scenario: tutorial
+    notices:
+      a: {}
+      b: {}
   - action:
       type: continue
     actor: A
@@ -11085,6 +11133,9 @@
           replanned: false
           runs_used: 2
           scenario: tutorial
+    notices:
+      a: {}
+      b: {}
     recover: true
 - config:
     scenarios:
@@ -11638,6 +11689,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -11929,6 +11983,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -12218,6 +12275,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -12515,6 +12575,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -12821,6 +12884,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -13124,6 +13190,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -13433,6 +13502,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -13743,6 +13815,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -14065,6 +14140,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -14394,6 +14472,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -14720,6 +14801,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -15052,6 +15136,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -15385,6 +15472,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -15723,6 +15813,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -16066,6 +16159,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -16415,6 +16511,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E1
@@ -16765,6 +16864,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E1
@@ -17120,6 +17222,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         depart:
@@ -17479,6 +17584,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E1
@@ -17840,6 +17948,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E2
@@ -18206,6 +18317,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         depart:
@@ -18578,6 +18692,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E2
@@ -18951,6 +19068,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         depart:
@@ -19328,6 +19448,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E2
@@ -19707,6 +19830,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E2
@@ -20091,6 +20217,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E2
@@ -20480,6 +20609,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       ready: true
       type: set_ready
@@ -20866,6 +20998,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       ready: true
       type: set_ready
@@ -22353,6 +22488,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       type: replay_finished
     actor: A
@@ -23839,6 +23977,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       type: replay_finished
     actor: B
@@ -25259,6 +25400,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: {}
     recover: true
   - action:
       edit:
@@ -26667,6 +26811,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -28073,6 +28220,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -29490,6 +29640,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -30914,6 +31067,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E3
@@ -32342,6 +32498,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E3
@@ -33777,6 +33936,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E3
@@ -35210,6 +35372,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E3
@@ -36644,6 +36809,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E3
@@ -38083,6 +38251,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E3
@@ -39527,6 +39698,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E3
@@ -40977,6 +41151,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: null
   - action:
       edit:
         engine: E2
@@ -42406,6 +42583,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         depart:
@@ -43836,6 +44016,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         depart:
@@ -45268,6 +45451,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E3
@@ -46702,6 +46888,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E3
@@ -48141,6 +48330,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       edit:
         engine: E3
@@ -49585,6 +49777,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: null
+      b: {}
   - action:
       ready: true
       type: set_ready
@@ -51026,6 +51221,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       ready: true
       type: set_ready
@@ -52386,6 +52584,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       type: replay_finished
     actor: A
@@ -53745,6 +53946,9 @@
         scenario_summary: Oranges to Bath by seven, juice to Avon by two in the afternoon.
         scenario_title: Corning juice
         scores: []
+    notices:
+      a: {}
+      b: {}
   - action:
       type: replay_finished
     actor: B
@@ -55114,6 +55318,9 @@
           replanned: true
           runs_used: 2
           scenario: corning-juice
+    notices:
+      a: {}
+      b: {}
     recover: true
   - action:
       type: continue
@@ -56484,6 +56691,9 @@
           replanned: true
           runs_used: 2
           scenario: corning-juice
+    notices:
+      a: {}
+      b: {}
   - action:
       type: continue
     actor: B
@@ -57860,3 +58070,6 @@
           replanned: true
           runs_used: 2
           scenario: corning-juice
+    notices:
+      a: {}
+      b: {}

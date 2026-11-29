@@ -12,6 +12,7 @@ export {
   PartnerReconnectNotice,
   ProlificHandoff,
   ReplayPlayer,
+  type ActResult,
   type CommunicationPlacement,
   type GameSnapshot,
   type GameTransition,

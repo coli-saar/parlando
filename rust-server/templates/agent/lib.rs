@@ -1,8 +1,8 @@
 //! Implement your policy here. Regenerate the game types separately.
 
 use parlando_game_sdk::agent::{
-    async_trait, export_agent, Agent, Definition, InitContext, Observation, RespondReason,
-    Response, Result,
+    async_trait, export_agent, Agent, Definition, Delivery, InitContext, RespondReason, Response,
+    Result,
 };
 
 /// The game wire types generated from the target game schema.
@@ -21,8 +21,9 @@ struct Policy {
 impl Agent for Policy {
     type Config = Settings;
     type Action = game::Action;
-    // Use game::ViewB here to target seat B when the layouts differ.
+    // Use game::ViewB and game::ObservationB here to target seat B when the layouts differ.
     type View = game::ViewA;
+    type Observation = game::ObservationA;
     type Completion = game::Completion;
 
     /// Identifies the policy in an agent archive and on the dashboard.
@@ -47,8 +48,9 @@ impl Agent for Policy {
         Ok(())
     }
 
-    /// Replaces the retained view when the game accepts an action.
-    async fn observe(&mut self, event: Observation<Self::Action, Self::View>) -> Result<()> {
+    /// Replaces the retained view when a perceived transition arrives. The game's
+    /// observation, if any, is in `transition.observation`.
+    async fn observe(&mut self, event: Delivery<Self::Observation, Self::View>) -> Result<()> {
         if let Some(transition) = event.transition {
             self.view = Some(transition.view);
         }

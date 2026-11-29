@@ -21,7 +21,7 @@ pub use direct::{decode_declared, CompactReader, DecodeGameValue};
 pub(crate) use named::encode_named;
 pub(crate) use read::{decode_named, serialize_named};
 
-/// Describes the public JSON shape of one v4 component payload.
+/// Describes the public JSON shape of one v5 component payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Schema {
@@ -237,7 +237,7 @@ fn check_fields(
     Ok(())
 }
 
-/// The complete v4 schema returned once by a guest's `describe` export.
+/// The complete v5 schema returned once by a guest's `describe` export.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameSchema {
@@ -249,6 +249,10 @@ pub struct GameSchema {
     pub view_a: Arc<Schema>,
     /// Observations returned for participant B.
     pub view_b: Arc<Schema>,
+    /// What participant A perceives of one accepted transition.
+    pub observation_a: Arc<Schema>,
+    /// What participant B perceives of one accepted transition.
+    pub observation_b: Arc<Schema>,
     /// Optional completion returned with a terminal frame.
     pub completion: Arc<Schema>,
     /// Optional transition metadata returned with a frame.
@@ -256,12 +260,17 @@ pub struct GameSchema {
 }
 
 impl GameSchema {
-    /// Constructs the six payload declarations returned by a v4 guest.
+    /// Constructs the eight payload declarations returned by a v5 guest, in the order
+    /// configuration, action, the two views, the two transition observations, completion
+    /// and metadata.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: Schema,
         action: Schema,
         view_a: Schema,
         view_b: Schema,
+        observation_a: Schema,
+        observation_b: Schema,
         completion: Schema,
         metadata: Schema,
     ) -> Self {
@@ -270,6 +279,8 @@ impl GameSchema {
             action: Arc::new(action),
             view_a: Arc::new(view_a),
             view_b: Arc::new(view_b),
+            observation_a: Arc::new(observation_a),
+            observation_b: Arc::new(observation_b),
             completion: Arc::new(completion),
             metadata: Arc::new(metadata),
         }
@@ -304,6 +315,8 @@ impl GameSchema {
             &self.action,
             &self.view_a,
             &self.view_b,
+            &self.observation_a,
+            &self.observation_b,
             &self.completion,
             &self.metadata,
         ] {
@@ -663,6 +676,8 @@ mod tests {
                 Schema::Dynamic,
                 view,
                 Schema::Dynamic,
+                Schema::Null,
+                Schema::Null,
                 Schema::Null,
                 Schema::Null,
             )

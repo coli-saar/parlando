@@ -1,7 +1,7 @@
 //! The dealer acts once when seat B's view offers a deal.
 use crate::{CueChoiceAction, CueChoiceCompletion, CueChoiceObservation};
 use parlando_game_sdk::agent::{
-    async_trait, Agent, Definition, InitContext, Observation, RespondReason, Response, Result, Role,
+    async_trait, Agent, Definition, Delivery, InitContext, RespondReason, Response, Result, Role,
 };
 
 /// The dealer accepts no agent settings.
@@ -18,6 +18,8 @@ impl Agent for DealerAgent {
     type Config = Config;
     type Action = CueChoiceAction;
     type View = CueChoiceObservation;
+    /// The game never gives the dealer an observation; its view carries all state.
+    type Observation = ();
     type Completion = CueChoiceCompletion;
 
     /// Identifies this seat-B agent to the experiment runner and deployment host.
@@ -42,8 +44,8 @@ impl Agent for DealerAgent {
         self.ready = matches!(view, CueChoiceObservation::ReadyToDeal);
         Ok(())
     }
-    /// Updates readiness from each accepted game transition.
-    async fn observe(&mut self, event: Observation<Self::Action, Self::View>) -> Result<()> {
+    /// Updates readiness from the view of each transition the dealer is notified of.
+    async fn observe(&mut self, event: Delivery<Self::Observation, Self::View>) -> Result<()> {
         if let Some(transition) = event.transition {
             self.start(transition.view).await?;
         }

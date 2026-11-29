@@ -302,11 +302,14 @@ async fn training_updates_and_validates_without_repeating_updates_on_resume() {
     assert_eq!(accepted["rewards"]["player_a"], 2.5);
     assert_eq!(accepted["accepted"], true);
     assert_eq!(accepted["terminal"], true);
-    assert_eq!(accepted["observation"], json!({"count": 0, "role": "A"}));
+    assert_eq!(
+        accepted["observation"],
+        json!({"count": 0, "role": "A", "marks": 0})
+    );
     assert!(accepted["available_actions"].is_null());
     assert_eq!(
         accepted["next_observation"],
-        json!({"count": 1, "role": "A"})
+        json!({"count": 1, "role": "A", "marks": 0})
     );
     let trace = training_result["trace"].as_array().unwrap();
     for step in [rejected, accepted] {

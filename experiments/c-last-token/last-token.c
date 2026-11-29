@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 typedef exports_parlando_game_mechanics_frame_t frame_t;
+typedef exports_parlando_game_mechanics_transition_t transition_t;
 typedef exports_parlando_game_mechanics_role_t role_t;
 
 /* Each component instance owns its pile and the seat entitled to move. */
@@ -60,6 +61,8 @@ void exports_parlando_game_mechanics_describe(game_string_t *ret) {
         "{\"name\":\"take_two\",\"payload\":{\"type\":\"unit\"}},"
         "{\"name\":\"take_three\",\"payload\":{\"type\":\"unit\"}}]}},"
         "\"view_a\":" VIEW_SCHEMA ",\"view_b\":" VIEW_SCHEMA ","
+        "\"observation_a\":{\"type\":\"null\"},"
+        "\"observation_b\":{\"type\":\"null\"},"
         "\"completion\":{\"type\":\"struct\",\"value\":["
         "{\"name\":\"winner\",\"schema\":{\"type\":\"string\"}}]},"
         "\"metadata\":{\"type\":\"null\"}}");
@@ -89,9 +92,12 @@ bool exports_parlando_game_mechanics_restore(game_list_u8_t *checkpoint,
     return false;
 }
 
-/* Validate the actor and compact action before updating the pile and turn. */
+/* Validate the actor and compact action before updating the pile and turn.
+ * Neither seat observes anything beyond its view: the pile and turn flag already
+ * show the partner's move, so both observations stay absent. The host still
+ * notifies the partner because its view changes with every accepted move. */
 bool exports_parlando_game_mechanics_step(role_t actor, game_list_u8_t *action,
-                                          frame_t *ret, game_string_t *err) {
+                                          transition_t *ret, game_string_t *err) {
     // The host emits these three unit enum tags as one-byte positive fixints.
     uint8_t tag = action->len == 1 ? action->ptr[0] : UINT8_MAX;
     game_list_u8_free(action);
@@ -116,6 +122,7 @@ bool exports_parlando_game_mechanics_step(role_t actor, game_list_u8_t *action,
             ? EXPORTS_PARLANDO_GAME_MECHANICS_ROLE_B
             : EXPORTS_PARLANDO_GAME_MECHANICS_ROLE_A;
     }
-    write_frame(ret);
+    *ret = (transition_t){0};
+    write_frame(&ret->frame);
     return true;
 }

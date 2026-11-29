@@ -1,7 +1,7 @@
-import type { GameAction, StationObservation } from "./types";
+import type { GameAction, StationView } from "./types";
 
 /** Returns the participant-facing label for one server-advertised action. */
-export function describeAction(action: GameAction, state?: StationObservation): string {
+export function describeAction(action: GameAction, state?: StationView): string {
   switch (action.type) {
     case "moveStep":
       return `Walk ${action.direction}`;
@@ -27,7 +27,7 @@ export function describeAction(action: GameAction, state?: StationObservation): 
 }
 
 /** Returns the relay position reached by the server's cycle action. */
-function nextRelay(relay: StationObservation["relay"]): StationObservation["relay"] {
+function nextRelay(relay: StationView["relay"]): StationView["relay"] {
   if (relay === "bypass") return "loop";
   if (relay === "loop") return "array";
   return "bypass";

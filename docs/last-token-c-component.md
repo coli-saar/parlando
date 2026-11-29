@@ -34,7 +34,8 @@ cargo run --locked --release --target-dir rust-server/target \
 The probe loads the actual component with `LoadedGame`. It checks
 seeded initialization, both role views, each move size, wrong-turn and
 overdraw rejections, unknown action rejection, both winners, terminal
-rejection, independent sessions, and replay from a historical state.
+rejection, independent sessions, notification of both seats after every
+accepted move without any observation, and replay from a historical state.
 The benchmark runs these checks before timing. A separate live smoke test
 paired desktop and phone-width Chromium sessions, checked turn gating and
 matching pile updates, and verified that both browser sessions displayed
@@ -57,7 +58,7 @@ calling the guest, lifting both views, and retaining recovery history. The
 range describes batch means. Individual turn latency can vary within each
 batch.
 
-The packaged component occupies **7,388 bytes** and exports the mechanics
+The packaged component occupies **7,902 bytes** and exports the mechanics
 interface with zero imports. Compilation is a one-time cost for a running host.
 The steady-state measurements describe tiny payloads and trivial rules in one
 process. They exclude named observation decoding, network transport, SQLite,
@@ -79,6 +80,15 @@ The guest declares an action enum with the public tags `take_one`,
 the recipient's turn flag. The bounded schema lets the C code encode these
 values directly. When changing the schema, update the encoder and check the
 named payloads through the host probe. [Parlando component format](component-games.md)
+
+`step` returns a `transition` record. Its `frame` field carries both views and,
+on the final move, the completion. Its `observation-a` and `observation-b`
+fields carry what each seat perceives of the move beyond its view. Last Token
+returns neither: the pile and the turn flag in each view already show the
+partner's move, and the host never shows an action to either seat. The host
+still notifies the partner after every accepted move, because its view changes.
+`describe` therefore declares eight payload schemas, with `null` for
+`observation_a` and `observation_b`.
 
 The pile and whose turn it is can be reconstructed from the seed and the
 accepted moves. The guest therefore emits no checkpoints. Recovery replays at

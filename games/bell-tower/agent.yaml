@@ -1,0 +1,11 @@
+game: bell-tower
+id: bell_tower.partner
+name: Bell-tower partner
+version: 1.0.0
+cargo_manifest: Cargo.toml
+features:
+- agent-component
+dependency:
+  source: dist/bell-tower-0.1.0.zip
+  version: 0.1.0
+  sha256: 370d89bd00bcf86d39f6777e81ee52b3aa62d741278a6241963a1cc86d5aa13e

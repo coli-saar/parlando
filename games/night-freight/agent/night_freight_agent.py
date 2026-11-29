@@ -23,10 +23,12 @@ last run, the chat so far and tools that map one-to-one to `NoteEdit`,
 
 Information boundary
 --------------------
-Parlando delivers every accepted action to both seats, including the human's
-`Edit` actions (design note 15.1). `NightFreightAgent.observe_transition`
-therefore keeps only the resulting view and discards the actor and the action.
-The human's notes are never in the view and never reach the prompt.
+The game reports no observations and never delivers an action to a seat. The
+human's note edits change only the human's own view, so this agent is not
+notified of them at all; it hears of the human's readiness and acknowledgements
+through its view and of everything else through chat.
+`NightFreightAgent.observe_transition` keeps the resulting view. The human's
+notes are never in the view and never reach the prompt.
 """
 
 from __future__ import annotations
@@ -491,20 +493,19 @@ class NightFreightAgent(Agent):
 
     # -- observations -------------------------------------------------------
 
-    async def start(self, observation: dict[str, Any]) -> None:
+    async def start(self, view: dict[str, Any]) -> None:
         """Stores the opening view."""
-        self.view = normalize(observation)
+        self.view = normalize(view)
 
-    async def observe_transition(
-        self, actor: str, action: dict[str, Any], observation: dict[str, Any]
-    ) -> None:
-        """Keeps the resulting view and discards the actor and action.
+    async def observe_transition(self, observation: Any, view: dict[str, Any]) -> None:
+        """Keeps the resulting view.
 
-        The action may be the human's `Edit`; its payload describes the human's
-        notes and must never reach the model.
+        Night Freight reports no observations, so `observation` carries nothing
+        and is ignored. A delivery means this agent's own action was accepted or
+        its view changed (for example the partner's readiness).
         """
-        del actor, action
-        self.view = normalize(observation)
+        del observation
+        self.view = normalize(view)
 
     async def observe_message(self, sender: str, text: str) -> None:
         """Records a human chat message and schedules a reply."""

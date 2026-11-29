@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import fixtures from "../../proto/participant_protocol_v2.fixtures.json";
+import fixtures from "../../proto/participant_protocol_v3.fixtures.json";
 import { apiBase, checkedJson, decodeServerMessage, ParticipantClient, playerMessage, reduceParticipantState, socketUrl, type ServerMessage } from "./protocol";
 
 /** Creates an externally resolvable response promise for request-order races. */
@@ -143,7 +143,7 @@ describe("ParticipantClient room helpers", () => {
       .mockResolvedValueOnce(participantResponse("one", "credential-1"))
       .mockResolvedValueOnce(new Response(JSON.stringify({ participant_state: {
         state: "ended", public_session_id: "ROOM1", role: "A",
-        result: { outcome: "left_game", reason: "participant_left", completion: null, final_observation: {}, handoff: null }
+        result: { outcome: "left_game", reason: "participant_left", completion: null, final_view: {}, handoff: null }
       } }), { status: 200 }));
     const client = new ParticipantClient({ baseUrl: "http://server.test" });
     await client.register();
@@ -158,10 +158,11 @@ describe("ParticipantClient room helpers", () => {
     const closedSend = vi.fn();
     const throwingSend = vi.fn(() => { throw new Error("closed concurrently"); });
 
-    expect(() => client.sendAction({ readyState: 3, send: closedSend } as unknown as WebSocket, {})).not.toThrow();
+    expect(client.sendAction({ readyState: 3, send: closedSend } as unknown as WebSocket, {}, 0)).toBe(false);
+    expect(client.sendAction({ readyState: 1, send: throwingSend } as unknown as WebSocket, {}, 1)).toBe(false);
     expect(() => client.sendMessage({ readyState: 1, send: throwingSend } as unknown as WebSocket, "hi")).not.toThrow();
     expect(closedSend).not.toHaveBeenCalled();
-    expect(throwingSend).toHaveBeenCalledOnce();
+    expect(throwingSend).toHaveBeenCalledTimes(2);
   });
 
   it("coalesces concurrent registration calls into one participant lifecycle", async () => {
@@ -313,7 +314,7 @@ describe("checkedJson", () => {
 describe("shared participant protocol fixtures", () => {
   it("enforces the simplified transition graph independently", () => {
     const waiting = { state: "waiting", public_session_id: "SESSION1", role: "A", presence: {} } as const;
-    const active = { state: "active", public_session_id: "SESSION1", role: "A", observation: {}, available_actions: null, presence: {}, idle_deadline_at: "2099-01-01T00:00:00Z" } as const;
+    const active = { state: "active", public_session_id: "SESSION1", role: "A", view: {}, available_actions: null, presence: {}, idle_deadline_at: "2099-01-01T00:00:00Z" } as const;
     const paused = { ...active, state: "paused", reason: { type: "partner_reconnecting", deadline_at: "2030-01-01T00:00:00Z" } } as const;
     expect(reduceParticipantState(waiting, active)).toBe(active);
     expect(reduceParticipantState(active, paused)).toBe(paused);
@@ -334,6 +335,8 @@ describe("shared participant protocol fixtures", () => {
       "participant_state",
       "participant_state",
       "participant_state",
+      "transition",
+      "transition",
       "transition",
       "message",
       "presence",
@@ -366,10 +369,34 @@ describe("shared participant protocol fixtures", () => {
   });
 
   it("rejects unknown variants and malformed fields instead of trusting a type assertion", () => {
-    expect(() => decodeServerMessage({ protocol_version: 2, type: "future", public_session_id: "SESSION1" })).toThrow("unknown");
-    expect(() => decodeServerMessage({ protocol_version: 2, type: "participant_state", participant_state: { state: "active", public_session_id: "SESSION1", role: "C" } })).toThrow("role");
-    expect(() => decodeServerMessage({ protocol_version: 2, type: "transition", public_session_id: "SESSION1", actor: "A", observation: {}, available_actions: null })).toThrow("action");
+    expect(() => decodeServerMessage({ protocol_version: 3, type: "future", public_session_id: "SESSION1" })).toThrow("unknown");
+    expect(() => decodeServerMessage({ protocol_version: 3, type: "participant_state", participant_state: { state: "active", public_session_id: "SESSION1", role: "C" } })).toThrow("role");
+    expect(() => decodeServerMessage({ protocol_version: 3, type: "transition", public_session_id: "SESSION1", submission_id: null, observation: {}, available_actions: null })).toThrow("view");
+    expect(() => decodeServerMessage({ protocol_version: 3, type: "transition", public_session_id: "SESSION1", submission_id: "7", view: {}, available_actions: null })).toThrow("submission_id");
+    expect(() => decodeServerMessage({ protocol_version: 3, type: "action_rejected", public_session_id: "SESSION1", code: "wrong_turn" })).toThrow("submission_id");
+    expect(() => decodeServerMessage({ protocol_version: 2, type: "participant_state", participant_state: { state: "registered" } })).toThrow("envelope");
     expect(() => decodeServerMessage({ protocol_version: 1, type: "participant_state", participant_state: { state: "registered" } })).toThrow("envelope");
+  });
+
+  it("keeps an absent observation distinct from a null one and never exposes actions", () => {
+    const transitions = fixtures.server_messages
+      .filter((message) => message.type === "transition")
+      .map((message) => decodeServerMessage(message));
+    expect(transitions.map((message) => "observation" in message)).toEqual([true, false, true]);
+    expect(transitions.map((message) => message.type === "transition" && message.observation)).toEqual([{ moved: 1 }, undefined, null]);
+    expect(transitions.map((message) => message.type === "transition" && message.submission_id)).toEqual([7, null, null]);
+    for (const message of transitions) {
+      expect(message).not.toHaveProperty("action");
+      expect(message).not.toHaveProperty("actor");
+    }
+  });
+
+  it("numbers sent actions without exposing the number to the game payload", () => {
+    const socket = { readyState: WebSocket.OPEN, send: vi.fn() } as unknown as WebSocket;
+    const client = new ParticipantClient({ baseUrl: "http://server.test" });
+    expect(client.sendAction(socket, { move: 1 }, 4)).toBe(true);
+    expect(JSON.parse((socket.send as ReturnType<typeof vi.fn>).mock.calls[0][0])).toEqual({ type: "action", action: { move: 1 }, submission_id: 4 });
+    expect(client.sendAction({ readyState: 3 } as WebSocket, { move: 1 }, 5)).toBe(false);
   });
 
   it("maps the shared voice-transcript message onto the public camel-case value", () => {

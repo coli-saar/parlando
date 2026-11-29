@@ -34,7 +34,7 @@ const waiting: ParticipantState<{ view: string }, { type: string }, { score: num
   state: "waiting", public_session_id: "ROOM1", role: "A", presence: {}, waiting_started_at: "2099-01-01T00:00:00Z", waiting_deadline_at: "2099-01-01T00:10:00Z"
 };
 const active: ParticipantState<{ view: string }, { type: string }, { score: number }> = {
-  state: "active", public_session_id: "ROOM1", role: "A", observation: { view: "live" }, available_actions: null, presence: {}, idle_deadline_at: "2099-01-01T00:00:00Z"
+  state: "active", public_session_id: "ROOM1", role: "A", view: { view: "live" }, available_actions: null, presence: {}, idle_deadline_at: "2099-01-01T00:00:00Z"
 };
 
 function config(): ExperimentInfo {
@@ -48,10 +48,10 @@ function api() {
     getParticipantState: vi.fn(async () => active),
     getGameSession: vi.fn(async () => ({ websocketUrl: "/ws/game/ROOM1", token: "ticket" })),
     socketUrl: vi.fn(() => "ws://study.test/ws/game/ROOM1?token=ticket"),
-    sendAction: vi.fn(), sendMessage: vi.fn(), postVoiceDiagnostic: vi.fn(), getAudioSession: vi.fn(),
+    sendAction: vi.fn(() => true), sendMessage: vi.fn(), postVoiceDiagnostic: vi.fn(), getAudioSession: vi.fn(),
     leaveSession: vi.fn(async () => ({
       state: "ended", public_session_id: "ROOM1", role: "A",
-      result: { outcome: "left_game", reason: "participant_left", completion: null, final_observation: { view: "live" }, handoff: null }
+      result: { outcome: "left_game", reason: "participant_left", completion: null, final_view: { view: "live" }, handoff: null }
     }))
   };
 }
@@ -63,12 +63,12 @@ const audio = {
   subscribe: (listener: (value: unknown) => void) => { listener({ voiceStatus: initialVoiceStatus, voicePreflight: initialVoicePreflight }); return () => undefined; }
 };
 
-function game(session: GameSnapshot<{ view: string }, { type: string }>) {
+function game(session: GameSnapshot<{ view: string }, { type: string }, string>) {
   return <div>
-    <span>{session.observation.view}</span>
+    <span>{session.view.view}</span>
     <span>Source: {session.recruitmentSource ?? "unknown"}</span>
     <span>{String(session.interactionEnabled)}</span>
-    <span>Actor: {session.transition?.actor ?? "none"}</span>
+    <span>Observed: {session.transition ? session.transition.observation ?? "nothing" : "none"}</span>
   </div>;
 }
 
@@ -152,20 +152,20 @@ describe("ReplayPlayer", () => {
     ["speech", "game"],
   ] as const)("jumps between reconstructed events in %s mode with %s placement", (mode, placement) => {
     vi.useFakeTimers();
-    const replay: SessionReplay<{ view: string }, { type: string }, { score: number }> = {
+    const replay: SessionReplay<{ view: string }, { type: string }, { score: number }, string> = {
       experiment_id: "demo",
       session_id: 7,
       public_session_id: "ROOM1",
       communication: { mode },
-      compatibility: { state: "1", action: "1", rules: "1" },
+      compatibility: { state: "1", action: "2", rules: "1" },
       roles: {
         A: [
-          { event_index: 1, game_time_ms: 0, observation: { view: "A start" }, available_actions: null, transition: null, conversation: [], completion: null },
-          { event_index: 4, game_time_ms: 800, observation: { view: "A moved" }, available_actions: null, transition: { actor: "B", action: { type: "move" } }, conversation: [{ id: "m1", sender: "A", text: "go", input: mode === "typed" ? "text" : "voice_transcript", createdAt: "" }], completion: null }
+          { event_index: 1, game_time_ms: 0, view: { view: "A start" }, available_actions: null, transition: null, conversation: [], completion: null },
+          { event_index: 4, game_time_ms: 800, view: { view: "A moved" }, available_actions: null, transition: { observation: "B moved" }, conversation: [{ id: "m1", sender: "A", text: "go", input: mode === "typed" ? "text" : "voice_transcript", createdAt: "" }], completion: null }
         ],
         B: [
-          { event_index: 1, game_time_ms: 0, observation: { view: "B start" }, available_actions: null, transition: null, conversation: [], completion: null },
-          { event_index: 4, game_time_ms: 800, observation: { view: "B moved" }, available_actions: null, transition: { actor: "B", action: { type: "move" } }, conversation: [{ id: "m1", sender: "A", text: "go", input: mode === "typed" ? "text" : "voice_transcript", createdAt: "" }], completion: null }
+          { event_index: 1, game_time_ms: 0, view: { view: "B start" }, available_actions: null, transition: null, conversation: [], completion: null },
+          { event_index: 4, game_time_ms: 800, view: { view: "B moved" }, available_actions: null, transition: {}, conversation: [{ id: "m1", sender: "A", text: "go", input: mode === "typed" ? "text" : "voice_transcript", createdAt: "" }], completion: null }
         ]
       }
     };
@@ -179,13 +179,14 @@ describe("ReplayPlayer", () => {
     expect(screen.getByText("false")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next event" }));
     expect(screen.getByText("A moved")).toBeInTheDocument();
-    expect(screen.getByText("Actor: B")).toBeInTheDocument();
+    expect(screen.getByText("Observed: B moved")).toBeInTheDocument();
     const widget = screen.getByText("go").closest("section")!;
     expect(widget).toHaveAttribute("data-mode", mode);
     expect(Boolean(widget.closest(".parlando-replay-surface"))).toBe(placement === "game");
     expect(widget.querySelector("input, button")).toBeNull();
     fireEvent.change(screen.getByRole("combobox", { name: "Replay viewpoint" }), { target: { value: "B" } });
     expect(screen.getByText("B moved")).toBeInTheDocument();
+    expect(screen.getByText("Observed: nothing")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Play replay" }));
     expect(screen.getByText("B start")).toBeInTheDocument();
     act(() => { vi.advanceTimersByTime(799); });
@@ -213,7 +214,7 @@ describe("ParticipantApp participant state machine", () => {
         outcome: "completed",
         reason: "game_completed",
         completion: null,
-        final_observation: { view: "final" },
+        final_view: { view: "final" },
         handoff: null
       }
     });
@@ -234,7 +235,7 @@ describe("ParticipantApp participant state machine", () => {
     const socket = FakeWebSocket.instances[0];
     act(() => socket.open());
     expect(screen.queryByText("live")).not.toBeInTheDocument();
-    act(() => socket.message({ protocol_version: 2, type: "participant_state", participant_state: { ...active, recruitment_source: "prolific" } }));
+    act(() => socket.message({ protocol_version: 3, type: "participant_state", participant_state: { ...active, recruitment_source: "prolific" } }));
     expect(screen.getByText("Source: prolific")).toBeInTheDocument();
     expect(await screen.findByText("live")).toBeInTheDocument();
     expect(screen.getByText("true")).toBeInTheDocument();
@@ -258,7 +259,7 @@ describe("ParticipantApp participant state machine", () => {
     client.getParticipantState.mockResolvedValueOnce({
       state: "ended", public_session_id: "ROOM1", role: "A",
       voice_ends_at: farewell ? "2099-01-01T00:00:00Z" : null,
-      result: { outcome: "completed", reason: "game_completed", final_observation: {}, completion: null, handoff: null }
+      result: { outcome: "completed", reason: "game_completed", final_view: {}, completion: null, handoff: null }
     });
     render(<ParticipantAppRuntime apiClient={client as never} createAudioController={() => audio as never} renderGame={game} />);
     fireEvent.click(await screen.findByRole("button", { name: "Enter waiting room" }));
@@ -281,15 +282,70 @@ describe("ParticipantApp participant state machine", () => {
     const socket = FakeWebSocket.instances[0];
     act(() => {
       socket.open();
-      socket.message({ protocol_version: 2, type: "participant_state", participant_state: active });
+      socket.message({ protocol_version: 3, type: "participant_state", participant_state: active });
     });
     send();
-    act(() => socket.message({ protocol_version: 2, type: "participant_state", participant_state: {
+    act(() => socket.message({ protocol_version: 3, type: "participant_state", participant_state: {
       ...active, state: "paused", reason: { type: "partner_reconnecting", deadline_at: "2099-01-01T00:00:00Z" }
     } }));
     send();
     expect(client.sendAction).toHaveBeenCalledOnce();
-    expect(client.sendAction).toHaveBeenCalledWith(socket, { type: "move" });
+    expect(client.sendAction).toHaveBeenCalledWith(socket, { type: "move" }, 0);
+  });
+
+  it("resolves act with the server's acceptance, rejection, or supersession", async () => {
+    const client = api();
+    let snapshot!: GameSnapshot<{ view: string }, { type: string }, string>;
+    render(<ParticipantAppRuntime apiClient={client as never} createAudioController={() => audio as never} renderGame={current => {
+      snapshot = current;
+      return game(current);
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enter waiting room" }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0];
+    act(() => {
+      socket.open();
+      socket.message({ protocol_version: 3, type: "participant_state", participant_state: active });
+    });
+    const accepted = snapshot.act({ type: "move" });
+    const rejected = snapshot.act({ type: "jump" });
+    const silent = snapshot.act({ type: "note" });
+    const pending = snapshot.act({ type: "wait" });
+    expect(client.sendAction.mock.calls.map(call => (call as unknown[])[2])).toEqual([0, 1, 2, 3]);
+    act(() => {
+      socket.message({ protocol_version: 3, type: "transition", public_session_id: "ROOM1", submission_id: 0, observation: "you moved", view: { view: "after move" }, available_actions: null });
+      socket.message({ protocol_version: 3, type: "action_rejected", public_session_id: "ROOM1", code: "wrong_turn", submission_id: 1 });
+      socket.message({ protocol_version: 3, type: "transition", public_session_id: "ROOM1", submission_id: 2, view: { view: "after note" }, available_actions: null });
+    });
+    await expect(accepted).resolves.toEqual({ status: "accepted", observation: "you moved" });
+    await expect(rejected).resolves.toEqual({ status: "rejected", code: "wrong_turn" });
+    await expect(silent).resolves.toEqual({ status: "accepted" });
+    expect(await screen.findByText("after note")).toBeInTheDocument();
+    expect(screen.getByText("Observed: nothing")).toBeInTheDocument();
+    act(() => socket.close());
+    await expect(pending).resolves.toEqual({ status: "superseded" });
+    await expect(snapshot.act({ type: "late" })).resolves.toEqual({ status: "superseded" });
+    expect(client.sendAction).toHaveBeenCalledTimes(4);
+  });
+
+  it("gives every delivered transition a fresh id, even with an identical view", async () => {
+    const client = api();
+    const ids: number[] = [];
+    render(<ParticipantAppRuntime apiClient={client as never} createAudioController={() => audio as never} renderGame={current => {
+      if (current.transition && !ids.includes(current.transition.id)) ids.push(current.transition.id);
+      return game(current);
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enter waiting room" }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0];
+    act(() => {
+      socket.open();
+      socket.message({ protocol_version: 3, type: "participant_state", participant_state: active });
+      socket.message({ protocol_version: 3, type: "transition", public_session_id: "ROOM1", submission_id: null, observation: "ping", view: { view: "live" }, available_actions: null });
+    });
+    act(() => socket.message({ protocol_version: 3, type: "transition", public_session_id: "ROOM1", submission_id: null, observation: "ping", view: { view: "live" }, available_actions: null }));
+    await waitFor(() => expect(ids).toHaveLength(2));
+    expect(ids[0]).not.toEqual(ids[1]);
   });
 
   it("renders Paused while strictly disabling interaction", async () => {
@@ -298,8 +354,8 @@ describe("ParticipantApp participant state machine", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Enter waiting room" }));
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
     const socket = FakeWebSocket.instances[0]; act(() => socket.open());
-    act(() => socket.message({ protocol_version: 2, type: "participant_state", participant_state: active }));
-    act(() => socket.message({ protocol_version: 2, type: "participant_state", participant_state: { ...active, state: "paused", reason: { type: "partner_reconnecting", deadline_at: "2030-01-01T00:00:00Z" } } }));
+    act(() => socket.message({ protocol_version: 3, type: "participant_state", participant_state: active }));
+    act(() => socket.message({ protocol_version: 3, type: "participant_state", participant_state: { ...active, state: "paused", reason: { type: "partner_reconnecting", deadline_at: "2030-01-01T00:00:00Z" } } }));
     expect(await screen.findByText("false")).toBeInTheDocument();
     expect(screen.getByText(/reconnect/i)).toBeInTheDocument();
   });
@@ -309,7 +365,7 @@ describe("ParticipantApp participant state machine", () => {
     render(<ParticipantAppRuntime apiClient={client as never} createAudioController={() => audio as never} renderGame={game} />);
     fireEvent.click(await screen.findByRole("button", { name: "Enter waiting room" }));
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
-    const socket = FakeWebSocket.instances[0]; act(() => { socket.open(); socket.message({ protocol_version: 2, type: "participant_state", participant_state: active }); });
+    const socket = FakeWebSocket.instances[0]; act(() => { socket.open(); socket.message({ protocol_version: 3, type: "participant_state", participant_state: active }); });
     fireEvent.click(await screen.findByRole("button", { name: "Leave game" }));
     await waitFor(() => expect(client.leaveSession).toHaveBeenCalledWith("ROOM1"));
     await waitFor(() => expect(socket.close).toHaveBeenCalled());
@@ -324,35 +380,37 @@ describe("ParticipantApp participant state machine", () => {
     const socket = FakeWebSocket.instances[0];
     act(() => {
       socket.open();
-      socket.message({ protocol_version: 2, type: "participant_state", participant_state: active });
+      socket.message({ protocol_version: 3, type: "participant_state", participant_state: active });
       socket.message({
-        protocol_version: 2,
+        protocol_version: 3,
         type: "transition",
         public_session_id: "ROOM1",
-        actor: "B",
-        action: { type: "move" },
-        observation: { view: "moved" },
+        submission_id: null,
+        observation: "B moved",
+        view: { view: "moved" },
         available_actions: [{ type: "reply" }]
       });
-      socket.message({ protocol_version: 2, type: "presence", public_session_id: "ROOM1", presence: { B: { connected: true, audioReady: false } } });
+      socket.message({ protocol_version: 3, type: "presence", public_session_id: "ROOM1", presence: { B: { connected: true, audioReady: false } } });
       socket.message({
-        protocol_version: 2,
+        protocol_version: 3,
         type: "message",
         public_session_id: "ROOM1",
         message: { id: "m1", sender: "B", text: "hello", input: "text", created_at: "2026-08-31T12:00:00Z" }
       });
-      socket.message({ protocol_version: 2, type: "voice_status", public_session_id: "ROOM1", voice: { transcriptionReady: true, transcriptionStatus: "Ready" } });
+      socket.message({ protocol_version: 3, type: "voice_status", public_session_id: "ROOM1", voice: { transcriptionReady: true, transcriptionStatus: "Ready" } });
     });
 
     expect(await screen.findByText("moved")).toBeInTheDocument();
-    expect(screen.getByText("Actor: B")).toBeInTheDocument();
+    expect(screen.getByText("Observed: B moved")).toBeInTheDocument();
     expect(screen.getByText("hello")).toBeInTheDocument();
     expect(screen.getByText(/Player A · Connected/)).toBeInTheDocument();
     expect(audio.updateVoiceStatus).toHaveBeenCalledWith(expect.objectContaining({ transcriptionReady: true }));
 
-    act(() => socket.message({ protocol_version: 2, type: "action_rejected", public_session_id: "ROOM1", code: "invalid_action" }));
-    expect(await screen.findByText("Action rejected: invalid_action")).toBeInTheDocument();
-    act(() => socket.message({ protocol_version: 2, type: "error", public_session_id: "ROOM1", code: "message_too_large", fatal: false }));
+    act(() => socket.message({ protocol_version: 3, type: "action_rejected", public_session_id: "ROOM1", code: "wrong_turn", submission_id: 0 }));
+    expect(await screen.findByText("Action rejected: wrong_turn")).toBeInTheDocument();
+    act(() => socket.message({ protocol_version: 3, type: "action_rejected", public_session_id: "ROOM1", code: "invalid_action", submission_id: 1 }));
+    expect(await screen.findByText("The action was not valid.")).toBeInTheDocument();
+    act(() => socket.message({ protocol_version: 3, type: "error", public_session_id: "ROOM1", code: "message_too_large", fatal: false }));
     expect(await screen.findByText("The message was too long.")).toBeInTheDocument();
   });
 
@@ -456,13 +514,13 @@ describe("ParticipantApp participant state machine", () => {
     act(() => {
       socket.open();
       socket.message({
-        protocol_version: 2,
+        protocol_version: 3,
         type: "participant_state",
         participant_state: {
           state: "ended",
           public_session_id: "ROOM1",
           role: "A",
-          result: { outcome, reason: "test_reason", completion: null, final_observation: { view: "final" }, handoff: null }
+          result: { outcome, reason: "test_reason", completion: null, final_view: { view: "final" }, handoff: null }
         }
       });
     });
@@ -486,7 +544,7 @@ describe("ParticipantApp participant state machine", () => {
     act(() => {
       socket.open();
       socket.message({
-        protocol_version: 2,
+        protocol_version: 3,
         type: "participant_state",
         participant_state: {
           state: "ended",
@@ -496,7 +554,7 @@ describe("ParticipantApp participant state machine", () => {
             outcome: "completed",
             reason: "completed",
             completion: { score: 7 },
-            final_observation: { view: "final" },
+            final_view: { view: "final" },
             handoff: { provider: "prolific", code: "GREENOWL", url: "https://app.prolific.com/submissions/complete?cc=GREENOWL" }
           }
         }
@@ -525,16 +583,16 @@ describe("ParticipantApp participant state machine", () => {
     const socket = FakeWebSocket.instances[0];
     act(() => {
       socket.open();
-      socket.message({ protocol_version: 2, type: "participant_state", participant_state: active });
+      socket.message({ protocol_version: 3, type: "participant_state", participant_state: active });
       socket.message({
-        protocol_version: 2,
+        protocol_version: 3,
         type: "participant_state",
         participant_state: {
           state: "ended",
           public_session_id: "ROOM1",
           role: "A",
           voice_ends_at: "2099-01-01T00:01:00Z",
-          result: { outcome: "completed", reason: "game_completed", completion: null, final_observation: { view: "final" }, handoff: null }
+          result: { outcome: "completed", reason: "game_completed", completion: null, final_view: { view: "final" }, handoff: null }
         }
       });
     });

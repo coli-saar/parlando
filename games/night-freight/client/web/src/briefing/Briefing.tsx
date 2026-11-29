@@ -5,9 +5,9 @@
  * handling durations. Routing sees the travel time of every edge against the
  * clock, track restrictions and engine capacities. Either role sees the
  * announcement of a disruption addressed to them (and only that role does; the
- * partner must be told). The panel renders straight from `observation.briefing`.
+ * partner must be told). The panel renders straight from `view.briefing`.
  */
-import type { Car, GameMap, Observation } from "../game";
+import type { Car, GameMap, View } from "../game";
 import { clock, stationName } from "../game";
 import { EventsList } from "../replay/EventsList";
 
@@ -25,7 +25,7 @@ function yards(cars: Car[], map: GameMap): { station: string; text: string }[] {
 }
 
 /** Renders the role's briefing. */
-export function Briefing({ observation: o }: { observation: Observation }) {
+export function Briefing({ view: o }: { view: View }) {
   const b = o.briefing;
   const map = o.map;
   return (

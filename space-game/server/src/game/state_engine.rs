@@ -81,8 +81,6 @@ pub struct SpaceGameState {
     #[serde(rename = "oxygenFanTripped")]
     pub oxygen_fan_tripped: bool,
     pub knowledge: Knowledge,
-    #[serde(rename = "visualEffects")]
-    pub visual_effects: Vec<String>,
     #[serde(rename = "beaconLaunched")]
     pub beacon_launched: bool,
 }
@@ -171,9 +169,20 @@ pub struct Systems {
     pub ready_to_launch: bool,
 }
 
-/// Player-specific observation sent to one participant.
-#[derive(Clone, Debug, Deserialize, Serialize, parlando_game_sdk::GameValue)]
+/// What one participant perceives of one accepted action: the flashes it caused.
+///
+/// The whole station is in plain view of both players, so both observe the same
+/// effects: `device:<id>` for a device that was operated and `room:<id>` for a
+/// room whose equipment reacted or whose system changed state. The effects are
+/// transient. They are never stored in the state, and a view never repeats them.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, parlando_game_sdk::GameValue)]
 pub struct SpaceObservation {
+    pub effects: Vec<String>,
+}
+
+/// Player-specific view: the station as this seat perceives it now.
+#[derive(Clone, Debug, Deserialize, Serialize, parlando_game_sdk::GameValue)]
+pub struct SpaceView {
     /// Operations currently open to the observing seat.
     pub actions: Vec<SpaceAction>,
     pub players: Players,
@@ -188,8 +197,6 @@ pub struct SpaceObservation {
     pub pressure_drained: bool,
     #[serde(rename = "oxygenFanTripped")]
     pub oxygen_fan_tripped: bool,
-    #[serde(rename = "visualEffects")]
-    pub visual_effects: Vec<String>,
     #[serde(rename = "beaconLaunched")]
     pub beacon_launched: bool,
     pub role: String,
@@ -197,7 +204,6 @@ pub struct SpaceObservation {
     pub knowledge: FilteredKnowledge,
     #[serde(rename = "privateKnowledge")]
     pub private_knowledge: Vec<String>,
-    pub log: Vec<String>,
 }
 
 /// Shared game-specific result persisted and sent when the beacon launches.
@@ -257,7 +263,6 @@ pub fn initial_state() -> SpaceGameState {
                     .to_string(),
             ],
         },
-        visual_effects: vec![],
         beacon_launched: false,
     }
 }
@@ -373,8 +378,16 @@ pub fn validate_action(state: &SpaceGameState, action: &SpaceAction, player: &st
     Ok(())
 }
 
-/// Applies one typed action and returns the next immutable game state.
-pub fn apply_action(state: &SpaceGameState, action: &SpaceAction) -> SpaceGameState {
+/// The result of one accepted action: the next state and the flashes it caused.
+pub struct Applied {
+    /// The next immutable game state.
+    pub state: SpaceGameState,
+    /// Device and room flashes, in the order they arose; empty when nothing visibly reacted.
+    pub effects: Vec<String>,
+}
+
+/// Applies one typed action and returns the next state with the effects it caused.
+pub fn apply_action(state: &SpaceGameState, action: &SpaceAction) -> Applied {
     let before = derive_systems(state);
     let mut next = state.clone();
     let mut effects = vec![];
@@ -611,12 +624,8 @@ fn launch_beacon(state: &mut SpaceGameState, before: &Systems, player: &str) {
     }
 }
 
-// Applies shared post-action visual-effect bookkeeping.
-fn finalize(
-    mut state: SpaceGameState,
-    before: Systems,
-    mut effects: Vec<String>,
-) -> SpaceGameState {
+// Adds the room flashes of every system whose readiness changed to the action's effects.
+fn finalize(state: SpaceGameState, before: Systems, mut effects: Vec<String>) -> Applied {
     let after = derive_systems(&state);
     for (changed, effect) in [
         (before.power_stable != after.power_stable, "room:power"),
@@ -628,12 +637,11 @@ fn finalize(
             "room:valve",
         ),
     ] {
-        if changed {
+        if changed && !effects.iter().any(|known| known == effect) {
             effects.push(effect.to_string());
         }
     }
-    state.visual_effects = effects;
-    state
+    Applied { state, effects }
 }
 
 // Adds a role-private knowledge item once.
@@ -752,7 +760,7 @@ mod tests {
     fn apply(actions: Vec<SpaceAction>) -> SpaceGameState {
         let mut state = initial_state();
         for action in actions {
-            state = apply_action(&state, &action);
+            state = apply_action(&state, &action).state;
         }
         state
     }
@@ -829,7 +837,7 @@ mod tests {
                 player: "B".to_string(),
             },
         );
-        assert!(launched.beacon_launched);
+        assert!(launched.state.beacon_launched);
     }
 
     #[test]
@@ -859,19 +867,19 @@ mod tests {
     #[test]
     fn observation_filters_other_player_knowledge() {
         let state = initial_state();
-        let observation_a = SpaceGame::observation(&state, PlayerRole::A);
-        let observation_b = SpaceGame::observation(&state, PlayerRole::B);
-        assert_eq!(observation_a.private_knowledge, state.knowledge.a);
-        assert!(observation_a.knowledge.b.is_empty());
-        assert_eq!(observation_b.private_knowledge, state.knowledge.b);
-        assert!(observation_b.knowledge.a.is_empty());
+        let view_a = SpaceGame::view(&state, PlayerRole::A);
+        let view_b = SpaceGame::view(&state, PlayerRole::B);
+        assert_eq!(view_a.private_knowledge, state.knowledge.a);
+        assert!(view_a.knowledge.b.is_empty());
+        assert_eq!(view_b.private_knowledge, state.knowledge.b);
+        assert!(view_b.knowledge.a.is_empty());
     }
 
     #[test]
     fn adapter_exposes_typed_available_actions_with_client_json_shape() {
         let mut state = initial_state();
         state.players.a.position = Position { x: 1, y: 1 };
-        let actions = SpaceGame::observation(&state, PlayerRole::A).actions;
+        let actions = SpaceGame::view(&state, PlayerRole::A).actions;
         let expected = SpaceAction::ToggleFuse {
             player: "A".to_string(),
             color: "blue".to_string(),
@@ -914,7 +922,6 @@ mod tests {
             &"A loop fault means relay mode was changed before the physical path was ready."
                 .to_string()
         ));
-        assert_eq!(state.visual_effects, vec!["device:relay", "room:signal"]);
     }
 
     #[test]

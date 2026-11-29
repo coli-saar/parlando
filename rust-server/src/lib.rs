@@ -44,8 +44,8 @@ pub use session_log::{
 pub mod agent {
     pub use crate::agents::{
         configuration_fingerprint, Agent, AgentContext as Context, AgentFactory as Factory,
-        AgentIdentity as Identity, AgentResponse as Response, Decision, Message, Observation,
-        Reason, Transition, WakeupRequest,
+        AgentIdentity as Identity, AgentResponse as Response, Decision, Delivery, Message, Reason,
+        Transition, WakeupRequest,
     };
     pub use crate::game::{
         AgentConfigChoice as Choice, AgentConfigField as ConfigField,

@@ -9,8 +9,8 @@ use std::{
 use crate::{decode, decode_declared, encode_compact, GameValue};
 
 use super::{
-    __bindings::exports::parlando::agent::policy as wire, Agent, AgentView, InitContext, Message,
-    Observation, RespondReason, Role, Transition, ViewSource, WakeupRequest,
+    __bindings::exports::parlando::agent::policy as wire, Agent, AgentView, Delivery, InitContext,
+    Message, RespondReason, Role, Transition, ViewSource, WakeupRequest,
 };
 
 /// Holds the policy installed by the canonical ABI's initialization call.
@@ -37,6 +37,7 @@ impl<A: Agent> Session<A> {
             "version": definition.version,
             "action": A::Action::schema(),
             "view": A::View::view_schema(),
+            "observation": A::Observation::schema(),
             "completion": A::Completion::schema(),
         });
         Ok(description.to_string())
@@ -63,16 +64,19 @@ impl<A: Agent> Session<A> {
         ready(self.agent()?.start(view))
     }
 
-    /// Decodes only the compact payloads present in the observation and preserves message order.
-    pub fn observe(&mut self, event: wire::Observation) -> Result<(), String> {
+    /// Decodes only the compact payloads present in the delivery and preserves message order.
+    pub fn observe(&mut self, event: wire::Delivery) -> Result<(), String> {
         let transition = event
             .transition
             .map(|value| {
                 Ok::<_, String>(Transition {
-                    actor: lift_role(value.actor),
-                    action: decode_declared(&value.action)?,
+                    observation: value
+                        .observation
+                        .map(|bytes| decode_declared(&bytes))
+                        .transpose()?,
                     view: A::View::receive(ViewSource::from_wire(value.view))
                         .map_err(|error| error.to_string())?,
+                    own_action: value.own_action,
                 })
             })
             .transpose()?;
@@ -80,7 +84,7 @@ impl<A: Agent> Session<A> {
             sender: lift_role(value.sender),
             text: value.text,
         });
-        ready(self.agent()?.observe(Observation {
+        ready(self.agent()?.observe(Delivery {
             transition,
             message,
         }))

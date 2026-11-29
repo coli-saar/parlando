@@ -181,7 +181,7 @@ async fn agent_readiness_activation_waits_for_start_and_delivers_first_input() {
     let _ = read_participant_state(&mut socket, "active").await;
     send_ws_json(
         &mut socket,
-        json!({"type":"action", "action":{"finish":false}}),
+        json!({"type":"action", "action":{"signal":"first"}, "submission_id": 1}),
     )
     .await;
     let _ = read_ws_type(&mut socket, "transition").await;
@@ -219,7 +219,7 @@ async fn agent_readiness_activation_waits_for_start_and_delivers_first_input() {
         observed,
         [
             "started",
-            "action:A:false",
+            "transition:first:false",
             "message:A:first message",
             "shutdown"
         ]

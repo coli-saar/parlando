@@ -5,10 +5,12 @@
  * design (3D overview and notes bottom-left, briefing and communication widget on
  * the right), the replay layout (the film fills the left area, overlays on top),
  * the scenario-done screen, and the wiring between the view and the replay
- * player. Everything shown comes from `snapshot.observation`; the only local
- * state is presentation (the live replay overlay data, sound mute). Partner
- * `edit` actions are never read here (spec §15.1): they only reach the app as
- * transitions and nothing in this view depends on them.
+ * player. Everything shown comes from `snapshot.view`; the only local
+ * state is presentation (the live replay overlay data, sound mute). The game
+ * reports no observations, so `snapshot.transition` is never read, and the
+ * partner's note edits never reach this client at all. Rejected actions are
+ * reported by the participant shell and need no local handling: the view stays
+ * authoritative.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CommunicationWidget } from "@coli-saar/parlando-client/react";
@@ -20,14 +22,13 @@ import { ReplayOverlay } from "./replay/ReplayOverlay";
 import { ReplayPlayer, type ReplayView } from "./replay/player";
 import { Timeline } from "./replay/timeline";
 import type { NightFreightWorld } from "./scene/world";
-import { stationName, type Action, type Observation, type Trace } from "./game";
+import { stationName, type Action, type View, type Trace } from "./game";
 
 /** What the participant runtime hands to the game. */
 export interface Snapshot {
-  observation: Observation;
+  view: View;
   interactionEnabled: boolean;
-  transition?: { action: Action } | null;
-  act(action: Action): void;
+  act(action: Action): Promise<unknown>;
 }
 
 const muteKey = "night-freight.muted";
@@ -38,7 +39,7 @@ function readMuted(): boolean {
 }
 
 /** A trace with no events: the standing world, used to draw the planning overview. */
-function standingTrace(o: Observation): Trace {
+function standingTrace(o: View): Trace {
   return {
     initial: {
       hour: o.map.start_hour,
@@ -52,7 +53,7 @@ function standingTrace(o: Observation): Trace {
 
 /** The whole participant-facing game. */
 export function GameView({ snapshot }: { snapshot: Snapshot }) {
-  const o = snapshot.observation;
+  const o = snapshot.view;
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [world, setWorld] = useState<NightFreightWorld | null>(null);
@@ -171,18 +172,18 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
         </div>
         {mode === "planning" && (
           <div className="nf-notes-wrap">
-            {tutorial && o.phase === "planning" && <TutorialHint observation={o} />}
-            <NotesEditor observation={o} enabled={enabled} act={snapshot.act} />
+            {tutorial && o.phase === "planning" && <TutorialHint view={o} />}
+            <NotesEditor view={o} enabled={enabled} act={snapshot.act} />
           </div>
         )}
         {mode === "done" && (
           o.phase === "scenario_done"
-            ? <ScenarioDone observation={o} enabled={snapshot.interactionEnabled} act={snapshot.act} />
+            ? <ScenarioDone view={o} enabled={snapshot.interactionEnabled} act={snapshot.act} />
             : <section className="nf-done"><h2>That was the last scenario</h2><p className="nf-muted">Waiting for the session to finish…</p></section>
         )}
       </div>
       <aside className="nf-right">
-        {mode !== "replaying" && <Briefing observation={o} />}
+        {mode !== "replaying" && <Briefing view={o} />}
         <div className="nf-dialogue"><CommunicationWidget /></div>
       </aside>
     </main>

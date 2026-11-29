@@ -11,28 +11,29 @@
  * Fields the viewer's role owns are solid (Freight: cargo steps; Routing: route
  * and departure), partner-owned fields are dashed, and empty partner-owned
  * fields read "?". The editor keeps no copy of the notes: every render comes from
- * the view, so it cannot diverge from the server. Partner `edit` payloads never
- * reach this component (spec §15.1: they are ignored by the app).
+ * the view, so it cannot diverge from the server and needs no rollback when an
+ * edit is rejected. The partner's edits are private: they never reach this
+ * client.
  *
  * Freight does not see this strip. Routing alone decides where and when the
  * trains go, so Freight's notes are a wrapping row of separate place cards (an
  * itinerary of where cargo work happens) with no arrows, departures or route
  * fields; see `FreightRow`.
  */
-import type { Action, Depart, EngineId, GameMap, Observation, Op, Stop } from "../game";
+import type { Action, Depart, EngineId, GameMap, View, Op, Stop } from "../game";
 import { clock, describeDepart, describeOp, edit, stationName } from "../game";
 import { OpPicker, stopFacts } from "./OpPicker";
 import { Popover } from "./Popover";
 
 /** Props of the editor. */
 export interface NotesProps {
-  observation: Observation;
+  view: View;
   enabled: boolean;
   act(action: Action): void;
 }
 
 /** Whether a role owns the route (Routing) or the cargo steps (Freight). */
-const ownsRoute = (role: Observation["role"]) => role === "routing";
+const ownsRoute = (role: View["role"]) => role === "routing";
 
 /** Menu body that sets the departure rule of a stop. */
 function DepartMenu({ engine, stop, depart, engines, close, act }: {
@@ -70,8 +71,8 @@ function DepartMenu({ engine, stop, depart, engines, close, act }: {
 function StopColumn({ p, engine, index, stop, last, engines, map }: {
   p: NotesProps; engine: EngineId; index: number; stop: Stop; last: boolean; engines: EngineId[]; map: GameMap;
 }) {
-  const routeMine = ownsRoute(p.observation.role);
-  const facts = stopFacts(p.observation, stop.station, map);
+  const routeMine = ownsRoute(p.view.role);
+  const facts = stopFacts(p.view, stop.station, map);
   const act = p.act;
   const heard = stop.heard_arrival;
   return (
@@ -142,9 +143,9 @@ function removePlace(act: (a: Action) => void, engine: EngineId, stops: Stop[], 
 
 /** One Freight place card: "At <station>" with its cargo steps, "+ step" and "remove place". */
 function PlaceCard({ p, engine, stops, index }: { p: NotesProps; engine: EngineId; stops: Stop[]; index: number }) {
-  const map = p.observation.map;
+  const map = p.view.map;
   const stop = stops[index];
-  const facts = stopFacts(p.observation, stop.station, map);
+  const facts = stopFacts(p.view, stop.station, map);
   const total = stops.filter((s) => s.station === stop.station).length;
   const nth = stops.slice(0, index + 1).filter((s) => s.station === stop.station).length;
   const tag = index === 0 ? " (start)" : total > 1 ? ` (${ordinal(nth)} visit)` : "";
@@ -172,7 +173,7 @@ function PlaceCard({ p, engine, stops, index }: { p: NotesProps; engine: EngineI
 
 /** Freight's notes for one engine: separate place cards in a wrapping row, plus "+ place" for any station. */
 function FreightRow({ p, id, stops }: { p: NotesProps; id: EngineId; stops: Stop[] }) {
-  const o = p.observation;
+  const o = p.view;
   return (
     <div className="nf-row">
       <div className="nf-eng">{id}</div>
@@ -195,7 +196,7 @@ function FreightRow({ p, id, stops }: { p: NotesProps; id: EngineId; stops: Stop
 
 /** The editor for all engine strips plus the legend and Ready button. */
 export function NotesEditor(p: NotesProps) {
-  const { observation: o, enabled, act } = p;
+  const { view: o, enabled, act } = p;
   const engines = Object.keys(o.notes.engines).sort();
   const adjacent = (station: string) => o.map.edges.flatMap((e) => (e.a === station ? [e.b] : e.b === station ? [e.a] : []));
   const mineSolid = ownsRoute(o.role) ? "your route and departures" : "what happens at each place";

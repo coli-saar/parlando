@@ -1,18 +1,18 @@
 import { useLayoutEffect, useRef } from "react";
-import { eastStoresFloor, type Observation, type Seal } from "./game";
+import { eastStoresFloor, type View, type Seal } from "./game";
 import { documentHeight, documentWidth, drawHotelDocument, drawSealMark } from "./document-art";
 import type { HotelDocument } from "./document-art";
 import "./document-art.css";
 
 interface Props {
   document: HotelDocument;
-  observation: Pick<Observation, "wing" | "freight_floor" | "partner_destination" | "partner_seal" | "partner_delivery">;
+  view: Pick<View, "wing" | "freight_floor" | "partner_destination" | "partner_seal" | "partner_delivery">;
 }
 
 /** Magnifies the same printed face used on the room model and provides its information as accessible text. */
-export function DocumentArtwork({ document, observation }: Props) {
+export function DocumentArtwork({ document, view }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const { wing, freight_floor, partner_destination, partner_seal, partner_delivery } = observation;
+  const { wing, freight_floor, partner_destination, partner_seal, partner_delivery } = view;
   const otherWing = wing === "east" ? "West" : "East";
   const floor = partner_destination === 0 ? "Ground" : "floor " + partner_destination;
   const delivery = partner_delivery == null ? "" :

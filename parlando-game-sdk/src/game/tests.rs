@@ -30,6 +30,8 @@ impl Game for Counter {
     type Action = Add;
     type ViewA<'a> = AView<'a>;
     type ViewB<'a> = u64;
+    type ObservationA = u64;
+    type ObservationB = ();
     type Completion<'a> = &'a str;
     type Metadata<'a> = u64;
 
@@ -42,14 +44,19 @@ impl Game for Counter {
         })
     }
 
-    /// Rejects moves from A and records successful increments from B.
-    fn step(&mut self, actor: Role, Add(amount): Add) -> Result<(), Rejection> {
+    /// Rejects moves from A, records successful increments from B, and lets A
+    /// perceive each nonzero amount. A zero increment is invisible to both.
+    fn step(&mut self, actor: Role, Add(amount): Add) -> Result<Observed<u64, ()>, Rejection> {
         if actor == Role::A {
             return Err(Rejection::new("wrong_role"));
         }
         self.count += amount;
         self.last_amount = Some(amount);
-        Ok(())
+        Ok(if amount > 0 {
+            Observed::none().with_a(amount)
+        } else {
+            Observed::none()
+        })
     }
 
     /// Exposes the label and count to A.
@@ -99,6 +106,8 @@ fn emits_borrowed_and_distinct_views() {
     assert_eq!(*schema.action, Add::schema());
     assert_eq!(*schema.view_a, AView::schema());
     assert_eq!(*schema.view_b, Schema::U64);
+    assert_eq!(*schema.observation_a, Schema::U64);
+    assert_eq!(*schema.observation_b, Schema::Null);
     let config = encode_compact(&Config {
         label: "seeded".into(),
     })
@@ -139,13 +148,49 @@ fn restores_a_checkpoint_and_rejects_before_capturing_frame() {
         "invalid_component_action"
     );
 
-    let frame = restored.step(Role::B, &action).unwrap();
+    let transition = restored.step(Role::B, &action).unwrap();
+    assert_eq!(
+        decode_declared::<u64>(&transition.observation_a.unwrap()).unwrap(),
+        3
+    );
+    assert!(transition.observation_b.is_none());
+    let frame = transition.frame;
     assert_eq!(decode_declared::<u64>(&frame.view_b).unwrap(), 10);
     assert_eq!(
         decode_declared::<&str>(&frame.completion.unwrap()).unwrap(),
         "end"
     );
     assert_eq!(decode_declared::<u64>(&frame.metadata.unwrap()).unwrap(), 3);
+}
+
+/// An accepted action that the game reports to nobody carries no observation for either role.
+#[test]
+fn unobserved_transitions_carry_no_observations() {
+    let config = encode_compact(&Config {
+        label: "quiet".into(),
+    })
+    .unwrap();
+    let mut session = Session::<Counter>::new();
+    session.init(&config, 1).unwrap();
+    let transition = session
+        .step(Role::B, &encode_compact(&Add(0)).unwrap())
+        .unwrap();
+    assert!(transition.observation_a.is_none());
+    assert!(transition.observation_b.is_none());
+    assert_eq!(decode_declared::<u64>(&transition.frame.view_b).unwrap(), 1);
+}
+
+/// The builder sets each participant's observation independently.
+#[test]
+fn observed_builder_sets_each_role() {
+    assert_eq!(Observed::<u8, u8>::none(), Observed { a: None, b: None });
+    assert_eq!(
+        Observed::<u8, &str>::none().with_b("seen").with_a(4),
+        Observed {
+            a: Some(4),
+            b: Some("seen")
+        }
+    );
 }
 
 /// Detects ABI drift between the authoring SDK and the host in a checkout.

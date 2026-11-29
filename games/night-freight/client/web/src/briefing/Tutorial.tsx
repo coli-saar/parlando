@@ -7,10 +7,10 @@
  * reloads. The component also toggles a pulse class on the element it points at.
  */
 import { useEffect } from "react";
-import type { Observation } from "../game";
+import type { View } from "../game";
 
 /** Stage of the tutorial for planning screens. */
-function stage(o: Observation): "write" | "ready" | "retry" {
+function stage(o: View): "write" | "ready" | "retry" {
   if (o.runs_used > 0) return "retry";
   const engines = Object.values(o.notes.engines);
   const touched = engines.some((stops) => stops.length > 1 || stops.some((s) => s.ops.length > 0 || s.depart.type !== "immediately"));
@@ -18,7 +18,7 @@ function stage(o: Observation): "write" | "ready" | "retry" {
 }
 
 /** Planning hint bar for the tutorial. */
-export function TutorialHint({ observation: o }: { observation: Observation }) {
+export function TutorialHint({ view: o }: { view: View }) {
   const s = stage(o);
   useEffect(() => {
     const target = document.querySelector(s === "ready" ? '[data-tutorial="ready"]' : '[data-tutorial="notes"]');
