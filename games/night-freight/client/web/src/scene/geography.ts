@@ -51,6 +51,15 @@ const STATION_SITES: Record<string, { x: number; z: number; yaw: number; y: numb
   elmira: { x: -200, z: -1850, yaw: 1.4, y: 5 }
 };
 
+/**
+ * Where station `id` (the `index`-th of the map) stands in the world, in metres (x east, z north). The five classic
+ * stations have fixed sites; any other station is placed on a circle by its index. The 3D scene and the symbolic
+ * railway graph of the planning screen both place stations by this function, so they show the same layout.
+ */
+export function stationSite(id: StationId, index: number): { x: number; z: number; yaw: number; y: number } {
+  return STATION_SITES[id] ?? { x: 900 * Math.cos(index * 1.3), z: -900 + 900 * Math.sin(index * 1.3), yaw: 0, y: 10 };
+}
+
 /** A deterministic hash in [0,1) used for all procedural placement. */
 export function hash2(x: number, z: number, seed = 0): number {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(seed | 0, 1274126177);
@@ -350,9 +359,7 @@ export class Geography {
 
   constructor(map: GameMap) {
     map.stations.forEach((s, i) => {
-      const site = STATION_SITES[s.id] ?? {
-        x: 900 * Math.cos(i * 1.3), z: -900 + 900 * Math.sin(i * 1.3), yaw: 0, y: 10
-      };
+      const site = stationSite(s.id, i);
       this.stations.set(s.id, { id: s.id, name: s.name, factory: s.factory, ...site });
     });
     // River water level descends from east to west; clamp it below the nearby track.

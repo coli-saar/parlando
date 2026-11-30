@@ -74,7 +74,7 @@
         "station": "corning"
       }
     ],
-    "horizon": 24,
+    "horizon": 7,
     "start_hour": 0,
     "stations": [
       {
@@ -109,24 +109,29 @@
     "engines": {
       "E1": [
         {
-          "depart": {
-            "hour": 1,
-            "type": "at"
-          },
-          "heard_arrival": null,
-          "ops": [],
-          "station": "corning"
-        },
-        {
-          "depart": {
-            "type": "immediately"
-          },
-          "heard_arrival": 2,
-          "ops": [],
-          "station": "dansville"
+          "depart": 1,
+          "to": "dansville"
         }
       ]
-    }
+    },
+    "projection": {
+      "engines": {
+        "E1": [
+          {
+            "arrive": 0,
+            "depart": 1,
+            "station": "corning"
+          },
+          {
+            "arrive": 2,
+            "depart": null,
+            "station": "dansville"
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "type": "routing"
   },
   "phase": "planning",
   "ready": {

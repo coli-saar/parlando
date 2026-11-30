@@ -21,7 +21,7 @@ Install `parlando` and Node.js with npm as in the walkthrough. Install Python 3.
 parlando new beacon --lang python
 cd beacon
 python3 -m venv .venv
-.venv/bin/python -m pip install componentize-py==0.25.1 parlando-python-sdk==0.7.0
+.venv/bin/python -m pip install componentize-py==0.25.1 parlando-game-sdk==0.7.2
 parlando test
 parlando build
 ```
@@ -84,4 +84,4 @@ Parlando handles microphone access, message delivery, and connection state. Keep
 
 The live text panel shows up to 50 messages received by the current page. A reconnect keeps the messages already displayed. Reloading the page starts a fresh live history. Administrator replay reconstructs the conversation from recorded events and displays the messages available at the selected frame. A widget placed inside the replayed game shares the game surface's read-only behavior.
 
-See [package a game](packages/) for what the host accepts. Use the [Rust Game SDK](https://docs.rs/parlando-game-sdk/) or the [Python Game SDK](https://pypi.org/project/parlando-python-sdk/) for the language API.
+See [package a game](packages/) for what the host accepts. Use the [Rust Game SDK](https://docs.rs/parlando-game-sdk/) or the [Python Game SDK](https://pypi.org/project/parlando-game-sdk/) for the language API.

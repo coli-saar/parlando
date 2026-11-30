@@ -1,15 +1,12 @@
-//! Merge and simulation: the pure function from a world and a plan to a trace.
+//! Simulation: the pure function from a world and an executable plan to a trace.
 //!
-//! This unit owns three things.
-//!
-//! * [`merge`] builds the joint plan from the two players' notes. Routing's
-//!   stops, without ops, form the route; Freight's ops are attached by visit
-//!   key `(engine, station, n)`. Ops whose visit does not exist are reported as
-//!   [`Unreached`] and never execute.
-//! * [`simulate`] and [`simulate_cut`] advance the world hour by hour with the
-//!   fixed step order: arrivals, completions, ops, departures, signals. They
-//!   are deterministic: ties go to the lower engine id and the lowest car id.
-//! * [`divergence`] compares two traces.
+//! This unit owns [`simulate`], [`simulate_cut`] and [`simulate_hourly`], which
+//! advance the world hour by hour with the fixed step order: arrivals,
+//! completions, ops, departures, signals. They are deterministic: ties go to
+//! the lower engine id and the lowest car id. The plan they run comes from
+//! [`crate::notes::compile`]; jobs that found no engine at their station and
+//! hour arrive as [`Unreached`] and never execute. An op with a start hour
+//! (see [`Stop::not_before`]) is not started earlier.
 //!
 //! The simulator never mutates its inputs. A caller may rely on every
 //! [`Trace`] having events in chronological order, `end_hour <= horizon` or
@@ -52,8 +49,7 @@ use serde::{Deserialize, Serialize};
 use crate::disruption::DisruptionNotice;
 use crate::plan::{Depart, LoadFilter, Op, Plan, Stop};
 use crate::world::{
-    CarAt, CarId, CarKind, Commodity, EngineId, EngineState, Network, OrderId, OrderState, StationId, World,
-    WorldSnapshot,
+    CarAt, CarId, CarKind, Commodity, EngineId, EngineState, OrderId, OrderState, StationId, World, WorldSnapshot,
 };
 
 /// Why a departing engine is held in its station.
@@ -303,15 +299,15 @@ pub enum EventKind {
         /// The failed precondition.
         reason: FailReason,
     },
-    /// An op planned for a visit that the route does not contain.
+    /// A job whose engine was not at the job's station at the job's hour.
     OpUnreached {
         /// The engine.
         engine: EngineId,
-        /// The station of the missing visit.
+        /// The station of the job.
         station: StationId,
-        /// The n-th visit of `station` (1-based).
-        visit: usize,
-        /// Position in the original op list.
+        /// The hour the job was to start.
+        hour: u8,
+        /// Position of the job in Freight's notes.
         index: usize,
         /// The op.
         op: Op,
@@ -411,91 +407,28 @@ pub struct Trace {
     pub success: bool,
 }
 
-/// The first point at which two traces differ for some engine.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, GameValue)]
-pub struct Divergence {
-    /// The earlier hour of the two differing events.
-    pub hour: u8,
-    /// The engine whose events differ.
-    pub engine: EngineId,
-    /// The event in the actual trace, or `None` if it had no further event.
-    pub actual: Option<Event>,
-    /// The event in the expected trace, or `None` if it had no further event.
-    pub expected: Option<Event>,
-}
-
-/// An op whose visit key does not exist in the route.
+/// A job whose engine is not at the job's station at the job's hour.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, GameValue)]
 pub struct Unreached {
     /// The engine.
     pub engine: EngineId,
-    /// The station of the missing visit.
+    /// The station of the job.
     pub station: StationId,
-    /// The n-th visit of the station (1-based).
-    pub visit: usize,
-    /// Position in the original op list.
+    /// The hour the job was to start.
+    pub hour: u8,
+    /// Position of the job in Freight's notes.
     pub index: usize,
     /// The op.
     pub op: Op,
 }
 
-/// The result of [`merge`].
+/// The result of compiling the two players' notes ([`crate::notes::compile`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Merged {
-    /// Routing's route with Freight's ops attached.
+    /// Routing's trips as stops, with Freight's jobs attached as timed ops.
     pub plan: Plan,
-    /// Freight's ops that found no visit.
+    /// Freight's jobs that found no engine at their station and hour.
     pub unreached: Vec<Unreached>,
-}
-
-/// Merges the two notes into the plan that actually runs.
-///
-/// Routing's stations and departure conditions form the route; its ops and
-/// annotations are dropped. Freight's ops are attached to the visit with the
-/// same key; ops without a matching visit are returned as [`Unreached`].
-pub fn merge(routing: &Plan, freight: &Plan) -> Merged {
-    let mut plan = Plan::default();
-    for (engine, stops) in &routing.engines {
-        plan.engines.insert(
-            engine.clone(),
-            stops
-                .iter()
-                .map(|s| Stop {
-                    station: s.station.clone(),
-                    depart: s.depart.clone(),
-                    ops: vec![],
-                    heard_arrival: None,
-                })
-                .collect(),
-        );
-    }
-    let mut unreached = Vec::new();
-    for (engine, stops) in &freight.engines {
-        let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-        for stop in stops {
-            let n = seen.entry(stop.station.as_str()).or_insert(0);
-            *n += 1;
-            let target = plan.engines.get_mut(engine).and_then(|route| {
-                route
-                    .iter_mut()
-                    .filter(|s| s.station == stop.station)
-                    .nth(*n - 1)
-            });
-            match target {
-                Some(slot) => slot.ops.extend(stop.ops.iter().cloned()),
-                None => {
-                    unreached.extend(stop.ops.iter().enumerate().map(|(index, op)| Unreached {
-                        engine: engine.clone(),
-                        station: stop.station.clone(),
-                        visit: *n,
-                        index,
-                        op: op.clone(),
-                    }))
-                }
-            }
-        }
-    }
-    Merged { plan, unreached }
 }
 
 /// The world and plan remainder at a cut hour.
@@ -510,87 +443,19 @@ pub struct Cut {
     pub remainder: Plan,
 }
 
-/// Normalization "itinerary to route", used only for Freight's expected trace.
-///
-/// Freight's notes list the places an engine works at, not the track it takes,
-/// so consecutive stops need not be adjacent. This returns a plan the simulator
-/// can run: between consecutive non-adjacent stops it inserts the stations of
-/// the shortest path by travel time (Dijkstra, ties broken by station id), with
-/// no ops at the inserted stops, and every stop departs as soon as its ops
-/// allow (Freight's depart fields are ignored). Adjacent consecutive stops are
-/// kept as they are, and unreachable pairs are left unconnected. The input is
-/// not changed, and `merge` keeps using Freight's notes as written, so the
-/// inserted stops never shift visit keys.
-pub fn itinerary_to_route(network: &Network, itinerary: &Plan) -> Plan {
-    let mut route = Plan::default();
-    for (engine, stops) in &itinerary.engines {
-        let mut out: Vec<Stop> = Vec::new();
-        for stop in stops {
-            if let Some(prev) = out.last().map(|s| s.station.clone()) {
-                if prev != stop.station && network.edge(&prev, &stop.station).is_none() {
-                    if let Some(path) = shortest_path(network, &prev, &stop.station) {
-                        let inner = path.len().saturating_sub(1);
-                        out.extend(path.iter().take(inner).skip(1).map(|s| Stop::at(s)));
-                    }
-                }
-            }
-            out.push(Stop {
-                station: stop.station.clone(),
-                depart: Depart::Immediately,
-                ops: stop.ops.clone(),
-                heard_arrival: stop.heard_arrival,
-            });
-        }
-        route.engines.insert(engine.clone(), out);
-    }
-    route
-}
-
-/// The stations on the fastest path from `from` to `to`, both included, or
-/// `None` if they are not connected.
-fn shortest_path(network: &Network, from: &str, to: &str) -> Option<Vec<String>> {
-    let mut dist: BTreeMap<&str, u32> = BTreeMap::new();
-    let mut prev: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut done: Vec<&str> = Vec::new();
-    dist.insert(from, 0);
-    while let Some((&at, &d)) = dist
-        .iter()
-        .filter(|(s, _)| !done.contains(s))
-        .min_by_key(|(s, d)| (**d, **s))
-    {
-        if at == to {
-            break;
-        }
-        done.push(at);
-        for e in &network.edges {
-            let next = if e.a == at {
-                e.b.as_str()
-            } else if e.b == at {
-                e.a.as_str()
-            } else {
-                continue;
-            };
-            let nd = d + u32::from(e.hours);
-            if dist.get(next).is_none_or(|&old| nd < old) {
-                dist.insert(next, nd);
-                prev.insert(next, at);
-            }
-        }
-    }
-    dist.get(to)?;
-    let mut path = vec![to.to_string()];
-    let mut cur = to;
-    while cur != from {
-        cur = prev.get(cur)?;
-        path.push(cur.to_string());
-    }
-    path.reverse();
-    Some(path)
-}
-
 /// Runs the plan to its end and returns the trace.
 pub fn simulate(world: &World, plan: &Plan, unreached: &[Unreached]) -> Trace {
     Sim::new(world, plan, unreached).run(None).0
+}
+
+/// Runs the plan to its end and also returns the world at the end of every
+/// simulated hour, from the start hour on. The list stops at the hour the
+/// simulation ended; later hours are unchanged from its last entry.
+pub fn simulate_hourly(world: &World, plan: &Plan, unreached: &[Unreached]) -> (Trace, Vec<WorldSnapshot>) {
+    let mut sim = Sim::new(world, plan, unreached);
+    sim.record = Some(Vec::new());
+    let (trace, _, states) = sim.run(None);
+    (trace, states)
 }
 
 /// Runs the plan until the cut hour (after that hour's arrivals and
@@ -603,50 +468,8 @@ pub fn simulate_cut(
     unreached: &[Unreached],
     hour: u8,
 ) -> (Trace, Option<Cut>) {
-    Sim::new(world, plan, unreached).run(Some(hour))
-}
-
-/// Compares two traces engine by engine and reports the earliest difference.
-pub fn divergence(actual: &Trace, expected: &Trace) -> Option<Divergence> {
-    let per_engine = |trace: &Trace| {
-        let mut map: BTreeMap<String, Vec<Event>> = BTreeMap::new();
-        for e in &trace.events {
-            if let Some(engine) = e.kind.engine() {
-                map.entry(engine.to_string()).or_default().push(e.clone());
-            }
-        }
-        map
-    };
-    let a = per_engine(actual);
-    let e = per_engine(expected);
-    let mut best: Option<Divergence> = None;
-    let engines: std::collections::BTreeSet<&String> = a.keys().chain(e.keys()).collect();
-    for engine in engines {
-        let empty = Vec::new();
-        let xs = a.get(engine).unwrap_or(&empty);
-        let ys = e.get(engine).unwrap_or(&empty);
-        for i in 0..xs.len().max(ys.len()) {
-            let (x, y) = (xs.get(i), ys.get(i));
-            if x != y {
-                let hour = match (x, y) {
-                    (Some(x), Some(y)) => x.hour.min(y.hour),
-                    (Some(x), None) => x.hour,
-                    (None, Some(y)) => y.hour,
-                    (None, None) => unreachable!(),
-                };
-                if best.as_ref().is_none_or(|b| hour < b.hour) {
-                    best = Some(Divergence {
-                        hour,
-                        engine: engine.clone(),
-                        actual: x.cloned(),
-                        expected: y.cloned(),
-                    });
-                }
-                break;
-            }
-        }
-    }
-    best
+    let (trace, cut, _) = Sim::new(world, plan, unreached).run(Some(hour));
+    (trace, cut)
 }
 
 /// An engine moving along an edge.
@@ -709,6 +532,8 @@ struct Sim<'a> {
     /// For each order, the first hour a car loaded with its commodity stood
     /// at its destination. Feeds [`MissReason`].
     reached: BTreeMap<OrderId, u8>,
+    /// The state at the end of every simulated hour, when asked for.
+    record: Option<Vec<WorldSnapshot>>,
 }
 
 /// Engine ids sorted for the deterministic processing order.
@@ -764,7 +589,7 @@ impl<'a> Sim<'a> {
                 kind: EventKind::OpUnreached {
                     engine: u.engine.clone(),
                     station: u.station.clone(),
-                    visit: u.visit,
+                    hour: u.hour,
                     index: u.index,
                     op: u.op.clone(),
                 },
@@ -778,6 +603,7 @@ impl<'a> Sim<'a> {
             visits,
             events,
             reached: BTreeMap::new(),
+            record: None,
         }
     }
 
@@ -1054,6 +880,9 @@ impl<'a> Sim<'a> {
         };
         let pending = self.engines[ei].pending.clone();
         for (slot, index) in pending.into_iter().enumerate() {
+            if self.engines[ei].stops[stop].not_before(index) > t {
+                continue;
+            }
             let op = self.engines[ei].stops[stop].ops[index].clone();
             let Ok(Start { cars, hours }) = self.check(ei, &op) else {
                 continue;
@@ -1095,12 +924,13 @@ impl<'a> Sim<'a> {
         false
     }
 
-    /// Whether an engine has a pending op that could start now.
-    fn can_start_any(&self, ei: usize) -> bool {
+    /// Whether an engine has a pending op that could start now: its hour has
+    /// come and its precondition holds.
+    fn can_start_any(&self, ei: usize, t: u8) -> bool {
         let e = &self.engines[ei];
-        e.pending
-            .iter()
-            .any(|&i| self.check(ei, &e.stops[e.stop].ops[i]).is_ok())
+        e.pending.iter().any(|&i| {
+            e.stops[e.stop].not_before(i) <= t && self.check(ei, &e.stops[e.stop].ops[i]).is_ok()
+        })
     }
 
     /// Emits `OpAbandoned` with its reason for every pending op of an engine
@@ -1310,7 +1140,7 @@ impl<'a> Sim<'a> {
     }
 
     /// Runs hour by hour.
-    fn run(mut self, cut_hour: Option<u8>) -> (Trace, Option<Cut>) {
+    fn run(mut self, cut_hour: Option<u8>) -> (Trace, Option<Cut>, Vec<WorldSnapshot>) {
         let initial = self.world.state.clone();
         let horizon = self.world.network.horizon;
         let start = self.world.state.hour;
@@ -1329,6 +1159,10 @@ impl<'a> Sim<'a> {
             self.note_reached(t);
             self.departures(t);
             self.deadlines(t);
+            let state = self.record.is_some().then(|| self.snapshot(t));
+            if let (Some(record), Some(state)) = (self.record.as_mut(), state) {
+                record.push(state);
+            }
             if self.engines.iter().all(|e| self.done(e)) {
                 break;
             }
@@ -1365,6 +1199,7 @@ impl<'a> Sim<'a> {
                 success,
             },
             cut,
+            self.record.take().unwrap_or_default(),
         )
     }
 
@@ -1452,7 +1287,7 @@ impl<'a> Sim<'a> {
                 && e.stop + 1 < e.stops.len()
                 && e.running.is_none()
                 && self.depart_ready(ei, t)
-                && !self.can_start_any(ei);
+                && !self.can_start_any(ei, t);
             if !wants {
                 continue;
             }

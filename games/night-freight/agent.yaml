@@ -1,11 +1,11 @@
 game: night-freight-v2
 id: night_freight.partner
-name: Night Freight scripted partner
-version: 1.0.1
+name: Night Freight Routing partner
+version: 2.0.3
 cargo_manifest: server/Cargo.toml
 features:
 - agent-component
 dependency:
-  source: dist/night-freight-v2-0.1.5.zip
-  version: 0.1.5
-  sha256: 1f1f6c80b69d436006c0445e263a9dd564d677dfdafbbc48d4e81b7c063dc9cc
+  source: dist/night-freight-v2-0.1.8.zip
+  version: 0.1.8
+  sha256: 47af58fb356c7aecb5ee3d18d53fa36351cb371b3ac37f52dbf5804c90cd1f95

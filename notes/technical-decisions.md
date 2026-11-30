@@ -6058,3 +6058,40 @@ Use disposable Beacon Relay studies for participant and dashboard illustrations 
 - *Bell Tower:* trace-less events (rope taut, knot slipped, bell rang, …) are observations perceived by roles that can glimpse the place, replacing the former `cues`/`seq` stored in state and view; lasting changes are view-only. No action is fully private.
 - *Space Game:* `SpaceObservation { effects }` carries device/room flashes for both roles, replacing `visual_effects` in state and view; private clue discoveries notify only the learner.
 - *cue-choice-rl, c-last-token:* no observations; every consequence is already in the views.
+
+## 2026-11-30 · Night Freight: first scenario is a tutorial; shipped scenarios carry no disruptions
+
+**Context.** The UX audit (`games/night-freight/notes/night-freight-ux-audit.md`) found the scenarios harder than the original TRAINS problems. The researcher wants the first pilot to test dialogue and plan editing, with disruptions reserved for a later experiment.
+
+**Choice.**
+1. *The first scenario of every session is a tutorial.* It is deliberately easy and quick: one engine, one order, no trap, solvable in a couple of minutes. Its job is to teach the interface, not to produce analysable dialogue.
+2. *Shipped scenarios have no disruptions.* The disruption machinery (`disruption.rs`, act 2, `Analysis::Run.disruption`, the client's replanning banner) stays in the code. `corning-juice` and `bath-bananas` lose their `disruptions:` blocks. Copies that keep them live in `server/scenarios/disruption-fixtures/` (`*-disrupted`), registered in `scenario.rs` but not in `BUILTIN_IDS`, so the machinery stays testable.
+3. *Maps may differ between acts.* Nothing in the design should assume one map per scenario sequence; a disruption or a later scenario may change the map.
+
+**Status / risks.** Steps 1 and 2 are in the YAML and `scenario.rs`. The tests that exercise disruptions (`tests/disruption.rs`, `tests/game.rs`, `tests/component_scenarios.rs`, `tests/wire_examples.rs`, `tests/scenarios.rs`) still name the old ids and fail until they are pointed at the `*-disrupted` fixtures; `scenarios.yaml` and `server/examples/*.json` must then be regenerated. Follow-ups: scenario hours of the remaining two scenarios are still tuned to exact deadlines (see audit §2); the in-scenario traps are not yet reviewed.
+
+## 2026-11-30 · Night Freight: 24-hour times; the study partner is scripted; planned role split
+
+**Context.** Subjects in the study are not assumed to be at ease with am/pm, and speech about times must be unambiguous to transcribe and to parse. Human-agent sessions need a reproducible partner.
+
+**Choices.**
+1. *All times are 24-hour.* The client has one formatter, `clock(hour)` in `client/web/src/game.ts` ("07:00", "24:00" for the end of the day); `clock12` is removed. Scenario summaries use "07:00", "14:00". Not yet changed: the scripted partner's spoken/typed phrasing, the LLM agent prompt (hours are numeric there), `README.md`, and the Rust test expectations that embed summaries (`scenarios.yaml` and `server/examples/` need regenerating together with the disruption-test retargeting).
+2. *The study partner is a scripted dialogue policy, not an LLM.* Reason: reproducibility across subjects. The existing LLM agent (`agent/night_freight_agent.py`) stays as a development convenience. Details of the policy are open (see the design discussion in the session); the likely home is the WASM partner in `server/src/partner/`, which already shares the game's simulator.
+3. *Planned game redesign (not implemented):* Routing owns engine movements and times, Freight owns station jobs and times, symbolic time-grid views, the 3D scene only in the film, speech mode shows only a mic meter (CSS over the shared widget, `client/web/src/style.css`). Mockups: `games/night-freight/notes/plan-editor-mockup-v2.html`.
+
+**Risks / follow-ups.** The scripted partner has to parse spoken times and stations, which is limited; how the TTS reads "14:00" has not been tested.
+
+## 2026-11-30 · Night Freight: time-anchored notes implemented (Rust core)
+
+**Context.** The redesign in `games/night-freight/notes/redesign-spec.md`: Routing writes trips, Freight writes jobs, both in hours; planning views are symbolic grids; the study partner is a scripted, player-led agent.
+
+**Choice.**
+1. *Executable plan unchanged.* The existing simulator (`sim.rs`, 24 tests) stays the execution engine. `notes::compile` turns trips and jobs into the old executable `Plan`: trips become stops with `Depart::At{hour}`, and each job becomes an op attached to the stay of its engine that contains the job's hour, with a new per-op earliest hour (`Stop.starts`, gated in `try_op` and `can_start_any`). Jobs without such a stay are `Unreached` (event `op_unreached`, now `{engine, station, hour, index, op}`). Disruption recoveries and the simulator tests keep using the executable `Plan`.
+2. *Spec deviation: departures wait for work in progress.* The draft said a departure is never delayed and a job in progress is cut (`left_before_done`). The existing rule, "an engine does not leave while an op is in progress or could start", is kept: a late job delays the departure and the film shows the late departure. Reasons: it was already implemented and tested, and failures stay legible (an hour that does not fit shows as a late departure or an unreached job). Revisit if cutting jobs is wanted.
+3. *Own part only.* Each role edits only its half (`not_your_notes` otherwise); the dashed belief fields, `heard_arrival`, `expected` traces, `divergence`, `agreement` and the "Your notes" captions are gone. The film's reasons replace them.
+4. *Projections.* The view carries, per role, a projection of that role's own notes. Freight's (`freight_projection`) runs Freight's jobs in the real simulator in a world of Freight's own assumptions: every station pair one hour apart, no closures, capacity nine, `available_from` the start hour, so it cannot leak trip times, closures or capacities (a test varies those facts and requires an identical projection). It returns the cars and orders at the end of every hour, job warnings (the simulator's `FailReason`, or `elsewhere` when an engine cannot be in two places) and ready-to-leave hours. Routing's (`routing_projection`) returns stays and conflicts known from its own facts (closed track entered, shared track) and no cargo.
+5. *Disruptions.* Shipped scenarios have none; `*-disrupted` fixtures (registered in `scenario.rs`, not in `BUILTIN_IDS`) keep the machinery tested. Act 2 starts with empty notes in the cut world (the old prefilled "remainder" notes are gone); recoveries stay executable plans, tested by simulation in `tests/disruption.rs`, not through the game.
+6. *Notes limits and codes.* 12 trips per engine, 24 jobs; new rejection codes `not_your_notes`, `before_arrival`, `overlaps_next_trip`, `too_many_trips`, `too_many_jobs`.
+7. *Superseded code removed.* The WASM scripted partner (`server/src/partner*`, the `agent-component` feature, `agent.yaml`, `agent-experiment.yaml`) and the LLM agent (`agent/night_freight_agent.py`, its tests and `requirements.txt`) described the old notes and were deleted with the researcher's approval; a scripted, player-led Routing partner replaces them. It was first written in Python by mistake (the request was to make the existing Rust agent work again) and is now the Rust agent `night_freight.partner` in the game crate (`src/partner.rs`, `agent-component` feature, `agent.yaml`), with the same behaviour and tests; the Python version was deleted. Old agent zips under `dist/` are build output and were left.
+
+**Tradeoffs and risks.** Checkpoints and stored sessions of the old game state are not readable (no migration; the host pins the component digest). `corning-juice` still meets both deadlines to the hour, which the audit flagged; hours in the reference plans were verified by the simulator (`reference_plans_succeed`, permutation tests). The client (`client/web`) is being rewritten against `server/WIRE-FORMAT.md`; until that lands the old client does not match the wire.

@@ -108,7 +108,7 @@ def uses_checkout_client(root: Path, manifest: Path, dependency: object) -> bool
 def check_consumers(root: Path, version: str, errors: list[str]) -> None:
     """Check all first-party manifests that directly consume either Parlando package."""
     for path in sorted(root.rglob("Cargo.toml")):
-        if any(part in {"target", "node_modules"} for part in path.parts):
+        if any(part in {"target", "node_modules", "old"} for part in path.parts):
             continue
         document = read_toml(path)
         for section_name in ("dependencies", "dev-dependencies", "build-dependencies"):
@@ -120,7 +120,7 @@ def check_consumers(root: Path, version: str, errors: list[str]) -> None:
                 record_equal(errors, f"{path} [{section_name}].parlando", declared, version)
 
     for path in sorted(root.rglob("package.json")):
-        if any(part in {"target", "node_modules"} for part in path.parts):
+        if any(part in {"target", "node_modules", "old"} for part in path.parts):
             continue
         document = read_json(path)
         for section_name in ("dependencies", "devDependencies", "peerDependencies"):
@@ -145,7 +145,7 @@ def check_published_consumer_lockfiles(root: Path, version: str, errors: list[st
         f"parlando-client-{version}.tgz"
     )
     for package_path in sorted(root.rglob("package.json")):
-        if any(part in {"target", "node_modules"} for part in package_path.parts):
+        if any(part in {"target", "node_modules", "old"} for part in package_path.parts):
             continue
         if package_path == root / CLIENT_TEMPLATE:
             # The CLI substitutes its release version when creating the project.

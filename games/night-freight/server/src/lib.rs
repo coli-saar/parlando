@@ -3,11 +3,12 @@
 //!
 //! Two dispatchers, *Freight* and *Routing*, plan a day of freight movements on
 //! a five-station railway. Each knows half of the facts and keeps private,
-//! structured notes ([`plan::Plan`]) on the whole plan. When both press
-//! *Ready*, the game merges the notes ([`sim::merge`]), simulates the day
-//! ([`sim::simulate`]) and returns three traces: what actually happened and
-//! what each player's own notes predicted. The browser plays the actual trace
-//! as a film with a "ghost" of the player's own expectation.
+//! time-anchored notes ([`notes`]): Routing writes where each engine is and
+//! when, Freight writes what happens in each station and when. When both press
+//! *Ready*, the game compiles the notes into one executable plan
+//! ([`notes::compile`]) and simulates the day ([`sim::simulate`]). The browser
+//! plays the resulting trace as a film; where the two sets of hours did not
+//! fit, the film shows which job found no engine or could not be done.
 //!
 //! This module is the [`Game`] implementation. It owns the phase machine
 //!
@@ -19,15 +20,17 @@
 //!
 //! the validation of actions, the per-role views with their information
 //! boundary, scoring, analysis metadata and checkpoint recovery. The rules of
-//! the railway live in [`world`], [`plan`], [`sim`] and [`disruption`];
-//! scenario data in [`scenario`].
+//! the railway live in [`world`], [`notes`], [`plan`], [`sim`] and
+//! [`disruption`]; scenario data in [`scenario`].
 //!
 //! The information boundary is a contract of this module: a role's view
-//! contains that role's notes and briefing only. The partner's notes and
-//! briefing never appear. Facts revealed by the joint run itself (the shared
+//! contains that role's notes, a projection of them computed from that role's
+//! own facts, and that role's briefing only. The partner's notes and briefing
+//! never appear. Facts revealed by the joint run itself (the shared
 //! traces in `last_run`) are visible to both roles, as the film shows them.
 
 pub mod disruption;
+pub mod notes;
 #[cfg(any(feature = "agent-component", test))]
 pub mod partner;
 pub mod plan;
@@ -39,12 +42,13 @@ use parlando_game_sdk::{Game, GameValue, Observed, Rejection, Role};
 use serde::{Deserialize, Serialize};
 
 use crate::disruption::{plan_disruption, Announcement, Planned};
-use crate::plan::{agreement, apply_edit, EditContext, NoteEdit, Plan};
-use crate::scenario::{builtin, Scenario, BUILTIN_IDS};
-use crate::sim::{
-    divergence, itinerary_to_route, merge, simulate, simulate_cut, Divergence, Event, EventKind, OrderOutcome, Trace,
-    Unreached,
+use crate::notes::{
+    apply_edit, compile, empty_notes, freight_projection, routing_projection, EditContext, FreightProjection, Job,
+    JointNotes, NoteEdit, Owner, RoutingProjection, Trip,
 };
+use crate::plan::Plan;
+use crate::scenario::{builtin, Scenario, BUILTIN_IDS};
+use crate::sim::{simulate, simulate_cut, Event, EventKind, OrderOutcome, Trace, Unreached};
 use crate::world::{Car, Commodity, Edge, EngineId, OrderState, Restriction, StationId, World};
 
 /// Default number of joint runs per scenario.
@@ -261,12 +265,8 @@ pub struct LastRun {
     pub success: bool,
     /// The disruption hour when the run was cut short.
     pub interrupted_at: Option<u8>,
-    /// What really happened (merged plan), cut at `interrupted_at`.
+    /// What really happened (compiled plan), cut at `interrupted_at`.
     pub actual: Trace,
-    /// What the viewer's own notes predicted (the ghost), likewise cut.
-    pub expected: Trace,
-    /// The earliest difference between `actual` and `expected`.
-    pub divergence: Option<Divergence>,
     /// Order standing at the end of `actual`.
     pub orders: Vec<OrderOutcome>,
 }
@@ -284,6 +284,26 @@ pub struct ScenarioScore {
     pub runs_used: u8,
     /// Whether a run succeeded after a disruption.
     pub replanned: bool,
+}
+
+/// A role's own notes with their projection (see [`notes`]).
+#[derive(Clone, Debug, PartialEq, Serialize, GameValue)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RoleNotes {
+    /// Freight's jobs and where the cars would be if they were all done.
+    Freight {
+        /// The jobs, in the order they were written.
+        jobs: Vec<Job>,
+        /// Cars, cargo and warnings according to these jobs alone.
+        projection: FreightProjection,
+    },
+    /// Routing's trips and where the engines would be.
+    Routing {
+        /// The trips of every engine.
+        engines: std::collections::BTreeMap<EngineId, Vec<Trip>>,
+        /// Stays and conflicts according to these trips alone.
+        projection: RoutingProjection,
+    },
 }
 
 /// Everything one role perceives.
@@ -313,8 +333,8 @@ pub struct View {
     pub map: MapView,
     /// The viewer's private facts.
     pub briefing: Briefing,
-    /// The viewer's own notes.
-    pub notes: Plan,
+    /// The viewer's own notes and what they imply.
+    pub notes: RoleNotes,
     /// Readiness to run.
     pub ready: Pair,
     /// Whether each role has finished watching the replay.
@@ -369,13 +389,10 @@ impl TraceOutcome {
 #[derive(Clone, Debug, PartialEq, Serialize, GameValue)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Analysis {
-    /// An accepted note edit and how far the two notes now agree (0 to 1,
-    /// fraction of stops and ops identical by visit key).
+    /// An accepted note edit.
     Edit {
         /// Who edited.
         actor: Seat,
-        /// The agreement measure after the edit.
-        agreement: f64,
     },
     /// A joint run with the full notes of both roles.
     Run {
@@ -383,26 +400,14 @@ pub enum Analysis {
         number: u8,
         /// The act.
         act: u8,
-        /// Freight's notes at the run.
-        freight_notes: Plan,
-        /// Routing's notes at the run.
-        routing_notes: Plan,
-        /// The merged plan that ran.
+        /// Both roles' notes at the run.
+        notes: JointNotes,
+        /// The executable plan that ran.
         merged: Plan,
-        /// Freight ops without a visit in Routing's route.
+        /// Freight jobs whose engine was not at their station and hour.
         unreached: Vec<Unreached>,
         /// Outcome of the actual (full, uncut) run.
         actual: TraceOutcome,
-        /// Outcome of Freight's expectation (full, uncut).
-        expected_freight: TraceOutcome,
-        /// Outcome of Routing's expectation (full, uncut).
-        expected_routing: TraceOutcome,
-        /// Where actual and Freight's expectation first differ.
-        divergence_freight: Option<Divergence>,
-        /// Where actual and Routing's expectation first differ.
-        divergence_routing: Option<Divergence>,
-        /// Agreement of the two notes at the time of the run.
-        agreement: f64,
         /// The disruption hour, if the run was cut.
         interrupted_at: Option<u8>,
         /// The chosen disruption candidate id, if any.
@@ -418,15 +423,12 @@ struct RunRecord {
     success: bool,
     interrupted_at: Option<u8>,
     actual: Trace,
-    expected: [Trace; 2],
-    divergence: [Option<Divergence>; 2],
 }
 
 /// The act-two state prepared when a run is interrupted.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Pending {
     world: World,
-    remainder: Plan,
     announcements: [Option<Announcement>; 2],
 }
 
@@ -437,7 +439,7 @@ struct State {
     phase: Phase,
     act: u8,
     world: World,
-    notes: [Plan; 2],
+    notes: JointNotes,
     ready: [bool; 2],
     replay_finished: [bool; 2],
     continued: [bool; 2],
@@ -471,13 +473,12 @@ pub struct NightFreight {
 
 /// Builds the state at the start of a scenario.
 fn fresh_state(index: usize, scenario: &Scenario, scores: Vec<ScenarioScore>) -> State {
-    let plan = scenario.initial_plan();
     State {
         scenario_index: index,
         phase: Phase::Planning,
         act: 1,
         world: scenario.world(),
-        notes: [plan.clone(), plan],
+        notes: scenario.initial_notes(),
         ready: [false; 2],
         replay_finished: [false; 2],
         continued: [false; 2],
@@ -509,13 +510,9 @@ impl NightFreight {
     fn start_run(&mut self) {
         let scenario = self.scenario().clone();
         let world = self.state.world.clone();
-        let freight = self.state.notes[Seat::Freight.index()].clone();
-        let routing = self.state.notes[Seat::Routing.index()].clone();
-        let merged = merge(&routing, &freight);
+        let notes = self.state.notes.clone();
+        let merged = compile(&world, &notes.routing, &notes.freight);
         let full = simulate(&world, &merged.plan, &merged.unreached);
-        let freight_route = itinerary_to_route(&world.network, &freight);
-        let full_freight = simulate(&world, &freight_route, &[]);
-        let full_routing = simulate(&world, &routing, &[]);
         self.state.runs_used += 1;
         let number = self.state.runs_used;
         let planned: Option<Planned> =
@@ -531,7 +528,7 @@ impl NightFreight {
             } else {
                 None
             };
-        let (actual, expected_freight, expected_routing) = match &planned {
+        let actual = match &planned {
             Some(p) => {
                 let mut actual = simulate_cut(&world, &merged.plan, &merged.unreached, p.hour).0;
                 actual.events.push(Event {
@@ -541,38 +538,23 @@ impl NightFreight {
                     },
                 });
                 actual.success = false;
-                (
-                    actual,
-                    simulate_cut(&world, &freight_route, &[], p.hour).0,
-                    simulate_cut(&world, &routing, &[], p.hour).0,
-                )
+                actual
             }
-            None => (full.clone(), full_freight.clone(), full_routing.clone()),
+            None => full.clone(),
         };
-        let shown = [
-            divergence(&actual, &expected_freight),
-            divergence(&actual, &expected_routing),
-        ];
         self.analysis = Some(Analysis::Run {
             number,
             act: self.state.act,
-            freight_notes: freight.clone(),
-            routing_notes: routing.clone(),
+            notes,
             merged: merged.plan.clone(),
             unreached: merged.unreached.clone(),
             actual: TraceOutcome::of(&full),
-            expected_freight: TraceOutcome::of(&full_freight),
-            expected_routing: TraceOutcome::of(&full_routing),
-            divergence_freight: divergence(&full, &full_freight),
-            divergence_routing: divergence(&full, &full_routing),
-            agreement: agreement(&freight, &routing),
             interrupted_at: planned.as_ref().map(|p| p.hour),
             disruption: planned.as_ref().map(|p| p.candidate.clone()),
         });
         let interrupted_at = planned.as_ref().map(|p| p.hour);
         self.state.pending = planned.map(|p| Pending {
             world: p.world,
-            remainder: p.remainder,
             announcements: [p.freight, p.routing],
         });
         self.state.last_run = Some(RunRecord {
@@ -581,8 +563,6 @@ impl NightFreight {
             success: interrupted_at.is_none() && actual.success,
             interrupted_at,
             actual,
-            expected: [expected_freight, expected_routing],
-            divergence: shown,
         });
         self.state.phase = Phase::Replaying;
         self.state.replay_finished = [false; 2];
@@ -600,8 +580,8 @@ impl NightFreight {
                 .pending
                 .take()
                 .expect("an interrupted run has act two");
+            self.state.notes = empty_notes(&pending.world);
             self.state.world = pending.world;
-            self.state.notes = [pending.remainder.clone(), pending.remainder];
             self.state.announcements = pending.announcements;
             self.state.act = 2;
             self.state.phase = Phase::Planning;
@@ -635,16 +615,7 @@ impl NightFreight {
     /// The edit validation context for an actor.
     fn edit_context(&self, seat: Seat) -> EditContext<'_> {
         EditContext {
-            adjacent_only: seat == Seat::Routing,
-            network: &self.state.world.network,
-            engines: self
-                .state
-                .world
-                .state
-                .engines
-                .iter()
-                .map(|e| e.id.as_str())
-                .collect(),
+            world: &self.state.world,
             orders: (seat == Seat::Freight).then(|| {
                 self.state
                     .world
@@ -761,7 +732,16 @@ impl NightFreight {
             max_runs: self.max_runs,
             map,
             briefing,
-            notes: s.notes[me].clone(),
+            notes: match seat {
+                Seat::Freight => RoleNotes::Freight {
+                    jobs: s.notes.freight.jobs.clone(),
+                    projection: freight_projection(world, &s.notes.freight),
+                },
+                Seat::Routing => RoleNotes::Routing {
+                    engines: s.notes.routing.engines.clone(),
+                    projection: routing_projection(world, &s.notes.routing),
+                },
+            },
             ready: pair(&s.ready),
             replay_finished: pair(&s.replay_finished),
             r#continue: pair(&s.continued),
@@ -771,8 +751,6 @@ impl NightFreight {
                 success: r.success,
                 interrupted_at: r.interrupted_at,
                 actual: r.actual.clone(),
-                expected: r.expected[me].clone(),
-                divergence: r.divergence[me].clone(),
                 orders: r.actual.orders.clone(),
             }),
             scores: s.scores.clone(),
@@ -849,14 +827,18 @@ impl Game for NightFreight {
                 if self.state.phase != Phase::Planning {
                     return Err(wrong_phase());
                 }
-                let mut notes = self.state.notes[me].clone();
+                let owner = match seat {
+                    Seat::Freight => Owner::Freight,
+                    Seat::Routing => Owner::Routing,
+                };
+                if edit.owner() != owner {
+                    return Err(Rejection::new("not_your_notes"));
+                }
+                let mut notes = self.state.notes.clone();
                 apply_edit(&mut notes, &edit, &self.edit_context(seat)).map_err(Rejection::new)?;
-                self.state.notes[me] = notes;
+                self.state.notes = notes;
                 self.state.ready[me] = false;
-                self.analysis = Some(Analysis::Edit {
-                    actor: seat,
-                    agreement: agreement(&self.state.notes[0], &self.state.notes[1]),
-                });
+                self.analysis = Some(Analysis::Edit { actor: seat });
             }
             Action::SetReady { ready } => {
                 if self.state.phase != Phase::Planning {
@@ -958,8 +940,8 @@ impl Game for NightFreight {
     }
 }
 
-// One crate builds two components: the game by default, and the scripted
-// partner policy with the `agent-component` feature (see `../agent.yaml`).
+// One crate builds two components: the game by default, and the Routing partner
+// policy with the `agent-component` feature (see `../agent.yaml`).
 #[cfg(not(all(feature = "agent-component", target_arch = "wasm32")))]
 parlando_game_sdk::export!(NightFreight);
 

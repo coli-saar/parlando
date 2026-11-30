@@ -1,17 +1,25 @@
 /**
  * Development preview: renders the game from the generated example views in
- * `server/examples/` without a server (`?preview=freight-planning` and so on).
+ * `server/examples/` without a server (`?preview=freight-planning`, `routing-juice-plan`,
+ * `freight-failed`, `freight-act2`, `freight-done` and so on).
  *
  * `*-failed` fixtures are the tutorial's first plan failing (abandoned steps and a missed order).
- * Only for `vite dev`; production builds never load it. Actions are applied
- * minimally: `replay_finished` leaves the replay, `set_ready` toggles the flag;
- * edits are logged because the example views are static documents.
+ * Only for `vite dev`; production builds never load it. Actions are applied minimally:
+ * `replay_finished` leaves the replay, `set_ready` toggles the flag, and the five note edits
+ * (`add_job`, `remove_job`, `add_trip`, `set_trip_depart`, `truncate_trips`) change the
+ * in-memory notes so that the grids can be clicked through and every edit clears the actor's
+ * Ready, as the server does. The server's projections are not recomputed: Freight's cars,
+ * order status, warnings and ready flags stay as the fixture had them, while Routing's stays
+ * are re-derived from the trips (the Routing grid is drawn from them). Rejections are not
+ * simulated.
  */
 import { useState } from "react";
 import { GameView } from "./GameView";
-import type { Action, View } from "./game";
+import type { Action, NoteEdit, Stay, View } from "./game";
 import freightPlanning from "../../../server/examples/view-freight-planning.json";
 import routingPlanning from "../../../server/examples/view-routing-planning.json";
+import freightJuicePlan from "../../../server/examples/view-freight-juice-plan.json";
+import routingJuicePlan from "../../../server/examples/view-routing-juice-plan.json";
 import freightAfterRun from "../../../server/examples/view-freight-after-run.json";
 import routingAfterRun from "../../../server/examples/view-routing-after-run.json";
 import freightInterrupted from "../../../server/examples/view-freight-interrupted-replay.json";
@@ -44,17 +52,49 @@ function failedRun(base: View): View {
   run.success = false;
   run.orders = run.orders.map((o) => ({ ...o, delivered: 0, delivered_at: null, met: false }));
   run.actual.orders = run.orders;
-  run.divergence = { hour: 0, engine: "E1", actual: run.actual.events[0], expected: base.last_run!.actual.events[0] };
   return { ...base, last_run: run };
 }
 
 const fixtures: Record<string, unknown> = {
   "freight-planning": freightPlanning, "routing-planning": routingPlanning,
+  "freight-juice-plan": freightJuicePlan, "routing-juice-plan": routingJuicePlan,
   "freight-after-run": freightAfterRun, "routing-after-run": routingAfterRun,
   "freight-interrupted": freightInterrupted, "routing-interrupted": routingInterrupted,
   "freight-failed": failedRun(freightAfterRun as unknown as View), "routing-failed": failedRun(routingAfterRun as unknown as View),
   "freight-act2": freightAct2, "routing-act2": routingAct2, "freight-done": freightDone
 };
+
+/** The stays of one engine implied by its trips (what the server's Routing projection derives), given start position and times. */
+function staysOf(view: View, engine: string, trips: { depart: number; to: string }[]): Stay[] {
+  const b = view.briefing;
+  const hours = (a: string, c: string) => (b.type === "routing" ? b.travel_times.find((t) => (t.a === a && t.b === c) || (t.a === c && t.b === a))?.hours ?? 0 : 0);
+  const e = view.map.engines.find((x) => x.id === engine)!;
+  const stays: Stay[] = [{ station: e.station, arrive: view.map.start_hour, depart: null }];
+  for (const t of trips) {
+    const last = stays[stays.length - 1];
+    last.depart = t.depart;
+    stays.push({ station: t.to, arrive: t.depart + hours(last.station, t.to), depart: null });
+  }
+  return stays;
+}
+
+/** Applies a note edit to the in-memory view (see the file comment for what is not recomputed). */
+function applyEdit(view: View, e: NoteEdit): View {
+  const next = structuredClone(view);
+  const n = next.notes;
+  if (n.type === "freight") {
+    if (e.type === "add_job") n.jobs.push({ engine: e.engine, station: e.station, hour: e.hour, op: e.op });
+    if (e.type === "remove_job") n.jobs.splice(e.index, 1);
+  } else {
+    const trips = n.engines[(e as { engine?: string }).engine ?? ""];
+    if (e.type === "add_trip") trips.push({ depart: e.depart, to: e.to });
+    if (e.type === "set_trip_depart") trips[e.index].depart = e.depart;
+    if (e.type === "truncate_trips") trips.splice(e.from);
+    for (const id of Object.keys(n.engines)) n.projection.engines[id] = staysOf(next, id, n.engines[id]);
+  }
+  next.ready = { ...next.ready, me: false };
+  return next;
+}
 
 /** Hosts one example view inside the real GameView. */
 export default function Preview() {
@@ -64,6 +104,7 @@ export default function Preview() {
     console.info("preview action", action);
     if (action.type === "replay_finished") setView((o) => ({ ...o, phase: "planning", replay_finished: { me: false, partner: false } }));
     if (action.type === "set_ready") setView((o) => ({ ...o, ready: { ...o.ready, me: action.ready } }));
+    if (action.type === "edit") setView((o) => applyEdit(o, action.edit));
     return { status: "accepted" as const };
   };
   return <GameView snapshot={{ view, interactionEnabled: true, act }} />;

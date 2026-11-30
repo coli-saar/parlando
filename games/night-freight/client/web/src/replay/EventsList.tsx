@@ -9,7 +9,7 @@
  * roles read the same story.
  */
 import type { GameMap, LastRun } from "../game";
-import { clock12, stationName } from "../game";
+import { clock, stationName } from "../game";
 import { eventRows } from "./narrate";
 
 /** The events of a run, grouped by hour. */
@@ -22,7 +22,7 @@ export function EventsList({ run, map }: { run: LastRun; map: GameMap }) {
       <div className="nf-events-scroll">
         {hours.map((h) => (
           <div key={h} className="nf-events-hour">
-            <div className="nf-events-clock">{clock12(h)}</div>
+            <div className="nf-events-clock">{clock(h)}</div>
             <ul>
               {rows.filter((r) => r.hour === h).map((r, i) => (
                 <li key={i} className={r.failure ? "fail" : r.good ? "good" : ""}>{r.failure ? "✗ " : r.good ? "✓ " : ""}{r.text}</li>

@@ -3,19 +3,22 @@
 //! A scenario is a YAML document compiled into the component with
 //! `include_str!`. It defines the map, the engines, the cars, the orders,
 //! Routing's track restrictions, the disruption candidates, and two plans
-//! that only tests use: `naive_plan` (the plan a pair would try first, which
-//! must fail) and `reference_plan` (a plan that meets every order).
+//! that only tests use, written as joint notes ([`crate::notes::JointNotes`]):
+//! `naive_plan` (the plan a pair would try first, which must fail) and
+//! `reference_plan` (a plan that meets every order). Disruption recoveries stay
+//! in the executable plan format ([`crate::plan::Plan`]).
 //!
 //! [`builtin`] returns a validated [`Scenario`]; every built-in is validated
 //! by the unit tests, so a caller may rely on stations, edges, engines and
 //! cars being consistent, on every plan being walkable on the map, and on no
 //! disruption candidate closing a bridge. [`Scenario::world`] and
-//! [`Scenario::initial_plan`] turn a scenario into the starting state of its
+//! [`Scenario::initial_notes`] turn a scenario into the starting state of its
 //! first act.
 
 use serde::Deserialize;
 
 use crate::disruption::{Candidate, Effect, NewOrder};
+use crate::notes::{check_notes, empty_notes, JointNotes};
 use crate::plan::Plan;
 use crate::world::{
     Car, CarAt, CarId, CarKind, Commodity, Edge, EngineState, Network, OrderState, Restriction,
@@ -77,6 +80,11 @@ pub struct Scenario {
     /// First simulated hour.
     #[serde(default)]
     pub start_hour: u8,
+    /// The last hour of the day: the hours the planning grids show and the simulation
+    /// runs to. The scenario author sets it to the latest deadline plus a little slack,
+    /// so the screens show only the span the task needs. Defaults to 24.
+    #[serde(default = "crate::world::default_horizon")]
+    pub horizon: u8,
     /// Stations.
     pub stations: Vec<Station>,
     /// Edges.
@@ -96,20 +104,32 @@ pub struct Scenario {
     #[serde(default)]
     pub disruptions: Vec<Candidate>,
     /// The first plan a pair would try; must fail.
-    pub naive_plan: Plan,
+    pub naive_plan: JointNotes,
     /// A plan that meets every order.
-    pub reference_plan: Plan,
+    pub reference_plan: JointNotes,
 }
 
 /// Ids of the built-in scenarios in their default session order.
 pub const BUILTIN_IDS: [&str; 3] = ["tutorial", "corning-juice", "bath-bananas"];
 
-/// Returns the YAML text of a built-in scenario.
+/// Ids of the disruption test fixtures: copies of two built-in scenarios that
+/// keep their disruption candidates. They are loadable by [`builtin`] so the
+/// disruption machinery stays exercised end to end, but no session plays them
+/// by default.
+pub const DISRUPTION_FIXTURE_IDS: [&str; 2] = ["corning-juice-disrupted", "bath-bananas-disrupted"];
+
+/// Returns the YAML text of a built-in scenario or disruption fixture.
 fn source(id: &str) -> Option<&'static str> {
     Some(match id {
         "tutorial" => include_str!("../scenarios/tutorial.yaml"),
         "corning-juice" => include_str!("../scenarios/corning-juice.yaml"),
         "bath-bananas" => include_str!("../scenarios/bath-bananas.yaml"),
+        "corning-juice-disrupted" => {
+            include_str!("../scenarios/disruption-fixtures/corning-juice-disrupted.yaml")
+        }
+        "bath-bananas-disrupted" => {
+            include_str!("../scenarios/disruption-fixtures/bath-bananas-disrupted.yaml")
+        }
         _ => return None,
     })
 }
@@ -132,7 +152,7 @@ impl Scenario {
             network: Network {
                 stations: self.stations.clone(),
                 edges: self.edges.clone(),
-                horizon: 24,
+                horizon: self.horizon,
                 load_hours: self.durations.load,
                 deliver_hours: self.durations.deliver,
             },
@@ -184,13 +204,9 @@ impl Scenario {
         }
     }
 
-    /// The notes both players start with: every engine at its station.
-    pub fn initial_plan(&self) -> Plan {
-        Plan::initial(
-            self.engines
-                .iter()
-                .map(|e| (e.id.as_str(), e.station.as_str())),
-        )
+    /// The notes both players start with: no trips and no jobs.
+    pub fn initial_notes(&self) -> JointNotes {
+        empty_notes(&self.world())
     }
 
     /// Checks internal consistency.
@@ -244,17 +260,11 @@ impl Scenario {
             net.edge(&r.a, &r.b)
                 .ok_or_else(|| "restriction on an unknown edge".to_string())?;
         }
-        for (name, plan) in [
-            ("naive_plan", &self.naive_plan),
-            ("reference_plan", &self.reference_plan),
-        ]
-        .into_iter()
-        .chain(
-            self.disruptions
-                .iter()
-                .filter_map(|d| d.recovery.as_ref().map(|p| ("recovery", p))),
-        ) {
-            self.check_plan(&net, name, plan)?;
+        for (name, notes) in [("naive_plan", &self.naive_plan), ("reference_plan", &self.reference_plan)] {
+            check_notes(&self.world(), notes).map_err(|e| format!("{name}: {e}"))?;
+        }
+        for plan in self.disruptions.iter().filter_map(|d| d.recovery.as_ref()) {
+            self.check_plan(&net, "recovery", plan)?;
         }
         for d in &self.disruptions {
             if let Effect::TrackClosure {

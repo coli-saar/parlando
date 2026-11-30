@@ -57,8 +57,22 @@
   "last_run": {
     "act": 1,
     "actual": {
-      "end_hour": 2,
+      "end_hour": 5,
       "events": [
+        {
+          "hour": 0,
+          "kind": {
+            "engine": "E1",
+            "hour": 2,
+            "index": 2,
+            "op": {
+              "order": "O1",
+              "type": "deliver"
+            },
+            "station": "dansville",
+            "type": "op_unreached"
+          }
+        },
         {
           "hour": 0,
           "kind": {
@@ -115,9 +129,9 @@
           }
         },
         {
-          "hour": 1,
+          "hour": 3,
           "kind": {
-            "arrive_hour": 2,
+            "arrive_hour": 4,
             "engine": "E1",
             "from": "corning",
             "stop": 0,
@@ -126,7 +140,7 @@
           }
         },
         {
-          "hour": 2,
+          "hour": 4,
           "kind": {
             "engine": "E1",
             "station": "dansville",
@@ -135,27 +149,18 @@
           }
         },
         {
-          "hour": 2,
+          "hour": 5,
           "kind": {
             "order": "O1",
-            "type": "order_met"
-          }
-        },
-        {
-          "hour": 2,
-          "kind": {
-            "cars": [
-              1
-            ],
-            "engine": "E1",
-            "index": 0,
-            "op": {
-              "order": "O1",
-              "type": "deliver"
-            },
-            "station": "dansville",
-            "stop": 1,
-            "type": "op_done"
+            "type": "order_missed",
+            "why": {
+              "commodity": "oranges",
+              "count": 1,
+              "delivered": 0,
+              "reached_at": 4,
+              "to": "dansville",
+              "type": "reached_not_delivered"
+            }
           }
         }
       ],
@@ -199,167 +204,14 @@
           "commodity": "oranges",
           "count": 1,
           "deadline": 5,
-          "delivered": 1,
-          "delivered_at": 2,
+          "delivered": 0,
+          "delivered_at": null,
           "id": "O1",
-          "met": true,
+          "met": false,
           "to": "dansville"
         }
       ],
-      "success": true
-    },
-    "divergence": null,
-    "expected": {
-      "end_hour": 2,
-      "events": [
-        {
-          "hour": 0,
-          "kind": {
-            "cars": [
-              1
-            ],
-            "engine": "E1",
-            "index": 0,
-            "op": {
-              "count": 1,
-              "kind": "boxcar",
-              "load": {
-                "type": "any"
-              },
-              "type": "couple"
-            },
-            "station": "corning",
-            "stop": 0,
-            "type": "op_done"
-          }
-        },
-        {
-          "hour": 0,
-          "kind": {
-            "engine": "E1",
-            "finish_hour": 1,
-            "index": 1,
-            "op": {
-              "commodity": "oranges",
-              "count": 1,
-              "type": "load"
-            },
-            "station": "corning",
-            "stop": 0,
-            "type": "op_started"
-          }
-        },
-        {
-          "hour": 1,
-          "kind": {
-            "cars": [
-              1
-            ],
-            "engine": "E1",
-            "index": 1,
-            "op": {
-              "commodity": "oranges",
-              "count": 1,
-              "type": "load"
-            },
-            "station": "corning",
-            "stop": 0,
-            "type": "op_done"
-          }
-        },
-        {
-          "hour": 1,
-          "kind": {
-            "arrive_hour": 2,
-            "engine": "E1",
-            "from": "corning",
-            "stop": 0,
-            "to": "dansville",
-            "type": "depart"
-          }
-        },
-        {
-          "hour": 2,
-          "kind": {
-            "engine": "E1",
-            "station": "dansville",
-            "stop": 1,
-            "type": "arrive"
-          }
-        },
-        {
-          "hour": 2,
-          "kind": {
-            "order": "O1",
-            "type": "order_met"
-          }
-        },
-        {
-          "hour": 2,
-          "kind": {
-            "cars": [
-              1
-            ],
-            "engine": "E1",
-            "index": 0,
-            "op": {
-              "order": "O1",
-              "type": "deliver"
-            },
-            "station": "dansville",
-            "stop": 1,
-            "type": "op_done"
-          }
-        }
-      ],
-      "initial": {
-        "cars": [
-          {
-            "at": {
-              "station": "corning",
-              "type": "yard"
-            },
-            "id": 1,
-            "kind": "boxcar",
-            "load": null
-          }
-        ],
-        "engines": [
-          {
-            "arrived_at": 0,
-            "available_from": 0,
-            "capacity": 3,
-            "failed": false,
-            "id": "E1",
-            "station": "corning"
-          }
-        ],
-        "hour": 0,
-        "orders": [
-          {
-            "commodity": "oranges",
-            "count": 1,
-            "deadline": 5,
-            "delivered": 0,
-            "delivered_at": null,
-            "id": "O1",
-            "to": "dansville"
-          }
-        ]
-      },
-      "orders": [
-        {
-          "commodity": "oranges",
-          "count": 1,
-          "deadline": 5,
-          "delivered": 1,
-          "delivered_at": 2,
-          "id": "O1",
-          "met": true,
-          "to": "dansville"
-        }
-      ],
-      "success": true
+      "success": false
     },
     "interrupted_at": null,
     "number": 1,
@@ -368,14 +220,14 @@
         "commodity": "oranges",
         "count": 1,
         "deadline": 5,
-        "delivered": 1,
-        "delivered_at": 2,
+        "delivered": 0,
+        "delivered_at": null,
         "id": "O1",
-        "met": true,
+        "met": false,
         "to": "dansville"
       }
     ],
-    "success": true
+    "success": false
   },
   "map": {
     "edges": [
@@ -408,7 +260,7 @@
         "station": "corning"
       }
     ],
-    "horizon": 24,
+    "horizon": 7,
     "start_hour": 0,
     "stations": [
       {
@@ -440,45 +292,283 @@
   },
   "max_runs": 6,
   "notes": {
-    "engines": {
-      "E1": [
-        {
-          "depart": {
-            "type": "immediately"
+    "jobs": [
+      {
+        "engine": "E1",
+        "hour": 0,
+        "op": {
+          "count": 1,
+          "kind": "boxcar",
+          "load": {
+            "type": "any"
           },
-          "heard_arrival": null,
-          "ops": [
+          "type": "couple"
+        },
+        "station": "corning"
+      },
+      {
+        "engine": "E1",
+        "hour": 0,
+        "op": {
+          "commodity": "oranges",
+          "count": 1,
+          "type": "load"
+        },
+        "station": "corning"
+      },
+      {
+        "engine": "E1",
+        "hour": 2,
+        "op": {
+          "order": "O1",
+          "type": "deliver"
+        },
+        "station": "dansville"
+      }
+    ],
+    "projection": {
+      "hours": [
+        {
+          "cars": [
             {
-              "count": 1,
-              "kind": "boxcar",
-              "load": {
-                "type": "any"
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
               },
-              "type": "couple"
-            },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            }
+          ],
+          "hour": 0,
+          "orders": [
             {
               "commodity": "oranges",
               "count": 1,
-              "type": "load"
+              "deadline": 5,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": "oranges"
             }
           ],
+          "hour": 1,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 5,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            }
+          ],
+          "hour": 2,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 5,
+              "delivered": 1,
+              "delivered_at": 2,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            }
+          ],
+          "hour": 3,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 5,
+              "delivered": 1,
+              "delivered_at": 2,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            }
+          ],
+          "hour": 4,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 5,
+              "delivered": 1,
+              "delivered_at": 2,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            }
+          ],
+          "hour": 5,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 5,
+              "delivered": 1,
+              "delivered_at": 2,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            }
+          ],
+          "hour": 6,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 5,
+              "delivered": 1,
+              "delivered_at": 2,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            }
+          ],
+          "hour": 7,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 5,
+              "delivered": 1,
+              "delivered_at": 2,
+              "id": "O1",
+              "to": "dansville"
+            }
+          ]
+        }
+      ],
+      "ready": [
+        {
+          "engine": "E1",
+          "hour": 1,
           "station": "corning"
         },
         {
-          "depart": {
-            "type": "immediately"
-          },
-          "heard_arrival": null,
-          "ops": [
-            {
-              "order": "O1",
-              "type": "deliver"
-            }
-          ],
+          "engine": "E1",
+          "hour": 2,
           "station": "dansville"
         }
-      ]
-    }
+      ],
+      "start": {
+        "cars": [
+          {
+            "at": {
+              "station": "corning",
+              "type": "yard"
+            },
+            "id": 1,
+            "kind": "boxcar",
+            "load": null
+          }
+        ],
+        "hour": 0,
+        "orders": [
+          {
+            "commodity": "oranges",
+            "count": 1,
+            "deadline": 5,
+            "delivered": 0,
+            "delivered_at": null,
+            "id": "O1",
+            "to": "dansville"
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "type": "freight"
   },
   "phase": "replaying",
   "ready": {

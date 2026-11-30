@@ -904,3 +904,50 @@ async fn reconnect_within_grace_after_idle_deadline_returns_ended_room() {
     assert_eq!(ended["result"]["outcome"], "idle_limit_reached");
     server.abort();
 }
+
+/// Ends unfinished sessions as a deployment does before it replaces the component, recording why,
+/// so that abandoned test sessions never block a deployment.
+#[tokio::test]
+async fn unfinished_sessions_are_ended_for_a_replacement() {
+    let (config, _directory) = sqlite_config();
+    let database_url = config.database.url.clone();
+    let (service, state) = super::super::routing::build_router_with_state(
+        live_game(),
+        counter_config(config, false),
+    )
+    .await
+    .unwrap();
+    let router = TestRouter::new(service);
+    authenticate_test_admin(router.clone()).await.unwrap();
+    let (status, _) = admin_json_request(
+        router.clone(),
+        http::Method::POST,
+        "/api/admin/experiment/status",
+        json!({"status": "active"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let _room = create_joined_room(router.clone()).await;
+
+    let store = &state.context.installation.store;
+    assert_eq!(store.interrupted_experiment_ids().await.unwrap().len(), 1);
+    super::super::maintenance::finalize_interrupted_experiment(
+        store,
+        &state.experiment_id,
+        &state.context.config,
+        "game_replaced",
+    )
+    .await
+    .unwrap();
+
+    assert!(store.interrupted_experiment_ids().await.unwrap().is_empty());
+    let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
+    let recorded: i64 = sqlx::query_scalar(
+        "select count(*) from session_events
+         where event_type = 'session_ended' and payload_json like '%game_replaced%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, 1, "the end of the session records why it was ended");
+}

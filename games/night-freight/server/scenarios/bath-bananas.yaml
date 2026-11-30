@@ -7,8 +7,9 @@
 # a spare engine at Corning.
 id: bath-bananas
 title: Bananas for Bath
-summary: Two car loads of bananas to Bath by noon, one to Corning by one.
+summary: Two car loads of bananas to Bath by 12:00, one to Corning by 13:00.
 start_hour: 0
+horizon: 15   # latest deadline 13:00 plus two hours of slack
 stations:
   - { id: avon, name: Avon, stock: [bananas] }
   - { id: bath, name: Bath }
@@ -36,110 +37,29 @@ orders:
   - { id: O2, commodity: bananas, count: 1, to: corning, deadline: 13 }
 restrictions:
   - { a: avon, b: bath, from_hour: 5, until_hour: 9 }
-disruptions:
-  - id: loaded-engine-fails
-    hour: 10
-    effect: { kind: engine_failure, selector: most_loaded_engine }
-    recovery:
-      engines:
-        E1:
-          - station: corning
-            ops:
-              - { type: uncouple, kind: boxcar, load: { type: loaded, commodity: bananas }, count: 2 }
-        E2:
-          - station: dansville
-          - station: corning
-            ops:
-              - { type: deliver, order: O2 }
-        E3:
-          - station: corning
-            ops:
-              - { type: couple, kind: boxcar, load: { type: loaded, commodity: bananas }, count: 2 }
-          - station: bath
-            ops:
-              - { type: deliver, order: O1 }
-  - id: late-oranges
-    hour: 8
-    effect:
-      kind: late_order
-      order: { id: O3, commodity: oranges, count: 1, to: avon, deadline: 15 }
-    recovery:
-      engines:
-        E1:
-          - station: dansville
-          - station: corning
-          - station: bath
-            ops:
-              - { type: deliver, order: O1 }
-        E2:
-          - station: avon
-            depart: { type: at, hour: 9 }
-          - station: dansville
-          - station: corning
-            ops:
-              - { type: deliver, order: O2 }
-        E3:
-          - station: corning
-            ops:
-              - { type: couple, kind: boxcar, count: 1 }
-              - { type: load, commodity: oranges, count: 1 }
-            depart: { type: at, hour: 10 }
-          - station: dansville
-            depart: { type: at, hour: 12 }
-          - station: avon
-            ops:
-              - { type: deliver, order: O3 }
 naive_plan:
-  engines:
-    E1:
-      - station: bath
-        ops:
-          - { type: couple, kind: boxcar, count: 2 }
-      - station: avon
-        depart: { type: at, hour: 6 }
-        ops:
-          - { type: load, commodity: bananas, count: 2 }
-      - station: bath
-        ops:
-          - { type: deliver, order: O1 }
-    E2:
-      - station: dansville
-        ops:
-          - { type: couple, kind: boxcar, count: 1 }
-      - station: avon
-        depart: { type: at, hour: 5 }
-        ops:
-          - { type: load, commodity: bananas, count: 1 }
-      - station: dansville
-      - station: corning
-        ops:
-          - { type: deliver, order: O2 }
+  routing:
+    engines:
+      E1: [{ depart: 0, to: avon }, { depart: 6, to: bath }]
+      E2: [{ depart: 0, to: avon }, { depart: 5, to: dansville }, { depart: 8, to: corning }]
+  freight:
+    jobs:
+      - { engine: E1, station: bath, hour: 0, op: { type: couple, kind: boxcar, count: 2 } }
+      - { engine: E1, station: avon, hour: 4, op: { type: load, commodity: bananas, count: 2 } }
+      - { engine: E1, station: bath, hour: 10, op: { type: deliver, order: O1 } }
+      - { engine: E2, station: dansville, hour: 0, op: { type: couple, kind: boxcar, count: 1 } }
+      - { engine: E2, station: avon, hour: 3, op: { type: load, commodity: bananas, count: 1 } }
+      - { engine: E2, station: corning, hour: 9, op: { type: deliver, order: O2 } }
 reference_plan:
-  engines:
-    E1:
-      - station: bath
-        ops:
-          - { type: couple, kind: boxcar, count: 2 }
-      - station: avon
-        depart: { type: at, hour: 6 }
-        ops:
-          - { type: load, commodity: bananas, count: 2 }
-      - station: dansville
-      - station: corning
-      - station: bath
-        ops:
-          - { type: deliver, order: O1 }
-    E2:
-      - station: dansville
-        ops:
-          - { type: couple, kind: boxcar, count: 1 }
-      - station: avon
-        depart: { type: at, hour: 9 }
-        ops:
-          - { type: load, commodity: bananas, count: 1 }
-      - station: dansville
-      - station: corning
-        ops:
-          - { type: deliver, order: O2 }
-    E3:
-      - station: corning
+  routing:
+    engines:
+      E1: [{ depart: 0, to: avon }, { depart: 6, to: dansville }, { depart: 9, to: corning }, { depart: 10, to: bath }]
+      E2: [{ depart: 0, to: avon }, { depart: 9, to: dansville }, { depart: 12, to: corning }]
+  freight:
+    jobs:
+      - { engine: E1, station: bath, hour: 0, op: { type: couple, kind: boxcar, count: 2 } }
+      - { engine: E1, station: avon, hour: 4, op: { type: load, commodity: bananas, count: 2 } }
+      - { engine: E1, station: bath, hour: 12, op: { type: deliver, order: O1 } }
+      - { engine: E2, station: dansville, hour: 0, op: { type: couple, kind: boxcar, count: 1 } }
+      - { engine: E2, station: avon, hour: 3, op: { type: load, commodity: bananas, count: 1 } }
+      - { engine: E2, station: corning, hour: 13, op: { type: deliver, order: O2 } }

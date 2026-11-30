@@ -461,6 +461,7 @@ async fn install_upload(
             if current.deployment.revision == revision {
                 return Ok(Json(current.deployment.clone()));
             }
+            current.runtime.end_unfinished_sessions("game_replaced").await.map_err(internal)?;
         }
         let package_dir = host.store.join("packages").join(&id);
         if existing.is_some() {
@@ -534,6 +535,7 @@ async fn install_agent(
         return Ok(Json(receipt));
     }
     require_idle(current).await?;
+    current.runtime.end_unfinished_sessions("game_replaced").await.map_err(internal)?;
     pins.insert(agent, receipt.revision.clone());
     let package = Arc::new(package);
     let replacement = host

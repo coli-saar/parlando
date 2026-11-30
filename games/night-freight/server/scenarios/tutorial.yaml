@@ -7,6 +7,7 @@ id: tutorial
 title: Oranges for Dansville
 summary: One engine, one boxcar and one order. Load the oranges and take them to Dansville.
 start_hour: 0
+horizon: 7    # latest deadline 05:00 plus two hours of slack
 stations:
   - { id: avon, name: Avon, stock: [bananas] }
   - { id: bath, name: Bath }
@@ -29,21 +30,19 @@ orders:
 restrictions: []
 disruptions: []
 naive_plan:
-  engines:
-    E1:
-      - station: corning
-        ops:
-          - { type: couple, kind: boxcar, count: 1 }
-      - station: dansville
-        ops:
-          - { type: deliver, order: O1 }
+  routing:
+    engines:
+      E1: [{ depart: 1, to: dansville }]
+  freight:
+    jobs:
+      - { engine: E1, station: corning, hour: 0, op: { type: couple, kind: boxcar, count: 1 } }
+      - { engine: E1, station: dansville, hour: 2, op: { type: deliver, order: O1 } }
 reference_plan:
-  engines:
-    E1:
-      - station: corning
-        ops:
-          - { type: couple, kind: boxcar, count: 1 }
-          - { type: load, commodity: oranges, count: 1 }
-      - station: dansville
-        ops:
-          - { type: deliver, order: O1 }
+  routing:
+    engines:
+      E1: [{ depart: 1, to: dansville }]
+  freight:
+    jobs:
+      - { engine: E1, station: corning, hour: 0, op: { type: couple, kind: boxcar, count: 1 } }
+      - { engine: E1, station: corning, hour: 0, op: { type: load, commodity: oranges, count: 1 } }
+      - { engine: E1, station: dansville, hour: 2, op: { type: deliver, order: O1 } }

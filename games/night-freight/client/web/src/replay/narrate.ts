@@ -8,8 +8,8 @@
  * Callers rely on `narrate` returning a sentence without a clock prefix and on
  * `isFailure` marking exactly the events that should be highlighted as failures.
  */
-import type { CarCount, CarKind, FailReason, GameEvent, LastRun, LoadFilter, MissReason, Op } from "../game";
-import { clock12, describeCars, plural } from "../game";
+import type { CarCount, CarKind, FailReason, GameEvent, LastRun, MissReason, Op } from "../game";
+import { clock, describeCars, plural } from "../game";
 
 /** Station display name lookup. */
 export type Names = (id: string) => string;
@@ -44,8 +44,14 @@ function thirdPerson(op: Op): string {
   return v.replace(/^(\w+)/, (w) => (w === "process" ? "processes" : `${w}s`));
 }
 
-/** The reason a step never ran, as the part of the sentence after the colon. */
-function reasonText(r: FailReason, names: Names, station: string): string {
+/** The job in the imperative with a capital letter: "Couple 2 boxcars", "Deliver O1". */
+export function jobPhrase(op: Op): string {
+  const v = verbPhrase(op);
+  return v[0].toUpperCase() + v.slice(1);
+}
+
+/** The reason a step never ran, as the part of the sentence after the colon (also used for Freight's planning warnings). */
+export function reasonText(r: FailReason, names: Names, station: string): string {
   const here = names(station);
   switch (r.type) {
     case "no_matching_cars_in_yard": return `the yard has ${carCounts(r.kind, r.yard)}.`;
@@ -67,15 +73,15 @@ export function describeAbandon(k: Extract<GameEvent["kind"], { type: "op_abando
   return `${k.engine} couldn't ${verbPhrase(k.op)} at ${names(k.station)}: ${reasonText(k.reason, names, k.station)}`;
 }
 
-/** Sentence for a missed order: "O1 missed: no car of oranges reached Dansville by 5:00 am." */
+/** Sentence for a missed order: "O1 missed: no car of oranges reached Dansville by 05:00." */
 export function describeMiss(order: string, why: MissReason, deadline: number | null, names: Names): string {
   const to = names(why.to);
-  const dl = deadline === null ? "the deadline" : `the ${clock12(deadline)} deadline`;
+  const dl = deadline === null ? "the deadline" : `the ${clock(deadline)} deadline`;
   switch (why.type) {
-    case "no_car_reached": return `${order} missed: no car of ${why.commodity} reached ${to}${deadline === null ? "" : ` by ${clock12(deadline)}`}.`;
-    case "reached_after_deadline": return `${order} missed: a car of ${why.commodity} reached ${to} at ${clock12(why.reached_at)}, after ${dl}.`;
-    case "reached_not_delivered": return `${order} missed: a car of ${why.commodity} reached ${to} at ${clock12(why.reached_at)} but was never delivered (${why.delivered} of ${why.count} delivered).`;
-    case "delivered_after_deadline": return `${order} missed: it was delivered at ${clock12(why.delivered_at)}, after ${dl}.`;
+    case "no_car_reached": return `${order} missed: no car of ${why.commodity} reached ${to}${deadline === null ? "" : ` by ${clock(deadline)}`}.`;
+    case "reached_after_deadline": return `${order} missed: a car of ${why.commodity} reached ${to} at ${clock(why.reached_at)}, after ${dl}.`;
+    case "reached_not_delivered": return `${order} missed: a car of ${why.commodity} reached ${to} at ${clock(why.reached_at)} but was never delivered (${why.delivered} of ${why.count} delivered).`;
+    case "delivered_after_deadline": return `${order} missed: it was delivered at ${clock(why.delivered_at)}, after ${dl}.`;
   }
 }
 
@@ -84,15 +90,21 @@ export function narrate(ev: GameEvent, names: Names, deadlines: Map<string, numb
   const k = ev.kind;
   switch (k.type) {
     case "arrive": return `${k.engine} arrives at ${names(k.station)}`;
-    case "depart": return `${k.engine} leaves ${names(k.from)} for ${names(k.to)}, arriving at ${clock12(k.arrive_hour)}`;
+    case "depart": return `${k.engine} leaves ${names(k.from)} for ${names(k.to)}, arriving at ${clock(k.arrive_hour)}`;
     case "hold": return k.reason === "closed" ? `${k.engine} is held at ${names(k.station)}: the line ahead is closed` : `${k.engine} waits at ${names(k.station)} for a clear line`;
     case "op_started": {
       const what = k.op.type === "load" ? `loading ${k.op.commodity}` : k.op.type === "process" ? "processing at the factory" : k.op.type === "deliver" ? `delivering ${k.op.order}` : verbPhrase(k.op);
-      return `${k.engine} starts ${what} at ${names(k.station)}, done at ${clock12(k.finish_hour)}`;
+      return `${k.engine} starts ${what} at ${names(k.station)}, done at ${clock(k.finish_hour)}`;
     }
-    case "op_done": return `${k.engine} ${thirdPerson(k.op)} at ${names(k.station)}`;
+    case "op_done":
+      // A coupling or uncoupling is a shunting move: the engine runs out to the yard (often out of the station and back, to
+      // change tracks) and brings the cars to its stand, or leaves them in the yard. Say so, so that the move does not look
+      // like the engine leaving.
+      if (k.op.type === "couple") return `${k.engine} fetches ${carsOf(k.op)} from the yard at ${names(k.station)}`;
+      if (k.op.type === "uncouple") return `${k.engine} leaves ${carsOf(k.op)} in the yard at ${names(k.station)}`;
+      return `${k.engine} ${thirdPerson(k.op)} at ${names(k.station)}`;
     case "op_abandoned": return describeAbandon(k, names);
-    case "op_unreached": return `${k.engine} never gets to "${verbPhrase(k.op)}" at ${names(k.station)}: the route does not visit it that many times`;
+    case "op_unreached": return `${jobPhrase(k.op)} at ${names(k.station)} at ${clock(k.hour)} found no engine: ${k.engine} was elsewhere`;
     case "order_met": return `${k.order} is met`;
     case "order_missed": return describeMiss(k.order, k.why, deadlines.get(k.order) ?? null, names);
     case "disrupted":
@@ -116,11 +128,6 @@ export function eventRows(run: LastRun, names: Names): EventRow[] {
   return run.actual.events.map((ev) => ({
     hour: ev.hour, text: narrate(ev, names, deadlines), failure: isFailure(ev), good: ev.kind.type === "order_met"
   }));
-}
-
-/** English for a load filter ("any", "empty", "loaded with oranges"), used by the picker summary. */
-export function describeFilter(f: LoadFilter): string {
-  return f.type === "any" ? "any" : f.type === "empty" ? "empty" : `loaded with ${f.commodity}`;
 }
 
 /** Sentence for the end of a timed op: "E1 finished loading oranges at Corning". */

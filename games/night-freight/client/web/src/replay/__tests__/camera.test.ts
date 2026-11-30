@@ -148,7 +148,7 @@ describe("replay camera invariants", () => {
     expect(problems).toEqual([]);
   }, SLOW);
 
-  it("shows the subject between 8% and 70% of the frame in at least 90% of every shot", () => {
+  it("shows the subject between 8% and 70% of the frame in at least 90% of every shot (2% in a wide shunting shot)", () => {
     const problems: string[] = [];
     for (const fx of all) for (const shot of byShot(samples(fx))) {
       const bad: { s: Sample; v: string }[] = [];
@@ -158,7 +158,10 @@ describe("replay camera invariants", () => {
         if (!b) { bad.push({ s, v: "subject behind the camera" }); continue; }
         // Size is the larger of the bounding box's share of the frame width and of the frame height.
         const size = Math.max((b.x1 - b.x0) / 2, (b.y1 - b.y0) / 2);
-        if (size < 0.08 || size > 0.7) bad.push({ s, v: `size ${(100 * size).toFixed(1)}%` });
+        // A shunting shot deliberately takes in the whole station, so that the consist is seen to stay in it while it runs out
+        // and back to change tracks: there the subject is small (it must still be seen).
+        const least = s.kind === "shunt" ? 0.02 : 0.08;
+        if (size < least || size > 0.7) bad.push({ s, v: `size ${(100 * size).toFixed(1)}%` });
       }
       // While a car joins the subject at the start of a move the camera pulls back over about a second, so a few frames may be off.
       if (bad.length / shot.length > 0.1) problems.push(...report(fx, `subject size off in ${(100 * bad.length / shot.length).toFixed(0)}% of the shot`, bad).slice(0, 3));

@@ -14,7 +14,9 @@
 //!   views through the phase.
 
 use parlando_game_sdk::{Game, Role};
-use parlando_night_freight::plan::{Depart, NoteEdit};
+use parlando_night_freight::notes::NoteEdit;
+use parlando_night_freight::plan::{LoadFilter, Op};
+use parlando_night_freight::world::CarKind;
 use parlando_night_freight::{Action, Config, NightFreight, Phase};
 use serde_json::Value;
 
@@ -75,15 +77,19 @@ fn act(game: &mut NightFreight, who: Role, action: Action) -> Sent {
     }
 }
 
-/// A harmless edit of the actor's notes.
-fn edit(hour: u8) -> Action {
-    Action::Edit {
-        edit: NoteEdit::SetDepart {
+/// A harmless edit of the actor's own notes: a trip for Routing, a job for Freight.
+fn edit(who: Role, hour: u8) -> Action {
+    let edit = if who == FREIGHT {
+        NoteEdit::AddJob {
             engine: "E1".into(),
-            stop: 0,
-            depart: Depart::At { hour },
-        },
-    }
+            station: "corning".into(),
+            hour,
+            op: Op::Couple { kind: CarKind::Boxcar, load: LoadFilter::Any, count: 1 },
+        }
+    } else {
+        NoteEdit::AddTrip { engine: "E1".into(), depart: hour, to: "dansville".into() }
+    };
+    Action::Edit { edit }
 }
 
 /// An edit while not ready leaves the partner's view unchanged: the partner is
@@ -93,7 +99,7 @@ fn private_edits_are_invisible_to_the_partner() {
     for who in [FREIGHT, ROUTING] {
         let mut g = game();
         let own_before = view(&g, who);
-        let sent = act(&mut g, who, edit(3));
+        let sent = act(&mut g, who, edit(who, 3));
         assert!(!sent.notifies_partner(), "{who:?} edit reached the partner");
         assert_ne!(view(&g, who), own_before, "the actor's notes changed");
     }
@@ -105,7 +111,7 @@ fn private_edits_are_invisible_to_the_partner() {
 fn edits_by_the_partner_leave_my_readiness_view_alone() {
     let mut g = game();
     act(&mut g, FREIGHT, Action::SetReady { ready: true });
-    let sent = act(&mut g, ROUTING, edit(3));
+    let sent = act(&mut g, ROUTING, edit(ROUTING, 3));
     assert!(!sent.notifies_partner());
 }
 
@@ -117,7 +123,7 @@ fn an_edit_withdrawing_readiness_changes_only_the_ready_flag() {
     act(&mut g, FREIGHT, Action::SetReady { ready: true });
     let before = view(&g, ROUTING);
     assert_eq!(before["ready"]["partner"], true);
-    let sent = act(&mut g, FREIGHT, edit(3));
+    let sent = act(&mut g, FREIGHT, edit(FREIGHT, 3));
     assert!(sent.view_changed && sent.notifies_partner());
     let mut after = view(&g, ROUTING);
     assert_eq!(after["ready"]["partner"], false);

@@ -27,7 +27,6 @@ export interface MapMarker { id: string; x: number; z: number }
 export interface ReplayView {
   clockHour: number;
   caption: string | null;
-  note: string | null;
   /** Tone of the caption (failures are drawn in warning colours). */
   tone: Tone;
   /** True while sim time runs fast between happenings: the HUD shows "fast-forward". */
@@ -166,7 +165,7 @@ export class ReplayPlayer {
     }));
     const markers: MapMarker[] = frame.engines.map((e) => ({ id: e.id, x: e.pos.x, z: e.pos.z }));
     this.onView({
-      clockHour: Math.max(start, this.actual.trueHour(frame.t)), caption: cap?.text ?? null, note: cap?.note ?? null,
+      clockHour: Math.max(start, this.actual.trueHour(frame.t)), caption: cap?.text ?? null,
       tone: cap?.tone ?? "info", fast,
       work: frame.work.filter((w) => w.op.type === "load" || w.op.type === "process" || (w.op.type === "deliver" && w.hours > 0))
         .map((w) => ({ id: `${w.engine}${w.op.type}${w.station}`, label: `${w.engine} · ${workLabel(w.op, w.hours)}`, progress: w.progress })),

@@ -29,19 +29,20 @@
  * the film clock and only reads `at` and `camera`.
  */
 import type { LastRun } from "../game";
-import { clock12 } from "../game";
+import { clock } from "../game";
 import { STATION_HALF, stationPoint, type Geography, type P3, type StationSite } from "../scene/geography";
 import type { CameraPose } from "../scene/world";
 import { describeAbandon, describeMiss, finishedText, narrate } from "./narrate";
 import { ANIM_HOURS, CAR_LENGTH, ENGINE_LENGTH, SECONDS_PER_HOUR, type Frame, type Leg, type OpSpan, type Timeline } from "./timeline";
 
-export type ShotKind = "crane" | "yard" | "lapse" | "pass" | "orders" | "disruption" | "chase";
+/** `shunt` is a coupling or uncoupling seen from high over the whole station; `yard` is every other shot at a stand. */
+export type ShotKind = "crane" | "yard" | "shunt" | "lapse" | "pass" | "orders" | "disruption" | "chase";
 
 /** Tone of a caption: failures are drawn in warning colours, met orders in success colours. */
 export type Tone = "info" | "fail" | "good";
 
 /** A caption valid for a sim-time window of a shot. */
-export interface Caption { t0: number; t1: number; text: string; note?: string; tone: Tone }
+export interface Caption { t0: number; t1: number; text: string; tone: Tone }
 
 /** A stretch of a shot with one constant speed: film seconds `f0..f1` play sim time `t0..t1`. */
 export interface Piece { f0: number; f1: number; t0: number; t1: number; fast: boolean }
@@ -425,10 +426,34 @@ function threeQuarter(c: Ctx, station: string, o: { d?: 1 | -1; swing?: number; 
   };
 }
 
-/** Yard, delivery, divergence and failure shots: the engine, its consist and the car being worked in a three-quarter view. */
+/** Yard, delivery and failure shots: the engine, its consist and the car being worked in a three-quarter view. */
 function yardRig(c: Ctx, station: string, engine: string): RigFactory {
   // The camera stands on the side of the engine track away from the yard tracks (which fill the +v side first), so yard cars never hide the engine.
   return (clip) => makeRig(c, consistSampler(c.tl, engine), clip, threeQuarter(c, station, { swing: 0.3, side: -1, phi: 1.05 }));
+}
+
+/**
+ * Shunting shot: a high three-quarter view of the whole station that does not follow the engine. A coupling or uncoupling runs
+ * the consist out of the station's throat and back to change tracks, which a camera on the consist shows as the train leaving;
+ * from here the yard, the stand and the whole excursion are in view, so it is seen to stay in the station.
+ */
+function yardWideRig(c: Ctx, station: string, engine: string): RigFactory {
+  const ax = axes(c, station);
+  const centre = { x: ax.site.x, y: ax.site.y + 2, z: ax.site.z };
+  return (clip) => {
+    const sample = consistSampler(c.tl, engine);
+    let R = STATION_HALF * 0.6;
+    for (let i = 0; i <= 24; i++) {
+      const s = sample(c.tl.evaluate(clip.at((i / 24) * clip.duration).t));
+      R = Math.max(R, Math.hypot(s.centre.x - centre.x, s.centre.z - centre.z) + s.R);
+    }
+    // High over the station (at least 45 degrees below the horizon), so the ground never hides the excursion.
+    const around = threeQuarter(c, station, { swing: 0.2, side: -1, phi: 1.05 });
+    return makeRig(c, fixedSampler(centre, R * 1.15, ax.site.yaw), clip, (r) => {
+      const p = around(r).pos;
+      return { pos: { ...p, y: r.anchor.y + clamp(1.0 * r.D, 40, 300) } };
+    });
+  };
 }
 
 /** Largest radius of an engine's subject over a shot, from five samples of its clock. */
@@ -578,6 +603,8 @@ interface Activity {
   priority: number;
   /** True for ops and failures: the activities a merged shot (`Budget.merge`) counts. */
   counted?: boolean;
+  /** True for a shunting move (coupling, uncoupling): its shot frames the whole station, so the engine is seen to stay in it. */
+  wide?: boolean;
 }
 
 /** Longest film in seconds. */
@@ -615,13 +642,15 @@ interface Budget {
 }
 
 /**
- * The economies in the order they are applied until the film fits `MAX_FILM`: first full, then merged ops, then no
- * passes, then ops of 2 s with short travel (the last entry is scaled further by `squeeze` when even that is too long).
+ * The economies in the order they are applied until the film fits `MAX_FILM`. Every film starts merged: consecutive ops of
+ * one engine at one station share one shot, and a leg is one shot with no trackside pass, because every cut costs the viewer
+ * the thread of what is happening. That first level keeps the full film seconds of every op (the merged shot lasts as long
+ * as its ops would have lasted one by one: squeezing them would play a shunting move faster than the camera can follow, and
+ * the engine would leave the frame); only a film that is still too long gets ops of 2 s with short travel (the last entry is
+ * scaled further by `squeeze` when even that is too long).
  */
 const LEVELS: Budget[] = [
-  { shunt: 4, timed: 3, deliver: 3, instant: 2.5, failure: 3.2, disrupted: 3.5, met: 2, crane: 3, cross: 1.5, idle: 0.6, lapse: [2, 6], chase: [3, 8], passes: true, merge: null },
-  { shunt: 4, timed: 3, deliver: 3, instant: 2.5, failure: 3.2, disrupted: 3.5, met: 2, crane: 3, cross: 1.5, idle: 0.6, lapse: [2, 6], chase: [3, 8], passes: true, merge: { base: 3.4, each: 1.8 } },
-  { shunt: 4, timed: 3, deliver: 3, instant: 2.5, failure: 3.2, disrupted: 3.5, met: 2, crane: 3, cross: 1.5, idle: 0.6, lapse: [2, 6], chase: [3, 8], passes: false, merge: { base: 3.4, each: 1.8 } },
+  { shunt: 4, timed: 3, deliver: 3, instant: 2.5, failure: 3.2, disrupted: 3.5, met: 2, crane: 3, cross: 1.5, idle: 0.6, lapse: [2, 6], chase: [3, 8], passes: false, merge: { base: Infinity, each: 0 } },
   { shunt: 2, timed: 2, deliver: 2, instant: 2, failure: 2, disrupted: 2.5, met: 1.5, crane: 2.5, cross: 1.2, idle: 0.4, lapse: [1.5, 4], chase: [2.5, 5], passes: false, merge: { base: 2.2, each: 1.2 } }
 ];
 
@@ -658,7 +687,7 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
   const start = run.actual.initial.hour;
   const deadlines = new Map(run.actual.initial.orders.map((o) => [o.id, o.deadline]));
   const outcomes = new Map(run.orders.map((o) => [o.id, o]));
-  const say = (hour: number, text: string) => `${clock12(hour)} · ${text}`;
+  const say = (hour: number, text: string) => `${clock(hour)} · ${text}`;
   const wire = (e: (typeof events)[number]) => ({ hour: e.hour, kind: e.kind });
 
   const acts: Activity[] = [];
@@ -684,7 +713,7 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
       : narrate({ hour: sp.hour, kind: { type: "op_started", engine: sp.engine, station: sp.station, stop: sp.stop, index: sp.index, op: sp.op, finish_hour: sp.finishHour } }, names);
     const captions: Caption[] = [{ t0: sp.t0, t1: sp.instant ? sp.t1 : doneFrom, tone: "info", text: say(sp.hour, startText) }];
     if (!sp.instant) captions.push({ t0: doneFrom, t1: sp.t1, tone: "info", text: say(sp.finishHour, finishedText(sp.engine, sp.op, sp.station, names)) });
-    push({ t0: sp.t0, t1: sp.t1, focus: { k: "consist", engine: sp.engine, station: sp.station }, film: opFilmSeconds(sp, b), captions, priority: 5, counted: true });
+    push({ t0: sp.t0, t1: sp.t1, focus: { k: "consist", engine: sp.engine, station: sp.station }, film: opFilmSeconds(sp, b), captions, priority: 5, counted: true, wide: sp.op.type === "couple" || sp.op.type === "uncouple" });
   }
 
   /** Sim windows of a leg: the first and last `d` metres are shown with the stations, the rest is travel. */
@@ -694,10 +723,8 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
   };
 
   // Other events.
-  const activityOfEvent = new Map<(typeof events)[number], Activity>();
   const point = (e: (typeof events)[number], focus: Focus, film: number, tone: Tone, text: string, priority: number, t0 = e.t, t1 = e.t + ANIM_HOURS) => {
     const a: Activity = { t0, t1, focus, film, priority, counted: tone === "fail", captions: [{ t0, t1, tone, text: say(e.hour, text) }] };
-    activityOfEvent.set(e, a);
     push(a);
   };
   for (const e of events) {
@@ -706,6 +733,9 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
       case "arrive": {
         const leg = tl.legs.find((l) => l.engine === k.engine && l.to === k.station && Math.abs(l.tArrive - e.t) < 0.5);
         const w = leg ? windowsOf(leg) : null;
+        // A leg with a travel shot also shows its arrival: the last metres belong to that shot (see the legs below), so the
+        // arrival is not shown a second time by a crossing shot of its own.
+        if (w && w.in - w.out >= 0.02) break;
         point(e, { k: "consist", engine: k.engine, station: k.station, crossing: "in" }, b.cross * squeeze, "info", narrate(wire(e), names), 4, w ? Math.min(w.in, e.t) : e.t);
         break;
       }
@@ -721,7 +751,7 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
       case "order_met": {
         const sp = [...tl.spans].reverse().find((s) => s.op.type === "deliver" && s.op.order === k.order && s.t0 <= e.t + 1e-6);
         const o = outcomes.get(k.order);
-        const text = `${k.order} met: delivered${o?.delivered_at != null ? ` at ${clock12(o.delivered_at)}` : ""}${deadlines.has(k.order) ? ` (deadline ${clock12(deadlines.get(k.order)!)})` : ""}`;
+        const text = `${k.order} met: delivered${o?.delivered_at != null ? ` at ${clock(o.delivered_at)}` : ""}${deadlines.has(k.order) ? ` (deadline ${clock(deadlines.get(k.order)!)})` : ""}`;
         if (sp) point(e, { k: "consist", engine: sp.engine, station: sp.station }, b.met * squeeze, "good", text, 6);
         else point(e, { k: "network" }, b.met * squeeze, "good", text, 6);
         break;
@@ -761,6 +791,15 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
       t0: w.out, t1: w.in, focus: { k: "travel", leg, chase: isChase }, priority: 1, captions: [caption(w.out, w.in)],
       film: squeeze * (isChase ? clamp(shown / SPEED.chase, ...b.chase) : clamp(shown / SPEED.lapse, ...b.lapse))
     });
+    // The arrival continues the same shot: the camera that followed the train stays with it to its stand.
+    const arrival = events.find((e) => e.kind.type === "arrive" && e.kind.engine === leg.engine && e.kind.station === leg.to && Math.abs(e.t - leg.tArrive) < 0.5);
+    if (arrival && Math.min(w.in, arrival.t) < arrival.t + ANIM_HOURS) {
+      const a0 = Math.min(w.in, arrival.t), a1 = arrival.t + ANIM_HOURS;
+      push({
+        t0: a0, t1: a1, focus: { k: "travel", leg, chase: isChase }, priority: 4, film: b.cross * squeeze,
+        captions: [{ t0: a0, t1: a1, tone: "info", text: say(arrival.hour, narrate(wire(arrival), names)) }]
+      });
+    }
     if (!b.passes || isChase || metres < 4 * PASS_HALF) continue;
     let sMid = leg.s0 + (leg.s1 - leg.s0) / 2;
     if (bridge && found?.edge.bridge) {
@@ -774,21 +813,6 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
     }
     const p0 = tl.timeAtDistance(leg, sMid - PASS_HALF), p1 = tl.timeAtDistance(leg, sMid + PASS_HALF);
     push({ t0: p0, t1: p1, focus: { k: "pass", leg, sMid, bridge }, priority: 2, captions: [caption(p0, p1)], film: (2 * PASS_HALF) / SPEED.pass });
-  }
-
-  // Divergence: the matching activity also says what the viewer's notes expected.
-  const div = run.divergence;
-  if (div) {
-    const target = div.actual ? events.find((e) => e.hour === div.actual!.hour && JSON.stringify(e.kind) === JSON.stringify(div.actual!.kind)) : undefined;
-    const exp = div.expected ? narrate(div.expected, names) : "nothing more";
-    const note = `Your notes: ${exp}.`;
-    const carrier = (target && activityOfEvent.get(target)) ?? acts.find((a) => a.t0 <= (target?.t ?? div.hour) + 1e-6 && a.t1 > (target?.t ?? div.hour) && a.focus.k === "consist");
-    if (carrier) carrier.captions.forEach((cap) => { cap.note = note; });
-    else {
-      const t = target?.t ?? div.hour;
-      const station = tl.engineStation(div.engine, t) ?? [...engineStations.values()][0];
-      push({ t0: t, t1: t + ANIM_HOURS, focus: { k: "consist", engine: div.engine, station }, film: b.failure, priority: 9, counted: true, captions: [{ t0: t, t1: t + ANIM_HOURS, tone: "info", text: say(div.hour, `${div.engine}: nothing more happens`), note }] });
-    }
   }
 
   // Sweep: cut sim time at every window boundary; the shortest window covering a slice owns it.
@@ -851,7 +875,10 @@ function compose(run: LastRun, tl: Timeline, geo: Geography, names: Names, b: Bu
     let kind: ShotKind = "yard", rig: RigFactory;
     let engine: string | null = null;
     switch (focus.k) {
-      case "consist": rig = yardRig(c, focus.station, focus.engine); engine = focus.engine; break;
+      case "consist":
+        if (group.some((g) => g.act?.wide)) { rig = yardWideRig(c, focus.station, focus.engine); kind = "shunt"; } else rig = yardRig(c, focus.station, focus.engine);
+        engine = focus.engine;
+        break;
       case "crane": rig = craneRig(c, focus.station, focus.engine); kind = "crane"; engine = focus.engine; break;
       case "travel": rig = focus.chase ? chaseRig(c, focus.leg.engine) : lapseRig(c, focus.leg.engine); kind = focus.chase ? "chase" : "lapse"; engine = focus.leg.engine; break;
       case "pass": rig = passRig(c, focus.leg, focus.sMid, focus.bridge); kind = "pass"; engine = focus.leg.engine; break;

@@ -31,6 +31,7 @@
 
 # Internal implementation plans and personal scratch notes
 /notes/
+/games/*/notes/
 /notes.txt
 
 rust-server/config/*.private.yaml

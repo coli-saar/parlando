@@ -3,7 +3,7 @@
  * synthetic traces that exercise what the examples do not.
  *
  * Owns the list of traces (the `last_run` of every generated example under
- * `server/examples/`, both its actual and its expected trace; the two failed tutorial
+ * `server/examples/`, its actual trace; the two failed tutorial
  * runs of the preview; and the synthetic traces below) and their construction into a
  * `Timeline` with the same inputs the player uses. Pure data, no Babylon scene.
  * Callers rely on `motionFixtures()` returning fresh timelines on every call.
@@ -169,7 +169,6 @@ export function motionFixtures(): MotionFixture[] {
   for (const [path, o] of examples) {
     const name = path.replace(/^.*\/([^/]*)\.json$/, "$1");
     out.push(build(`${name} actual`, structuredClone(o).last_run!.actual, o.map));
-    out.push(build(`${name} expected`, structuredClone(o).last_run!.expected, o.map));
   }
   const after = examples.find(([p]) => p.endsWith("view-freight-after-run.json"))![1];
   out.push(build("freight-failed", failedRun(structuredClone(after)).last_run!.actual, after.map));

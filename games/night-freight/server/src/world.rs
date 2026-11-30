@@ -111,7 +111,7 @@ pub struct Network {
     pub stations: Vec<Station>,
     /// All edges.
     pub edges: Vec<Edge>,
-    /// Last simulated hour of the day (24).
+    /// Last simulated hour of the day (24 unless the scenario sets a shorter day).
     #[serde(default = "default_horizon")]
     pub horizon: u8,
     /// Hours a `Load` operation takes.
@@ -122,7 +122,8 @@ pub struct Network {
     pub deliver_hours: u8,
 }
 
-fn default_horizon() -> u8 {
+/// The default length of the day, in hours.
+pub fn default_horizon() -> u8 {
     24
 }
 

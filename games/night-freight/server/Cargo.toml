@@ -2,7 +2,7 @@
 name = "parlando-night-freight"
 edition = "2021"
 license = "MIT"
-version = "0.1.5"
+version = "0.1.8"
 publish = false
 
 [lib]
@@ -15,5 +15,5 @@ serde_json = "1"
 serde_yaml = "0.9"
 
 [features]
-# Builds the scripted partner policy instead of the game (see ../agent.yaml).
+# Builds the partner policy component instead of the game (see ../agent.yaml).
 agent-component = []

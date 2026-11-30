@@ -15,11 +15,11 @@ A dialogue-aware agent implements `observe_message(sender, text)` for both commu
 
 ## Try a Beacon Relay agent
 
-Install the [Parlando Agent SDK](https://pypi.org/project/parlando-agent-sdk/) in a Python environment.
+Install the [Parlando Remote Agent SDK](https://pypi.org/project/parlando-remote-agent/) in a Python environment.
 
 ```sh
 python3 -m venv agent-env
-agent-env/bin/python -m pip install parlando-agent-sdk==0.7.0
+agent-env/bin/python -m pip install parlando-remote-agent==0.7.2
 ```
 
 Save this as `beacon_agent.py`. It adds one tick whenever its role has the turn, so it can reach any of the starter's targets exactly.

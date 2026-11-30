@@ -3,11 +3,10 @@
 mod common;
 
 use common::*;
-use parlando_night_freight::plan::{Depart, LoadFilter, Op, Stop};
+use parlando_night_freight::plan::{Depart, LoadFilter, Op};
 use parlando_night_freight::scenario::builtin;
 use parlando_night_freight::sim::{
-    divergence, merge, simulate, simulate_cut, CarCount, EventKind, FailReason, HoldReason,
-    MissReason,
+    simulate, simulate_cut, CarCount, EventKind, FailReason, HoldReason, MissReason,
 };
 use parlando_night_freight::world::{CarKind, Commodity, Restriction};
 
@@ -596,7 +595,7 @@ fn ops_run_out_of_list_order() {
 }
 
 /// All permutations of a list.
-fn permutations(ops: &[Op]) -> Vec<Vec<Op>> {
+fn permutations<T: Clone>(ops: &[T]) -> Vec<Vec<T>> {
     if ops.len() <= 1 {
         return vec![ops.to_vec()];
     }
@@ -651,17 +650,21 @@ fn assert_permutation_invariant(id: &str, engine: &str, station: &str) {
     use parlando_night_freight::world::World;
     let sc = builtin(id).unwrap();
     let world: World = sc.world();
-    let base = merge(&sc.reference_plan, &sc.reference_plan);
+    let base = reference_run(&sc);
     let expected = simulate(&world, &base.plan, &[]);
     assert!(expected.success);
     let n = base.plan.engines[engine]
         .iter()
         .position(|s| s.station == station && !s.ops.is_empty())
         .unwrap();
-    let ops = base.plan.engines[engine][n].ops.clone();
-    for perm in permutations(&ops) {
+    // Each op keeps its own start hour; only the list order changes.
+    let stop = &base.plan.engines[engine][n];
+    let timed: Vec<(Op, u8)> = stop.ops.iter().cloned().zip(stop.starts.iter().copied()).collect();
+    for perm in permutations(&timed) {
         let mut plan = base.plan.clone();
-        plan.engines.get_mut(engine).unwrap()[n].ops = perm.clone();
+        let slot = &mut plan.engines.get_mut(engine).unwrap()[n];
+        slot.ops = perm.iter().map(|(op, _)| op.clone()).collect();
+        slot.starts = perm.iter().map(|(_, hour)| *hour).collect();
         let t = simulate(&world, &plan, &[]);
         assert!(t.success, "{id}: permutation {perm:?} fails");
         assert_eq!(t.orders, expected.orders, "{id}: {perm:?}");
@@ -772,98 +775,10 @@ fn failed_engines_do_not_depart() {
 #[test]
 fn simulation_is_deterministic() {
     let sc = builtin("corning-juice").unwrap();
-    let m = merge(&sc.reference_plan, &sc.reference_plan);
+    let m = reference_run(&sc);
     let a = simulate(&sc.world(), &m.plan, &m.unreached);
     let b = simulate(&sc.world(), &m.plan, &m.unreached);
     assert_eq!(a, b);
-}
-
-/// Merge: Routing's route, Freight's ops attached by visit key.
-#[test]
-fn merge_attaches_ops_by_visit_key() {
-    let load = load_bananas(1);
-    let uncouple = Op::Uncouple {
-        kind: CarKind::Boxcar,
-        load: LoadFilter::Any,
-        count: 1,
-    };
-    // A station visited twice.
-    let routing = plan(vec![(
-        "E1",
-        vec![
-            stop("a", Depart::At { hour: 2 }, vec![Op::Process { count: 9 }]),
-            stop("b", imm(), vec![]),
-            stop("a", imm(), vec![]),
-        ],
-    )]);
-    let freight = plan(vec![(
-        "E1",
-        vec![
-            stop("a", imm(), vec![load.clone()]),
-            stop("b", imm(), vec![]),
-            stop("a", imm(), vec![uncouple.clone()]),
-        ],
-    )]);
-    let merged = merge(&routing, &freight);
-    assert!(merged.unreached.is_empty());
-    let stops: &Vec<Stop> = &merged.plan.engines["E1"];
-    assert_eq!(stops[0].ops, vec![load]);
-    assert_eq!(
-        stops[0].depart,
-        Depart::At { hour: 2 },
-        "depart is route-owned"
-    );
-    assert_eq!(stops[2].ops, vec![uncouple.clone()]);
-
-    // Routing omits the second visit: Freight's op there is unreached.
-    let short = plan(vec![(
-        "E1",
-        vec![stop("a", imm(), vec![]), stop("b", imm(), vec![])],
-    )]);
-    let merged = merge(&short, &freight);
-    assert_eq!(merged.unreached.len(), 1);
-    assert_eq!(merged.unreached[0].station, "a");
-    assert_eq!(merged.unreached[0].visit, 2);
-    let t = simulate(&lab_world(), &merged.plan, &merged.unreached);
-    let events = find(&t, |k| matches!(k, EventKind::OpUnreached { .. }));
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].hour, 0);
-
-    // A station Freight planned for that Routing never visits.
-    let freight_c = plan(vec![(
-        "E1",
-        vec![stop("a", imm(), vec![]), stop("c", imm(), vec![uncouple])],
-    )]);
-    let merged = merge(&short, &freight_c);
-    assert_eq!(merged.unreached.len(), 1);
-    assert_eq!(merged.unreached[0].station, "c");
-
-    // Routing's ops and annotations are dropped.
-    let mut annotated = routing.clone();
-    annotated.engines.get_mut("E1").unwrap()[0].heard_arrival = Some(5);
-    let merged = merge(&annotated, &plan(vec![]));
-    assert!(merged.plan.engines["E1"]
-        .iter()
-        .all(|s| s.ops.is_empty() && s.heard_arrival.is_none()));
-}
-
-/// Divergence names the earliest differing event per engine.
-#[test]
-fn divergence_finds_the_earliest_difference() {
-    let route = vec![stop("a", imm(), vec![]), stop("b", imm(), vec![])];
-    let late = vec![
-        stop("a", Depart::At { hour: 2 }, vec![]),
-        stop("b", imm(), vec![]),
-    ];
-    let a = run(&plan(vec![("E1", route.clone())]));
-    let same = run(&plan(vec![("E1", route)]));
-    assert_eq!(divergence(&a, &same), None);
-    let b = run(&plan(vec![("E1", late)]));
-    let d = divergence(&a, &b).unwrap();
-    assert_eq!(d.engine, "E1");
-    assert_eq!(d.hour, 0);
-    assert!(matches!(d.actual.unwrap().kind, EventKind::Depart { .. }));
-    assert!(matches!(d.expected.unwrap().kind, EventKind::Depart { .. }));
 }
 
 /// A cut places in-transit engines at their destination, completes running
@@ -871,7 +786,7 @@ fn divergence_finds_the_earliest_difference() {
 #[test]
 fn cut_settles_in_flight_work() {
     let sc = builtin("bath-bananas").unwrap();
-    let m = merge(&sc.reference_plan, &sc.reference_plan);
+    let m = reference_run(&sc);
     // Hour 2: both engines are on their way to Avon.
     let (trace, cut) = simulate_cut(&sc.world(), &m.plan, &m.unreached, 2);
     let cut = cut.unwrap();
@@ -898,7 +813,7 @@ fn cut_settles_in_flight_work() {
     assert_eq!(cut.world.state.hour, 4);
     // The simulation ended before the cut hour.
     let tut = builtin("tutorial").unwrap();
-    let m = merge(&tut.reference_plan, &tut.reference_plan);
+    let m = reference_run(&tut);
     assert!(simulate_cut(&tut.world(), &m.plan, &m.unreached, 20)
         .1
         .is_none());

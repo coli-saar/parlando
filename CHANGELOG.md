@@ -6,7 +6,20 @@ The format is based on Keep a Changelog, and this project uses semantic versioni
 
 ## Unreleased
 
+## [0.7.2] - 2026-11-30
+
+### Fixed
+
+- A deployment no longer fails with "This game still has unfinished participant sessions". Unfinished sessions that nobody is connected to (abandoned test sessions, sessions of a stopped preview) are ended as technical failures with the recorded reason `game_replaced` right before the new game or agent revision is installed, and stay in the research record. A game with an experiment open for testing or intake, or with participants still connected, is still refused.
+
+## [0.7.1] - 2026-11-30
+
+For upgrade instructions, see the [migration guide](docs/migrating-0.7.0-to-0.7.1.md).
+
+### Changed
+
 - Python dependency names change from `parlando-python-sdk` to `parlando-game-sdk` and from `parlando-agent-sdk` to `parlando-remote-agent`. Existing Python imports continue to work.
+- All six packages are released together at 0.7.1; the Rust crates, the npm client and both Python distributions share this version.
 
 ## [0.7.0] - 2026-11-23
 

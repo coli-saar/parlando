@@ -15,20 +15,10 @@ export type OrderId = string;
 export type CarKind = "boxcar" | "tanker";
 export type Commodity = "oranges" | "bananas" | "juice";
 
-/** Departure rule of a stop (owned by Routing). */
-export type Depart =
-  | { type: "immediately" }
-  | { type: "at"; hour: number }
-  | { type: "after"; engine: EngineId; plus_hours: number };
-
 /** Which cars a couple/uncouple step takes: any car, only empty cars, or only cars loaded with a commodity. */
 export type LoadFilter = { type: "any" } | { type: "empty" } | { type: "loaded"; commodity: Commodity };
 
-/**
- * A cargo step at a stop (owned by Freight). The engine starts, whenever it is
- * free, the first step whose precondition holds, so list order does not matter;
- * the engine leaves only after its steps.
- */
+/** What one Freight job does (see "Op" in the wire document). */
 export type Op =
   | { type: "couple"; kind: CarKind; load: LoadFilter; count: number }
   | { type: "uncouple"; kind: CarKind; load: LoadFilter; count: number }
@@ -36,25 +26,19 @@ export type Op =
   | { type: "process"; count: number }
   | { type: "deliver"; order: OrderId };
 
-/** One station visit in an engine's strip. */
-export interface Stop {
-  station: StationId;
-  depart: Depart;
-  ops: Op[];
-  heard_arrival: number | null;
-}
+/** One Freight job: an op to run with `engine` at `station` from `hour` on. */
+export interface Job { engine: EngineId; station: StationId; hour: number; op: Op }
 
-/** The notes of one role: every engine always has a strip, `[0]` is fixed. */
-export interface Plan { engines: Record<EngineId, Stop[]> }
+/** One Routing trip: leave the engine's current station at `depart` for the adjacent station `to`. */
+export interface Trip { depart: number; to: StationId }
 
-/** Edits the server accepts on the actor's own notes. */
+/** Edits the server accepts on the actor's own notes: Routing edits trips, Freight edits jobs. */
 export type NoteEdit =
-  | { type: "append_stop"; engine: EngineId; station: StationId }
-  | { type: "truncate_stops"; engine: EngineId; from: number }
-  | { type: "set_depart"; engine: EngineId; stop: number; depart: Depart }
-  | { type: "insert_op"; engine: EngineId; stop: number; index: number; op: Op }
-  | { type: "remove_op"; engine: EngineId; stop: number; index: number }
-  | { type: "set_heard_arrival"; engine: EngineId; stop: number; hour: number | null };
+  | { type: "add_trip"; engine: EngineId; depart: number; to: StationId }
+  | { type: "set_trip_depart"; engine: EngineId; index: number; depart: number }
+  | { type: "truncate_trips"; engine: EngineId; from: number }
+  | { type: "add_job"; engine: EngineId; station: StationId; hour: number; op: Op }
+  | { type: "remove_job"; index: number };
 
 /** Every action the client may send. */
 export type Action =
@@ -163,7 +147,7 @@ export type EventKind =
   | { type: "op_started"; engine: EngineId; station: StationId; stop: number; index: number; op: Op; finish_hour: number }
   | { type: "op_done"; engine: EngineId; station: StationId; stop: number; index: number; op: Op; cars: number[] }
   | { type: "op_abandoned"; engine: EngineId; station: StationId; stop: number; index: number; op: Op; reason: FailReason }
-  | { type: "op_unreached"; engine: EngineId; station: StationId; visit: number; index: number; op: Op }
+  | { type: "op_unreached"; engine: EngineId; station: StationId; hour: number; index: number; op: Op }
   | { type: "order_met"; order: OrderId }
   | { type: "order_missed"; order: OrderId; why: MissReason }
   | { type: "disrupted"; what: DisruptionNotice };
@@ -178,21 +162,12 @@ export interface Trace {
   success: boolean;
 }
 
-export interface Divergence {
-  hour: number;
-  engine: EngineId;
-  actual: GameEvent | null;
-  expected: GameEvent | null;
-}
-
 export interface LastRun {
   number: number;
   act: number;
   success: boolean;
   interrupted_at: number | null;
   actual: Trace;
-  expected: Trace;
-  divergence: Divergence | null;
   orders: OrderOutcome[];
 }
 
@@ -203,6 +178,39 @@ export interface Score {
   runs_used: number;
   replanned: boolean;
 }
+
+/** The state a Freight projection predicts for the end of one hour: where every car stands and how far each order is delivered. */
+export interface ProjectedState { hour: number; cars: Car[]; orders: OrderState[] }
+
+/** Why a Freight job cannot work in the projection: a failed precondition, or an engine with no time to be there. */
+export type JobProblem = { type: "impossible"; reason: FailReason } | { type: "elsewhere" };
+
+/** Freight's projection of its own jobs (assuming every engine is where its jobs need it). */
+export interface FreightProjection {
+  start: ProjectedState;
+  /** The end of each hour from `map.start_hour` to 24, index 0 being the start hour. */
+  hours: ProjectedState[];
+  warnings: { job: number; problem: JobProblem }[];
+  /** The hour an engine's last job at a station is done: the earliest hour it may leave. */
+  ready: { engine: EngineId; station: StationId; hour: number }[];
+}
+
+/** One stay of an engine in Routing's projection: `depart` is `null` for the last stay. */
+export interface Stay { station: StationId; arrive: number; depart: number | null }
+
+/** Why a Routing trip is suspicious: it enters a closed track, or shares a track with another trip. */
+export type TripProblem = { type: "closed"; until: number } | { type: "shares_track"; engine: EngineId; until: number };
+
+/** Routing's projection of its own trips. */
+export interface RoutingProjection {
+  engines: Record<EngineId, Stay[]>;
+  warnings: { engine: EngineId; trip: number; problem: TripProblem }[];
+}
+
+/** The viewer's own notes with the projection of them; the partner's notes never reach the client. */
+export type RoleNotes =
+  | { type: "freight"; jobs: Job[]; projection: FreightProjection }
+  | { type: "routing"; engines: Record<EngineId, Trip[]>; projection: RoutingProjection };
 
 export type Phase = "planning" | "replaying" | "scenario_done" | "finished";
 export interface Flag { me: boolean; partner: boolean }
@@ -221,7 +229,7 @@ export interface View {
   max_runs: number;
   map: GameMap;
   briefing: Briefing;
-  notes: Plan;
+  notes: RoleNotes;
   ready: Flag;
   replay_finished: Flag;
   continue: Flag;
@@ -239,25 +247,23 @@ export function stationName(map: GameMap, id: StationId): string {
   return map.stations.find((s) => s.id === id)?.name ?? id;
 }
 
-/** Formats an hour as a 12-hour clock time such as "7 am" or "3:50 pm" (hour 24 is "12 am"). */
+/**
+ * Formats a game hour as a 24-hour clock time such as "07:00" or "15:50". Every time the
+ * client shows (deadlines, departures, captions, the film clock) goes through this function.
+ * The end of the day, hour 24, reads "24:00"; later times of an overrunning day wrap to the
+ * next morning. Minutes are floored so the film clock never runs ahead of the action.
+ */
 export function clock(hour: number): string {
-  const total = Math.round(hour * 60);
-  const h = Math.floor(total / 60) % 24;
-  const m = total % 60;
-  const h12 = ((h + 11) % 12) + 1;
-  return `${h12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+  const total = Math.floor(hour * 60 + 1e-6);
+  if (total === 24 * 60) return "24:00";
+  const t = ((total % (24 * 60)) + 24 * 60) % (24 * 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
 }
 
 /** Commodities a car kind can carry: boxcars take oranges and bananas, tankers take juice. */
 export function commoditiesFor(kind: CarKind): Commodity[] {
   return kind === "boxcar" ? ["oranges", "bananas"] : ["juice"];
-}
-
-/** Formats an hour as a clock time with minutes, such as "1:00 am", for film captions and event lists. */
-export function clock12(hour: number): string {
-  const total = Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6);
-  const h = Math.floor(total / 60), m = total % 60;
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 }
 
 /** Plural-aware noun: `plural(2, "boxcar")` is "2 boxcars". */
@@ -269,24 +275,4 @@ export function describeCars(kind: CarKind, load: LoadFilter | Commodity | null,
   const noun = plural(count, kind);
   if (f.type === "empty") return noun.replace(" ", " empty ");
   return f.type === "loaded" ? `${noun} of ${f.commodity}` : noun;
-}
-
-/** Imperative English description of an op, shared by the notes editor and the narration. */
-export function describeOp(op: Op): string {
-  switch (op.type) {
-    case "couple": return `Couple ${describeCars(op.kind, op.load, op.count)}${op.load.type === "any" ? " (any)" : ""}`;
-    case "uncouple": return `Uncouple ${describeCars(op.kind, op.load, op.count)}${op.load.type === "any" ? " (any)" : ""}`;
-    case "load": return `Load ${plural(op.count, "car")} with ${op.commodity}`;
-    case "process": return `Process ${plural(op.count, "car")} at the factory`;
-    case "deliver": return `Deliver ${op.order}`;
-  }
-}
-
-/** Departure sentence of a stop card: always worded as coming after the stop's steps. */
-export function describeDepart(depart: Depart): string {
-  switch (depart.type) {
-    case "immediately": return "then leaves as soon as its steps are done";
-    case "at": return `then leaves at ${clock(depart.hour)} (after its steps)`;
-    case "after": return `then leaves ${depart.plus_hours} h after ${depart.engine} (after its steps)`;
-  }
 }

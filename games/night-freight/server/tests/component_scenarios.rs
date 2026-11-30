@@ -15,9 +15,11 @@
 //! Without the variable the test checks that the committed file is current.
 
 use parlando_game_sdk::{Game, Role};
-use parlando_night_freight::plan::{Depart, NoteEdit, Op, Plan, Stop};
+use parlando_night_freight::notes::{JointNotes, NoteEdit};
+use parlando_night_freight::plan::{LoadFilter, Op};
+use parlando_night_freight::world::CarKind;
 use parlando_night_freight::scenario::builtin;
-use parlando_night_freight::{Action, Analysis, Config, NightFreight, Seat};
+use parlando_night_freight::{Action, Analysis, Config, NightFreight, RoleNotes};
 use serde_json::{json, Value};
 
 /// Records the frames of a scripted session.
@@ -142,86 +144,43 @@ impl Recorder {
         self.ok(actor, Action::Edit { edit });
     }
 
-    /// Rewrites the fields a seat owns (Freight: stops and ops; Routing:
-    /// stops and departures) so its notes cover `target`.
-    fn write(&mut self, actor: Role, seat: Seat, target: &Plan) {
-        let current = if actor == Role::A {
-            self.game.view_a().notes
-        } else {
-            self.game.view_b().notes
-        };
-        for (engine, stops) in &target.engines {
-            let have: &Vec<Stop> = &current.engines[engine];
-            let common = have
-                .iter()
-                .zip(stops)
-                .take_while(|(h, t)| h.station == t.station)
-                .count();
-            if have.len() > common {
-                self.edit(
-                    actor,
-                    NoteEdit::TruncateStops {
-                        engine: engine.clone(),
-                        from: common,
-                    },
-                );
-            }
-            for (i, stop) in stops.iter().enumerate() {
-                let existing = (i < common).then(|| &have[i]);
-                if i >= common {
-                    self.edit(
-                        actor,
-                        NoteEdit::AppendStop {
-                            engine: engine.clone(),
-                            station: stop.station.clone(),
-                        },
-                    );
-                }
-                let (old_depart, old_ops): (Depart, Vec<Op>) = match existing {
-                    Some(s) => (s.depart.clone(), s.ops.clone()),
-                    None => (Depart::Immediately, vec![]),
-                };
-                if seat == Seat::Routing && stop.depart != old_depart {
-                    self.edit(
-                        actor,
-                        NoteEdit::SetDepart {
-                            engine: engine.clone(),
-                            stop: i,
-                            depart: stop.depart.clone(),
-                        },
-                    );
-                }
-                if seat == Seat::Freight && stop.ops != old_ops {
-                    for _ in 0..old_ops.len() {
+    /// Rewrites a role's own half of the notes so that it equals `target`.
+    fn write(&mut self, actor: Role, target: &JointNotes) {
+        let current = if actor == Role::A { self.game.view_a().notes } else { self.game.view_b().notes };
+        match current {
+            RoleNotes::Freight { jobs, .. } => {
+                if jobs != target.freight.jobs {
+                    for _ in 0..jobs.len() {
+                        self.edit(actor, NoteEdit::RemoveJob { index: 0 });
+                    }
+                    for j in &target.freight.jobs {
                         self.edit(
                             actor,
-                            NoteEdit::RemoveOp {
-                                engine: engine.clone(),
-                                stop: i,
-                                index: 0,
-                            },
+                            NoteEdit::AddJob { engine: j.engine.clone(), station: j.station.clone(), hour: j.hour, op: j.op.clone() },
                         );
                     }
-                    for (j, op) in stop.ops.iter().enumerate() {
-                        self.edit(
-                            actor,
-                            NoteEdit::InsertOp {
-                                engine: engine.clone(),
-                                stop: i,
-                                index: j,
-                                op: op.clone(),
-                            },
-                        );
+                }
+            }
+            RoleNotes::Routing { engines, .. } => {
+                for (engine, trips) in &target.routing.engines {
+                    let have = engines.get(engine).cloned().unwrap_or_default();
+                    if have != *trips {
+                        if !have.is_empty() {
+                            self.edit(actor, NoteEdit::TruncateTrips { engine: engine.clone(), from: 0 });
+                        }
+                        for t in trips {
+                            self.edit(actor, NoteEdit::AddTrip { engine: engine.clone(), depart: t.depart, to: t.to.clone() });
+                        }
                     }
                 }
             }
         }
     }
 
-    /// Both roles write their half of the plan and declare ready.
-    fn run(&mut self, plan: &Plan) {
-        self.write(Role::A, Seat::Freight, plan);
-        self.write(Role::B, Seat::Routing, plan);
+    /// Both roles write their half of the notes and declare ready.
+    fn run(&mut self, notes: &JointNotes) {
+        self.write(Role::A, notes);
+        self.write(Role::B, notes);
         self.ok(Role::A, Action::SetReady { ready: true });
         self.ok(Role::B, Action::SetReady { ready: true });
     }
@@ -239,62 +198,38 @@ fn tutorial_session() -> Value {
     let (mut r, initial) = Recorder::new(json!({"scenarios": ["tutorial"]}), 1);
     r.step(Role::B, Action::ReplayFinished, Some("wrong_phase"), false);
     r.step(Role::A, Action::Continue, Some("wrong_phase"), false);
-    let append = |station: &str| NoteEdit::AppendStop {
-        engine: "E1".into(),
-        station: station.into(),
+    let trip = |depart: u8, to: &str| Action::Edit { edit: NoteEdit::AddTrip { engine: "E1".into(), depart, to: to.into() } };
+    let job = |station: &str, op: Op| Action::Edit {
+        edit: NoteEdit::AddJob { engine: "E1".into(), station: station.into(), hour: 0, op },
     };
+    r.step(Role::B, trip(0, "avon"), Some("not_adjacent"), false);
+    r.step(Role::B, trip(0, "nowhere"), Some("unknown_station"), true);
+    r.step(Role::B, Action::Edit { edit: NoteEdit::RemoveJob { index: 0 } }, Some("not_your_notes"), false);
     r.step(
-        Role::B,
-        Action::Edit {
-            edit: append("avon"),
-        },
-        Some("not_adjacent"),
+        Role::A,
+        job("corning", Op::Deliver { order: "O7".into() }),
+        Some("unknown_order"),
         false,
     );
     r.step(
         Role::A,
-        Action::Edit {
-            edit: NoteEdit::TruncateStops {
-                engine: "E1".into(),
-                from: 0,
-            },
-        },
-        Some("fixed_stop"),
+        job("corning", Op::Couple { kind: CarKind::Boxcar, load: LoadFilter::Any, count: 0 }),
+        Some("invalid_count"),
         false,
     );
-    r.step(
-        Role::A,
-        Action::Edit {
-            edit: append("nowhere"),
-        },
-        Some("unknown_station"),
-        true,
-    );
-    // First attempt: couple and load at Corning, where no boxcar stands, so
-    // the run fails.
+    // First attempt: the oranges are never loaded, so the run fails.
     let naive = sc.naive_plan.clone();
-    r.write(Role::A, Seat::Freight, &naive);
-    r.write(Role::B, Seat::Routing, &naive);
+    r.write(Role::A, &naive);
+    r.write(Role::B, &naive);
     r.step(Role::A, Action::SetReady { ready: true }, None, true);
-    r.step(
-        Role::A,
-        Action::SetReady { ready: true },
-        Some("no_change"),
-        false,
-    );
+    r.step(Role::A, Action::SetReady { ready: true }, Some("no_change"), false);
     r.ok(Role::B, Action::SetReady { ready: true });
-    r.step(
-        Role::A,
-        Action::SetReady { ready: false },
-        Some("wrong_phase"),
-        true,
-    );
+    r.step(Role::A, Action::SetReady { ready: false }, Some("wrong_phase"), true);
     r.both(Action::ReplayFinished, false);
-    // Second attempt: Freight saw that the boxcar stands in Dansville's yard,
-    // so both roles rewrite the trip to fetch it first.
+    // Second attempt: Freight adds the loading.
     let reference = sc.reference_plan.clone();
-    r.write(Role::A, Seat::Freight, &reference);
-    r.write(Role::B, Seat::Routing, &reference);
+    r.write(Role::A, &reference);
+    r.write(Role::B, &reference);
     r.ok(Role::B, Action::SetReady { ready: true });
     r.ok(Role::A, Action::SetReady { ready: true });
     r.both(Action::ReplayFinished, true);
@@ -312,10 +247,10 @@ fn tutorial_session() -> Value {
 
 /// The first seed whose disruption is the engine failure.
 fn engine_failure_seed() -> u64 {
-    let sc = builtin("corning-juice").unwrap();
+    let sc = builtin("corning-juice-disrupted").unwrap();
     (0..64)
         .find(|&seed| {
-            let (mut r, _) = Recorder::new(json!({"scenarios": ["corning-juice"]}), seed);
+            let (mut r, _) = Recorder::new(json!({"scenarios": ["corning-juice-disrupted"]}), seed);
             r.run(&sc.reference_plan);
             matches!(r.game.metadata(), Some(Analysis::Run { disruption: Some(id), .. }) if id == "e2-fails")
         })
@@ -323,28 +258,23 @@ fn engine_failure_seed() -> u64 {
 }
 
 /// A session with a disruption: the reference plan succeeds, is cut short by
-/// the failure of E2, and the recorded recovery completes the day.
-fn corning_juice_session() -> Value {
-    let sc = builtin("corning-juice").unwrap();
+/// the failure of E2, and the pair replans with empty notes, which fails and
+/// spends the run budget.
+fn disruption_session() -> Value {
+    let sc = builtin("corning-juice-disrupted").unwrap();
     let seed = engine_failure_seed();
-    let (mut r, initial) = Recorder::new(json!({"scenarios": ["corning-juice"]}), seed);
+    let config = json!({"scenarios": ["corning-juice-disrupted"], "max_runs": 2});
+    let (mut r, initial) = Recorder::new(config.clone(), seed);
     r.run(&sc.reference_plan);
     r.both(Action::ReplayFinished, true);
-    let recovery = sc
-        .disruptions
-        .iter()
-        .find(|c| c.id == "e2-fails")
-        .unwrap()
-        .recovery
-        .clone()
-        .unwrap();
-    r.run(&recovery);
+    r.ok(Role::A, Action::SetReady { ready: true });
+    r.ok(Role::B, Action::SetReady { ready: true });
     r.both(Action::ReplayFinished, true);
     r.both(Action::Continue, false);
     json!({
-        "name": "Corning juice: interrupted by an engine failure, replanned and completed",
+        "name": "Corning juice with a disruption: interrupted by an engine failure, replanned and abandoned",
         "seed": seed,
-        "config": {"scenarios": ["corning-juice"]},
+        "config": config,
         "initial": initial,
         "steps": r.steps,
     })
@@ -352,7 +282,7 @@ fn corning_juice_session() -> Value {
 
 /// The complete YAML text of `scenarios.yaml`.
 fn build() -> String {
-    serde_yaml::to_string(&json!([tutorial_session(), corning_juice_session()])).unwrap()
+    serde_yaml::to_string(&json!([tutorial_session(), disruption_session()])).unwrap()
 }
 
 /// Regenerates the file with `GENERATE_SCENARIOS=1`, otherwise checks it.

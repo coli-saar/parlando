@@ -5,14 +5,15 @@ use parlando_night_freight::disruption::{
     Effect, NewOrder, Selector,
 };
 use parlando_night_freight::scenario::builtin;
-use parlando_night_freight::sim::{merge, simulate, Merged, Trace};
+use parlando_night_freight::notes::compile;
+use parlando_night_freight::sim::{simulate, Merged, Trace};
 use parlando_night_freight::world::{Commodity, World};
 
 /// The reference run of a built-in scenario.
 fn reference(id: &str) -> (World, Merged, Trace) {
     let sc = builtin(id).unwrap();
     let world = sc.world();
-    let merged = merge(&sc.reference_plan, &sc.reference_plan);
+    let merged = compile(&world, &sc.reference_plan.routing, &sc.reference_plan.freight);
     let full = simulate(&world, &merged.plan, &merged.unreached);
     (world, merged, full)
 }
@@ -30,8 +31,8 @@ fn candidate(id: &str, hour: u8, effect: Effect) -> Candidate {
 /// a scenario can be selected.
 #[test]
 fn selection_depends_on_the_seed() {
-    let (world, merged, full) = reference("bath-bananas");
-    let sc = builtin("bath-bananas").unwrap();
+    let (world, merged, full) = reference("bath-bananas-disrupted");
+    let sc = builtin("bath-bananas-disrupted").unwrap();
     let mut seen = std::collections::BTreeSet::new();
     for seed in 0..40 {
         let a = plan_disruption(&world, &merged, full.end_hour, &sc.disruptions, seed, 1).unwrap();
@@ -45,7 +46,7 @@ fn selection_depends_on_the_seed() {
 /// `MostLoadedEngine` resolves against the cars pulled at the disruption hour.
 #[test]
 fn most_loaded_engine_selector() {
-    let (world, merged, full) = reference("bath-bananas");
+    let (world, merged, full) = reference("bath-bananas-disrupted");
     let c = candidate(
         "x",
         10,
@@ -79,7 +80,7 @@ fn most_loaded_engine_selector() {
 /// and breaks ties lexicographically.
 #[test]
 fn busiest_remaining_edge_selector() {
-    let (world, merged, full) = reference("bath-bananas");
+    let (world, merged, full) = reference("bath-bananas-disrupted");
     let c = candidate(
         "x",
         7,
@@ -109,7 +110,7 @@ fn busiest_remaining_edge_selector() {
 /// A direct closure of a bridge does not apply.
 #[test]
 fn bridges_are_never_closed() {
-    let (world, merged, full) = reference("corning-juice");
+    let (world, merged, full) = reference("corning-juice-disrupted");
     let c = candidate(
         "x",
         3,
@@ -126,7 +127,7 @@ fn bridges_are_never_closed() {
 /// inside the run.
 #[test]
 fn only_breaking_candidates_qualify() {
-    let (world, merged, full) = reference("corning-juice");
+    let (world, merged, full) = reference("corning-juice-disrupted");
     // The spare engine failing breaks nothing.
     let spare = candidate(
         "spare",
@@ -155,7 +156,7 @@ fn only_breaking_candidates_qualify() {
 /// A late order adds an order for Freight only, with deadline changes.
 #[test]
 fn late_order_with_deadline_changes() {
-    let (world, merged, full) = reference("corning-juice");
+    let (world, merged, full) = reference("corning-juice-disrupted");
     let c = candidate(
         "x",
         8,

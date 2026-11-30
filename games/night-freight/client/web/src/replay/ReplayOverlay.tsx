@@ -8,7 +8,7 @@
  */
 import type { Geography } from "../scene/geography";
 import type { GameMap, LastRun } from "../game";
-import { clock12, stationName } from "../game";
+import { clock, stationName } from "../game";
 import { EventsList } from "./EventsList";
 import type { ReplayView } from "./player";
 
@@ -52,7 +52,7 @@ export function ReplayOverlay({ view, geo, map, run, onBack }: { view: ReplayVie
           {view.orders.map((o) => (
             <div key={o.id} className={`nf-order nf-order-${o.status}`}>
               <span className="nf-tick" aria-hidden="true">{o.status === "met" ? "✓" : o.status === "missed" ? "✗" : "○"}</span>
-              <span>{o.id}: {o.count} car{o.count > 1 ? "s" : ""} of {o.commodity} to {stationName(map, o.to)} by {clock12(o.deadline)}</span>
+              <span>{o.id}: {o.count} car{o.count > 1 ? "s" : ""} of {o.commodity} to {stationName(map, o.to)} by {clock(o.deadline)}</span>
             </div>
           ))}
         </div>
@@ -77,9 +77,8 @@ export function ReplayOverlay({ view, geo, map, run, onBack }: { view: ReplayVie
           <div className={`nf-caption nf-tone-${view.tone}${view.caption || view.fast ? "" : " nf-caption-empty"}`}>
             {view.fast && <div className="nf-ff" aria-label="Fast-forward">fast-forward ▸▸</div>}
             {view.caption && <div>{view.caption}</div>}
-            {view.note && <div className="nf-caption-note">{view.note}</div>}
           </div>
-          <div className={`nf-clock${view.fast ? " nf-clock-fast" : ""}`}>{clock12(view.clockHour)}{view.fast && <span aria-hidden="true"> ▸▸</span>}</div>
+          <div className={`nf-clock${view.fast ? " nf-clock-fast" : ""}`}>{clock(view.clockHour)}{view.fast && <span aria-hidden="true"> ▸▸</span>}</div>
         </div>
       </div>
     </div>

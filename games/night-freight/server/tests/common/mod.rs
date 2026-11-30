@@ -40,8 +40,8 @@ cars:
   - { id: 5, kind: boxcar, at: b, load: oranges }
 orders:
   - { id: O1, commodity: bananas, count: 1, to: c, deadline: 10 }
-naive_plan: { engines: {} }
-reference_plan: { engines: {} }
+naive_plan: {}
+reference_plan: {}
 "#;
 
 /// The laboratory scenario.
@@ -54,13 +54,17 @@ pub fn lab_world() -> World {
     lab().world()
 }
 
+/// The executable plan of a scenario's reference notes.
+pub fn reference_run(sc: &Scenario) -> parlando_night_freight::sim::Merged {
+    parlando_night_freight::notes::compile(&sc.world(), &sc.reference_plan.routing, &sc.reference_plan.freight)
+}
+
 /// A stop with a departure condition and ops.
 pub fn stop(station: &str, depart: Depart, ops: Vec<Op>) -> Stop {
     Stop {
-        station: station.into(),
         depart,
         ops,
-        heard_arrival: None,
+        ..Stop::at(station)
     }
 }
 

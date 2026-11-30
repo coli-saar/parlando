@@ -247,6 +247,7 @@ pub(super) async fn finalize_interrupted_sessions(state: &Arc<AppState>) -> Resu
         &state.context.installation.store,
         &state.experiment_id,
         &state.context.config,
+        "server_restart",
     )
     .await
 }
@@ -256,6 +257,7 @@ pub(super) async fn finalize_interrupted_experiment(
     store: &crate::storage::SqliteExperimentStore,
     experiment_id: &str,
     config: &super::ExperimentConfig,
+    reason: &str,
 ) -> Result<()> {
     let sessions = store.interrupted_sessions(experiment_id).await?;
     for (session_id, started) in sessions {
@@ -274,7 +276,7 @@ pub(super) async fn finalize_interrupted_experiment(
                             .then(|| prolific_handoff(config, &outcome, started))
                             .flatten(),
                         outcome,
-                        reason: "server_restart".to_string(),
+                        reason: reason.to_string(),
                         completion: None,
                         final_view: None,
                     },

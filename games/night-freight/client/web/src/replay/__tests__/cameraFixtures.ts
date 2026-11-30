@@ -48,7 +48,6 @@ function failedRun(base: View): View {
   run.success = false;
   run.orders = run.orders.map((o) => ({ ...o, delivered: 0, delivered_at: null, met: false }));
   run.actual.orders = run.orders;
-  run.divergence = { hour: 0, engine: "E1", actual: run.actual.events[0], expected: base.last_run!.actual.events[0] };
   return { ...base, last_run: run };
 }
 

@@ -116,10 +116,27 @@ export class NightFreightWorld {
     this.sound = createFreightSound();
     this.setHour(9);
     window.addEventListener("resize", this.resize);
-    this.engine.runRenderLoop(() => {
-      this.tick(this.engine.getDeltaTime() / 1000);
-      this.scene.render();
-    });
+    this.setRendering(true);
+  }
+
+  /** One frame: per-frame work, then the render. */
+  private frame = () => {
+    this.tick(this.engine.getDeltaTime() / 1000);
+    this.scene.render();
+  };
+  private rendering = false;
+
+  /**
+   * Starts or stops the render loop. The planning screen keeps the loop running for a moment
+   * after the scene is built, so every shader, shadow map and texture is ready before a film
+   * starts, and then stops it so a hidden scene costs nothing. The next `tick` clamps the
+   * time step, so resuming after a pause never makes the film jump.
+   */
+  setRendering(on: boolean): void {
+    if (on === this.rendering) return;
+    this.rendering = on;
+    if (on) this.engine.runRenderLoop(this.frame);
+    else this.engine.stopRenderLoop(this.frame);
   }
 
   /** A camera-facing text label for overview mode, scaled each frame to stay legible. */

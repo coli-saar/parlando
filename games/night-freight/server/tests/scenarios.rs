@@ -1,16 +1,20 @@
 //! Scenario authoring rules, checked for every built-in scenario: the naive
-//! plan fails, the reference plan succeeds, at least one disruption candidate
-//! breaks the reference plan, and a recorded recovery succeeds after it.
+//! plan fails and the reference plan succeeds. Shipped scenarios carry no
+//! disruptions; the disruption fixtures (copies that keep them) are checked
+//! for the rule that every candidate breaks the reference plan and has a
+//! recorded recovery that succeeds.
 
 use parlando_night_freight::disruption::plan_candidate;
-use parlando_night_freight::scenario::{builtin, Scenario, BUILTIN_IDS};
-use parlando_night_freight::sim::{merge, simulate, EventKind, Trace};
+use parlando_night_freight::notes::{compile, JointNotes};
+use parlando_night_freight::scenario::{builtin, Scenario, BUILTIN_IDS, DISRUPTION_FIXTURE_IDS};
+use parlando_night_freight::sim::{simulate, EventKind, Trace};
 
-/// Runs a plan the way the joint run does when both players wrote the same notes.
-fn run(scenario: &Scenario, plan: &parlando_night_freight::plan::Plan) -> Trace {
-    let merged = merge(plan, plan);
-    assert!(merged.unreached.is_empty(), "plan has unreached ops");
-    simulate(&scenario.world(), &merged.plan, &merged.unreached)
+/// Runs a pair of notes the way the joint run does.
+fn run(scenario: &Scenario, notes: &JointNotes) -> Trace {
+    let world = scenario.world();
+    let merged = compile(&world, &notes.routing, &notes.freight);
+    assert!(merged.unreached.is_empty(), "notes have unreached jobs: {:?}", merged.unreached);
+    simulate(&world, &merged.plan, &merged.unreached)
 }
 
 /// Summarizes a trace for assertion messages.
@@ -51,14 +55,22 @@ fn reference_plans_succeed() {
     }
 }
 
-/// Scored scenarios have a candidate that breaks the reference plan, and every
-/// candidate that does so has a recorded recovery that succeeds.
+/// Shipped scenarios carry no disruptions (they are deferred experiment material).
+#[test]
+fn shipped_scenarios_have_no_disruptions() {
+    for id in BUILTIN_IDS {
+        assert!(builtin(id).unwrap().disruptions.is_empty(), "{id}");
+    }
+}
+
+/// Every candidate of a disruption fixture breaks the reference plan and has a
+/// recorded recovery that succeeds.
 #[test]
 fn disruptions_break_the_reference_and_recoveries_succeed() {
-    for id in BUILTIN_IDS {
+    for id in DISRUPTION_FIXTURE_IDS {
         let scenario = builtin(id).unwrap();
         let world = scenario.world();
-        let merged = merge(&scenario.reference_plan, &scenario.reference_plan);
+        let merged = compile(&world, &scenario.reference_plan.routing, &scenario.reference_plan.freight);
         let full = simulate(&world, &merged.plan, &merged.unreached);
         let mut breaking = 0;
         for candidate in &scenario.disruptions {
@@ -79,19 +91,12 @@ fn disruptions_break_the_reference_and_recoveries_succeed() {
                 describe(&after)
             );
         }
-        if id == "tutorial" {
-            assert!(scenario.disruptions.is_empty());
-        } else {
-            assert!(
-                breaking >= 1,
-                "{id}: no candidate breaks the reference plan"
-            );
-            assert_eq!(
-                breaking,
-                scenario.disruptions.len(),
-                "{id}: every candidate should break the reference plan"
-            );
-        }
+        assert!(breaking >= 1, "{id}: no candidate breaks the reference plan");
+        assert_eq!(
+            breaking,
+            scenario.disruptions.len(),
+            "{id}: every candidate should break the reference plan"
+        );
     }
 }
 

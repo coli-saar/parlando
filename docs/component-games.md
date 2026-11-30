@@ -15,7 +15,7 @@ Build Rust games with the [Rust Game SDK](https://docs.rs/parlando-game-sdk/).
 Its `Game` trait supplies the eight payload types and session operations,
 `GameValue` derives the schema and codec for those types, and `export!`
 provides the WIT exports. For Python, the
-[Python Game SDK](https://pypi.org/project/parlando-python-sdk/) supplies
+[Python Game SDK](https://pypi.org/project/parlando-game-sdk/) supplies
 the same interface through a typed `Game` subclass and its `mechanics` adapter.
 Pass the ZIP printed by `parlando build` to `parlando check --package` to verify it with the actual host loader.
 
