@@ -1827,7 +1827,13 @@ async fn wait_health(
     loop {
         child.ensure_running()?;
         if let Ok(response) = client.get(format!("{base}{path}")).send().await {
-            if response.status().is_success() {
+            // During database migration the server reports "starting" with a success status.
+            if response.status().is_success()
+                && response
+                    .text()
+                    .await
+                    .is_ok_and(|body| body.contains("\"ok\""))
+            {
                 return Ok(());
             }
         }

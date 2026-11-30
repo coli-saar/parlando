@@ -43,11 +43,14 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore};
 
 use crate::{
     component::{LoadedGame, WasmMetering},
+    storage::{migrate_databases, MigrationProgress},
     GameMetadata,
 };
 
 const PACKAGE_CONTENT_TYPE: &str = "application/zip";
 const AGENT_PINS_FILE: &str = ".agent-pins.json";
+/// File name of each game's research database inside its `games/<id>/` directory.
+const GAME_DATABASE: &str = "game.sqlite";
 
 /// Records the exact compatible policy revision registered for each agent ID.
 type AgentPins = BTreeMap<String, String>;
@@ -157,8 +160,12 @@ pub async fn serve_configured(
 }
 
 /// Serves a deployment host on an already bound TCP listener. This allows callers to use
-/// the assigned port in public URLs. The readiness callback runs once after configuration
-/// and stored games have loaded, immediately before the server begins accepting requests.
+/// the assigned port in public URLs.
+///
+/// The host starts answering immediately. It first upgrades every game's research database to
+/// the current schema and then restores the stored games; until both finish, `/` shows a
+/// progress page, `/health` succeeds, and every other route answers `503`. The readiness
+/// callback runs once the host serves its full routes.
 pub async fn serve_on_listener(
     listener: tokio::net::TcpListener,
     options: HostOptions,
@@ -175,38 +182,61 @@ pub async fn serve_on_listener(
         .write(true)
         .open(store.join(".host.lock"))?;
     FileExt::try_lock_exclusive(&lock).context("another deployment host is using this store")?;
-    let dashboard = match admin_url {
-        Some(origin) => Some(dashboard::Dashboard::open(&store, &public_url, &origin).await?),
-        None => None,
+    let address = listener.local_addr()?;
+    let progress = Arc::new(MigrationProgress::default());
+    let startup_progress = progress.clone();
+    let startup = async move {
+        let migration_failures = migrate_game_databases(&store, &startup_progress).await?;
+        let dashboard = match admin_url {
+            Some(origin) => Some(dashboard::Dashboard::open(&store, &public_url, &origin).await?),
+            None => None,
+        };
+        let mut host = Host {
+            wasm_metering,
+            store,
+            public_url,
+            dashboard,
+            games: RwLock::new(HashMap::new()),
+            disabled: RwLock::new(BTreeMap::new()),
+            publication_lock: Mutex::new(()),
+            uploads: Arc::new(Semaphore::new(2)),
+            _store_lock: lock,
+        };
+        host.load_games(migration_failures).await?;
+        tracing::info!(%address, "started Parlando deployment host");
+        Ok(Router::new()
+            .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
+            .route("/api/hosting/packages", put(dashboard_upload))
+            .route("/api/hosting/packages/:game", put(upload))
+            .merge(dashboard::routes())
+            .fallback(dispatch)
+            .with_state(Arc::new(host)))
     };
-    let mut host = Host {
-        wasm_metering,
-        store,
-        public_url,
-        dashboard,
-        games: RwLock::new(HashMap::new()),
-        disabled: RwLock::new(BTreeMap::new()),
-        publication_lock: Mutex::new(()),
-        uploads: Arc::new(Semaphore::new(2)),
-        _store_lock: lock,
-    };
-    host.load_games().await?;
-    let router = Router::new()
-        .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
-        .route("/api/hosting/packages", put(dashboard_upload))
-        .route("/api/hosting/packages/:game", put(upload))
-        .merge(dashboard::routes())
-        .fallback(dispatch)
-        .with_state(Arc::new(host));
-    tracing::info!(address = %listener.local_addr()?, "started Parlando deployment host");
-    on_ready();
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(crate::app::termination_signal())
-    .await?;
-    Ok(())
+    crate::startup_gate::serve_after_startup(listener, progress, startup, on_ready).await
+}
+
+/// Upgrades the research database of every stored game to the current schema.
+///
+/// Returns the reason for each game whose database could not be upgraded, keyed by game ID.
+/// The host keeps such a game offline and serves every other game.
+async fn migrate_game_databases(
+    store: &Path,
+    progress: &MigrationProgress,
+) -> Result<BTreeMap<String, anyhow::Error>> {
+    let games = store.join("games");
+    let mut databases = Vec::new();
+    if games.is_dir() {
+        for entry in fs::read_dir(&games)? {
+            let entry = entry?;
+            let database = entry.path().join(GAME_DATABASE);
+            if database.is_file() {
+                let id = entry.file_name().to_string_lossy().into_owned();
+                databases.push((id, database));
+            }
+        }
+    }
+    databases.sort();
+    Ok(migrate_databases(databases, progress).await)
 }
 
 impl Host {
@@ -214,9 +244,13 @@ impl Host {
     ///
     /// A store-level inconsistency (legacy layout, invalid directory names, a missing current
     /// build) stops startup. A game whose build loads but no longer runs on this host, such as
-    /// a component compiled against an older game ABI, is disabled instead so that the host
-    /// and every other game stay available.
-    async fn load_games(&mut self) -> Result<()> {
+    /// a component compiled against an older game ABI, or whose research database could not
+    /// be upgraded (listed in `migration_failures`), is disabled instead so that the host and
+    /// every other game stay available.
+    async fn load_games(
+        &mut self,
+        mut migration_failures: BTreeMap<String, anyhow::Error>,
+    ) -> Result<()> {
         for path in [
             self.store.join("selections"),
             self.store.join("experiments"),
@@ -240,7 +274,11 @@ impl Host {
             let Some((revision, build)) = recover_build(&entry.path())? else {
                 continue;
             };
-            match self.restore_game(id, revision, build.clone()).await {
+            let restored = match migration_failures.remove(id) {
+                Some(error) => Err(error.context("upgrading the research database")),
+                None => self.restore_game(id, revision, build.clone()).await,
+            };
+            match restored {
                 Ok(game) => {
                     self.games
                         .get_mut()
@@ -248,8 +286,8 @@ impl Host {
                 }
                 Err(error) => {
                     // Store-relative paths keep the dashboard message readable.
-                    let error = format!("{error:#}")
-                        .replace(&format!("{}/", self.store.display()), "");
+                    let error =
+                        format!("{error:#}").replace(&format!("{}/", self.store.display()), "");
                     tracing::error!(game = id, %error, "disabled hosted game that failed to restore");
                     let manifest = PackageManifest::read(&build).ok();
                     self.disabled.get_mut().insert(
@@ -359,7 +397,7 @@ impl Host {
         let game_directory = self.game_directory(id);
         fs::create_dir_all(&game_directory)?;
         File::open(self.store.join("games"))?.sync_all()?;
-        let database = game_directory.join("game.sqlite");
+        let database = game_directory.join(GAME_DATABASE);
         let database = database
             .to_str()
             .context("hosted database path is not UTF-8")?;
@@ -604,7 +642,11 @@ async fn install_agent(
         return Ok(Json(receipt));
     }
     require_idle(current).await?;
-    current.runtime.end_unfinished_sessions("game_replaced").await.map_err(internal)?;
+    current
+        .runtime
+        .end_unfinished_sessions("game_replaced")
+        .await
+        .map_err(internal)?;
     pins.insert(agent, receipt.revision.clone());
     let package = Arc::new(package);
     let replacement = host
@@ -898,4 +940,58 @@ fn internal(error: impl std::fmt::Display) -> (StatusCode, String) {
         StatusCode::INTERNAL_SERVER_ERROR,
         "deployment host request failed".to_owned(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Creates a game research database stamped with `version`.
+    async fn game_database(store: &Path, id: &str, version: i64) {
+        let directory = store.join("games").join(id);
+        fs::create_dir_all(&directory).unwrap();
+        let url = format!("sqlite:///{}", directory.join(GAME_DATABASE).display());
+        drop(
+            crate::storage::SqliteExperimentStore::connect(&url)
+                .await
+                .unwrap(),
+        );
+        let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::query("update schema_migrations set version = ?")
+            .bind(version)
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+    }
+
+    /// Every stored game's database is upgraded; a database that cannot be upgraded is
+    /// reported under its game ID without preventing the others from being upgraded.
+    #[tokio::test]
+    async fn host_startup_migrates_every_game_database() {
+        let store = tempfile::tempdir().unwrap();
+        game_database(store.path(), "older", 17).await;
+        game_database(store.path(), "current", 18).await;
+        game_database(store.path(), "newer", 99).await;
+        fs::create_dir_all(store.path().join("games").join("without-database")).unwrap();
+
+        let progress = MigrationProgress::default();
+        let failures = migrate_game_databases(store.path(), &progress)
+            .await
+            .unwrap();
+        assert_eq!(failures.keys().collect::<Vec<_>>(), vec!["newer"]);
+        let snapshot = progress.snapshot();
+        assert_eq!((snapshot.databases_total, snapshot.databases_done), (1, 1));
+        let url = format!(
+            "sqlite:///{}",
+            store
+                .path()
+                .join("games/older")
+                .join(GAME_DATABASE)
+                .display()
+        );
+        crate::storage::SqliteExperimentStore::connect(&url)
+            .await
+            .unwrap();
+    }
 }

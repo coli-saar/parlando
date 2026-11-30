@@ -43,8 +43,15 @@ impl TestHost {
         timeout(HOST_OPERATION_TIMEOUT, async {
             loop {
                 assert!(!task.is_finished(), "deployment host failed to start");
-                if client.get(format!("{origin}/health")).send().await.is_ok() {
-                    break;
+                // The host answers health checks with "starting" while it migrates databases.
+                if let Ok(response) = client.get(format!("{origin}/health")).send().await {
+                    if response
+                        .text()
+                        .await
+                        .is_ok_and(|body| body.contains("\"ok\""))
+                    {
+                        break;
+                    }
                 }
                 time::sleep(Duration::from_millis(20)).await;
             }
@@ -1100,7 +1107,10 @@ async fn deployment_disables_unloadable_games_at_startup() {
     assert_eq!(disabled["name"], "Tiny broken");
     assert_eq!(disabled["version"], "1.0.0");
     assert!(
-        disabled["error"].as_str().unwrap().contains("invalid game component"),
+        disabled["error"]
+            .as_str()
+            .unwrap()
+            .contains("invalid game component"),
         "{disabled}"
     );
     assert_eq!(games[1]["id"], "healthy");

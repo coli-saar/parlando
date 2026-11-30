@@ -17,12 +17,12 @@
 
   ;; The loader calls describe on a disposable instance. A session must start fresh.
   (global $described (mut i32) (i32.const 0))
-  (data (i32.const 512) "{\"config\":{\"type\":\"null\"},\"action\":{\"type\":\"struct\",\"value\":[{\"name\":\"try\",\"schema\":{\"type\":\"bool\"}}]},\"view_a\":{\"type\":\"struct\",\"value\":[{\"name\":\"A\",\"schema\":{\"type\":\"u64\"}}]},\"view_b\":{\"type\":\"struct\",\"value\":[{\"name\":\"B\",\"schema\":{\"type\":\"u64\"}}]},\"completion\":{\"type\":\"bool\"},\"metadata\":{\"type\":\"struct\",\"value\":[{\"name\":\"sum\",\"schema\":{\"type\":\"u64\"}}]}}")
-  (func (export "parlando:game/mechanics@4.0.0#describe") (result i32)
+  (data (i32.const 512) "{\"config\":{\"type\":\"null\"},\"action\":{\"type\":\"struct\",\"value\":[{\"name\":\"try\",\"schema\":{\"type\":\"bool\"}}]},\"view_a\":{\"type\":\"struct\",\"value\":[{\"name\":\"A\",\"schema\":{\"type\":\"u64\"}}]},\"view_b\":{\"type\":\"struct\",\"value\":[{\"name\":\"B\",\"schema\":{\"type\":\"u64\"}}]},\"observation_a\":{\"type\":\"null\"},\"observation_b\":{\"type\":\"null\"},\"completion\":{\"type\":\"bool\"},\"metadata\":{\"type\":\"struct\",\"value\":[{\"name\":\"sum\",\"schema\":{\"type\":\"u64\"}}]}}")
+  (func (export "parlando:game/mechanics@5.0.0#describe") (result i32)
     (if (global.get $described) (then unreachable))
     (global.set $described (i32.const 1))
     (i32.store (i32.const 96) (i32.const 512))
-    (i32.store (i32.const 100) (i32.const 358))
+    (i32.store (i32.const 100) (i32.const 422))
     (i32.const 96))
 
   ;; Allocate aligned canonical input buffers in this small test instance.
@@ -64,7 +64,7 @@
     (i32.const 128))
 
   ;; Validate canonical input bytes for the MessagePack nil configuration.
-  (func (export "parlando:game/mechanics@4.0.0#init")
+  (func (export "parlando:game/mechanics@5.0.0#init")
     (param $config i32) (param $len i32) (param i64) (result i32)
     (if (global.get $described) (then unreachable))
     (if (i32.ne (local.get $len) (i32.const 1)) (then unreachable))
@@ -72,15 +72,17 @@
     (global.set $played (i32.const 0))
     (call $frame))
 
-  ;; The only emitted checkpoint is the terminal flag.
-  (func (export "parlando:game/mechanics@4.0.0#restore")
+  ;; The only emitted checkpoint is the terminal flag. Address 256 stays zero: result ok.
+  (func (export "parlando:game/mechanics@5.0.0#restore")
     (param $checkpoint i32) (param $len i32) (result i32)
     (if (i32.ne (local.get $len) (i32.const 1)) (then unreachable))
     (global.set $played (i32.load8_u (local.get $checkpoint)))
-    (i32.const 192))
+    (i32.const 256))
 
   ;; The compact action [true], publicly named {"try":true}, ends the session once.
-  (func (export "parlando:game/mechanics@4.0.0#step")
+  ;; An accepted step returns a transition: the frame at 132..184, then two absent
+  ;; observations whose option tags sit at 184 and 196.
+  (func (export "parlando:game/mechanics@5.0.0#step")
     (param i32) (param $action i32) (param $len i32) (result i32)
     (if (i32.ne (local.get $len) (i32.const 2)) (then unreachable))
     (if (i32.ne (i32.load16_u (local.get $action)) (i32.const 0xc391)) (then unreachable))
@@ -92,5 +94,8 @@
         (i32.const 128))
       (else
         (global.set $played (i32.const 1))
-        (call $frame))))
+        (drop (call $frame))
+        (i32.store8 (i32.const 184) (i32.const 0))
+        (i32.store8 (i32.const 196) (i32.const 0))
+        (i32.const 128))))
 )

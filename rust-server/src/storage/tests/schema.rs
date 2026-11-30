@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeMap;
 
 /// Confirms the schema contains both evaluation data and the isolated credential table.
 #[tokio::test]
@@ -86,34 +87,230 @@ async fn sqlite_admin_setup_is_atomic_and_persistent() {
     assert_eq!(reopened.admin_credential().await.unwrap(), Some(credential));
 }
 
-/// Rejects a database stamped below the deliberately supported schema baseline.
-#[tokio::test]
-async fn sqlite_rejects_prebaseline_schema_versions() {
-    let temp = tempdir().expect("tempdir");
-    let database_url = format!(
-        "sqlite:///{}",
-        temp.path().join("prebaseline.sqlite").display()
-    );
-    let store = SqliteExperimentStore::connect(&database_url).await.unwrap();
+/// Columns that store participant results, each with the filter that selects result rows.
+const RESULT_COLUMNS: [(&str, &str); 3] = [
+    ("session_participants", "terminal_result_json"),
+    ("sessions", "session_end_json"),
+    ("session_events", "payload_json"),
+];
+
+/// Replaces the stored schema version, as a database written by another release would have it.
+async fn stamp_schema_version(pool: &SqlitePool, version: i64) {
     sqlx::query("delete from schema_migrations")
-        .execute(&store.pool)
+        .execute(pool)
         .await
         .unwrap();
-    sqlx::query("insert into schema_migrations (version, applied_at) values (10, ?)")
+    sqlx::query("insert into schema_migrations (version, applied_at) values (?, ?)")
+        .bind(version)
         .bind(now_iso())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Counts result rows whose JSON still contains `key`.
+async fn rows_containing(pool: &SqlitePool, key: &str) -> i64 {
+    let mut total = 0;
+    for (table, column) in RESULT_COLUMNS {
+        total += sqlx::query_scalar::<_, i64>(&format!(
+            "select count(*) from {table} where instr({column}, ?) > 0"
+        ))
+        .bind(format!("\"{key}\""))
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    }
+    total
+}
+
+/// Writes one ended session whose results use the schema-17 key `final_observation`.
+async fn write_schema_17_session(store: &SqliteExperimentStore) {
+    let session_id = running_test_session(store, "legacy").await;
+    let participant_id = store
+        .upsert_participant(ParticipantRecord {
+            experiment_id: "legacy".to_string(),
+            participant_kind: "human".to_string(),
+            identity_provider: "direct".to_string(),
+            external_id: None,
+            metadata: Value::Null,
+        })
+        .await
+        .unwrap();
+    store
+        .add_session_participant(SessionParticipantRecord {
+            experiment_id: "legacy".to_string(),
+            session_id,
+            participant_id,
+            participant_session_id: "legacy-handle".to_string(),
+            role: "A".to_string(),
+            connection_status: "connected".to_string(),
+        })
+        .await
+        .unwrap();
+    let end = SessionEnd {
+        cause: SessionEndCause::IdleTimedOut,
+        completion: None,
+        participant_results: HashMap::from([(
+            "A".to_string(),
+            ParticipantResult {
+                outcome: crate::protocol::ParticipantOutcomeKind::IdleLimitReached,
+                reason: "idle_timeout".to_string(),
+                completion: None,
+                final_view: Some(json!({"turn": 4, "final_view_note": "game data"})),
+                handoff: None,
+            },
+        )]),
+    };
+    store
+        .end_session(
+            SessionEventRecord {
+                experiment_id: "legacy".to_string(),
+                session_id,
+                event_type: "session_ended".to_string(),
+                actor_participant_id: None,
+                actor_role: None,
+                payload: serde_json::to_value(&end).unwrap(),
+                game_state: None,
+            },
+            end,
+        )
+        .await
+        .unwrap();
+    for (table, column) in RESULT_COLUMNS {
+        sqlx::query(&format!(
+            "update {table} set {column} = replace({column}, '\"final_view\"', '\"final_observation\"')"
+        ))
         .execute(&store.pool)
         .await
         .unwrap();
+    }
+    stamp_schema_version(&store.pool, 17).await;
+}
+
+/// A schema-17 database is backed up, upgraded to the current version in place, and then
+/// opens normally with every stored participant result readable under its new key.
+#[tokio::test]
+async fn startup_migration_upgrades_schema_17_with_a_backup() {
+    let temp = tempdir().expect("tempdir");
+    let path = temp.path().join("research.sqlite");
+    let database_url = format!("sqlite:///{}", path.display());
+    let store = SqliteExperimentStore::connect(&database_url).await.unwrap();
+    write_schema_17_session(&store).await;
+    assert_eq!(rows_containing(&store.pool, "final_observation").await, 3);
     store.pool.close().await;
 
     let error = match SqliteExperimentStore::connect(&database_url).await {
-        Ok(_) => panic!("pre-baseline schema should fail"),
+        Ok(_) => panic!("an outdated schema must not open without migration"),
         Err(error) => error,
     };
     assert!(error
         .to_string()
-        .contains("schema version 10 is unsupported"));
-    assert!(error.to_string().contains("convert it explicitly"));
+        .contains("schema version 17 is not the current version 18"));
+
+    let progress = MigrationProgress::default();
+    migrate_database_url(&database_url, &progress)
+        .await
+        .unwrap();
+    let snapshot = progress.snapshot();
+    assert_eq!((snapshot.databases_total, snapshot.databases_done), (1, 1));
+    assert_eq!(snapshot.fraction, 1.0);
+
+    let store = SqliteExperimentStore::connect(&database_url).await.unwrap();
+    assert_eq!(rows_containing(&store.pool, "final_observation").await, 0);
+    assert_eq!(rows_containing(&store.pool, "final_view").await, 3);
+    let recovered = store
+        .terminal_participant_state("legacy", "legacy-handle")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        recovered.result.final_view,
+        Some(json!({"turn": 4, "final_view_note": "game data"}))
+    );
+    let versions =
+        sqlx::query_scalar::<_, i64>("select version from schema_migrations order by version")
+            .fetch_all(&store.pool)
+            .await
+            .unwrap();
+    assert_eq!(versions, vec![17, 18]);
+    store.pool.close().await;
+
+    let backups: Vec<_> = std::fs::read_dir(temp.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("research.schema17-backup-")
+        })
+        .collect();
+    assert_eq!(backups.len(), 1);
+    let backup = SqlitePool::connect(&format!("sqlite:///{}", backups[0].display()))
+        .await
+        .unwrap();
+    let backup_version = sqlx::query_scalar::<_, i64>("select max(version) from schema_migrations")
+        .fetch_one(&backup)
+        .await
+        .unwrap();
+    assert_eq!(backup_version, 17);
+    assert_eq!(rows_containing(&backup, "final_observation").await, 3);
+    backup.close().await;
+
+    // A current database needs no work and receives no further backup.
+    migrate_database_url(&database_url, &MigrationProgress::default())
+        .await
+        .unwrap();
+    let files = std::fs::read_dir(temp.path()).unwrap().count();
+    assert!(files <= 4, "unexpected extra files after a no-op migration");
+}
+
+/// Databases that cannot be upgraded are reported individually, and the others are upgraded.
+#[tokio::test]
+async fn startup_migration_reports_each_unupgradable_database() {
+    let temp = tempdir().expect("tempdir");
+    let mut databases = Vec::new();
+    for (label, version) in [("current-minus-one", 17), ("newer", 99), ("ancient", 10)] {
+        let path = temp.path().join(format!("{label}.sqlite"));
+        let store = SqliteExperimentStore::connect(&format!("sqlite:///{}", path.display()))
+            .await
+            .unwrap();
+        stamp_schema_version(&store.pool, version).await;
+        store.pool.close().await;
+        databases.push((label.to_string(), path));
+    }
+    let foreign = temp.path().join("foreign.sqlite");
+    std::fs::File::create(&foreign).unwrap();
+    let pool = SqlitePool::connect(&format!("sqlite:///{}", foreign.display()))
+        .await
+        .unwrap();
+    sqlx::query("create table existing_data (value text not null)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    databases.push(("foreign".to_string(), foreign));
+    databases.push(("missing".to_string(), temp.path().join("missing.sqlite")));
+
+    let failures = migrate_databases(databases, &MigrationProgress::default()).await;
+    let messages: BTreeMap<_, _> = failures
+        .iter()
+        .map(|(label, error)| (label.as_str(), error.to_string()))
+        .collect();
+    assert_eq!(
+        messages.keys().copied().collect::<Vec<_>>(),
+        vec!["ancient", "foreign", "newer"]
+    );
+    assert!(messages["ancient"].contains("older than version 17"));
+    assert!(messages["newer"].contains("newer than version 18"));
+    assert!(messages["foreign"].contains("no Parlando schema version"));
+    assert!(!temp.path().join("missing.sqlite").exists());
+    SqliteExperimentStore::connect(&format!(
+        "sqlite:///{}",
+        temp.path().join("current-minus-one.sqlite").display()
+    ))
+    .await
+    .unwrap();
 }
 
 /// Rejects an existing unversioned database before adding any Parlando tables.

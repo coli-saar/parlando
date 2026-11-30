@@ -20,6 +20,7 @@ mod remote_agent;
 mod runtime_limits;
 mod server;
 mod session_log;
+mod startup_gate;
 mod storage;
 #[cfg(feature = "stress-tui")]
 mod stress_dashboard;

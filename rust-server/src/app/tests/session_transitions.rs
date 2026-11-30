@@ -911,12 +911,10 @@ async fn reconnect_within_grace_after_idle_deadline_returns_ended_room() {
 async fn unfinished_sessions_are_ended_for_a_replacement() {
     let (config, _directory) = sqlite_config();
     let database_url = config.database.url.clone();
-    let (service, state) = super::super::routing::build_router_with_state(
-        live_game(),
-        counter_config(config, false),
-    )
-    .await
-    .unwrap();
+    let (service, state) =
+        super::super::routing::build_router_with_state(live_game(), counter_config(config, false))
+            .await
+            .unwrap();
     let router = TestRouter::new(service);
     authenticate_test_admin(router.clone()).await.unwrap();
     let (status, _) = admin_json_request(
@@ -949,5 +947,8 @@ async fn unfinished_sessions_are_ended_for_a_replacement() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(recorded, 1, "the end of the session records why it was ended");
+    assert_eq!(
+        recorded, 1,
+        "the end of the session records why it was ended"
+    );
 }
