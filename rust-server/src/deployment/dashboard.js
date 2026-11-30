@@ -220,6 +220,37 @@ function gameRows(game, uploaded) {
   return [parent, ...children];
 }
 
+// Shows a game the host could not restore: a warning, its stored identity without a dashboard
+// link, and the restore error. The host keeps it offline until a compatible package replaces it.
+function disabledGameRows(game) {
+  const warning = document.createElement("span");
+  warning.className = "game-warning";
+  warning.textContent = "⚠";
+  warning.title = "This game could not be loaded";
+  warning.setAttribute("role", "img");
+  warning.setAttribute("aria-label", "Warning: this game could not be loaded");
+
+  const name = document.createElement("span");
+  name.className = "disabled-name";
+  name.textContent = game.name ?? game.id;
+  const identity = document.createElement("div");
+  identity.className = "game-identity";
+  identity.append(warning, stacked(name, game.id));
+  const parent = row([identity, stacked(game.version ?? "—", "Disabled")]);
+  parent.className = "game-row disabled-game";
+
+  const message = document.createElement("tr");
+  message.className = "game-error";
+  const cell = message.insertCell();
+  cell.colSpan = 2;
+  const text = document.createElement("p");
+  text.textContent = "This game could not be loaded and is offline. Deploy a compatible package to restore it.";
+  const detail = document.createElement("code");
+  detail.textContent = game.error;
+  cell.append(text, detail);
+  return [parent, message];
+}
+
 // Loads the currently deployed package for each game.
 async function refreshGames() {
   const sequence = ++state.gamesRequest;
@@ -229,10 +260,11 @@ async function refreshGames() {
   state.uploadedAgent = null;
   const table = byId("game-list");
   for (const group of Array.from(table.tBodies)) group.remove();
-  for (const game of games) {
+  for (const entry of games) {
+    const game = entry.disabled ?? entry;
     const group = table.createTBody();
-    group.setAttribute("aria-label", game.name);
-    group.append(...gameRows(game, uploaded));
+    group.setAttribute("aria-label", game.name ?? game.id);
+    group.append(...(entry.disabled ? disabledGameRows(game) : gameRows(game, uploaded)));
   }
   if (!games.length) emptyTable(table.createTBody(), 2, "No games have been deployed.");
   const revealed = table.querySelector(".uploaded-agent");

@@ -69,6 +69,16 @@ struct HostedAgent {
     revision: String,
 }
 
+/// Describes a stored game that the host keeps offline because its build failed to restore.
+/// The name and version come from the stored manifest when it is still readable.
+#[derive(Serialize)]
+struct DisabledGame {
+    id: String,
+    name: Option<String>,
+    version: Option<semver::Version>,
+    error: String,
+}
+
 /// Owns the current runtime for one deployed game.
 struct HostedGame {
     deployment: Deployment,
@@ -103,6 +113,10 @@ struct Host {
     public_url: String,
     dashboard: Option<dashboard::Dashboard>,
     games: RwLock<HashMap<String, Arc<RwLock<HostedGame>>>>,
+    // Stored games whose committed build failed to restore at startup, with the reason.
+    // They stay offline, keep their package and research data, and return to service when
+    // an upload of the same game ID installs a build this host can load.
+    disabled: RwLock<BTreeMap<String, DisabledGame>>,
     // Only upload operations insert into the game map. Requests synchronize
     // against the selected game's lock and do not need this publication lock.
     publication_lock: Mutex<()>,
@@ -171,6 +185,7 @@ pub async fn serve_on_listener(
         public_url,
         dashboard,
         games: RwLock::new(HashMap::new()),
+        disabled: RwLock::new(BTreeMap::new()),
         publication_lock: Mutex::new(()),
         uploads: Arc::new(Semaphore::new(2)),
         _store_lock: lock,
@@ -196,6 +211,11 @@ pub async fn serve_on_listener(
 
 impl Host {
     /// Restores each game's committed build before serving requests.
+    ///
+    /// A store-level inconsistency (legacy layout, invalid directory names, a missing current
+    /// build) stops startup. A game whose build loads but no longer runs on this host, such as
+    /// a component compiled against an older game ABI, is disabled instead so that the host
+    /// and every other game stay available.
     async fn load_games(&mut self) -> Result<()> {
         for path in [
             self.store.join("selections"),
@@ -220,16 +240,38 @@ impl Host {
             let Some((revision, build)) = recover_build(&entry.path())? else {
                 continue;
             };
-            let game = self
-                .build_game(id, revision, build, None)
-                .await
-                .with_context(|| format!("restoring hosted game {id}"))?;
-            game.runtime.recover_interrupted().await?;
-            self.games
-                .get_mut()
-                .insert(id.to_owned(), Arc::new(RwLock::new(game)));
+            match self.restore_game(id, revision, build.clone()).await {
+                Ok(game) => {
+                    self.games
+                        .get_mut()
+                        .insert(id.to_owned(), Arc::new(RwLock::new(game)));
+                }
+                Err(error) => {
+                    // Store-relative paths keep the dashboard message readable.
+                    let error = format!("{error:#}")
+                        .replace(&format!("{}/", self.store.display()), "");
+                    tracing::error!(game = id, %error, "disabled hosted game that failed to restore");
+                    let manifest = PackageManifest::read(&build).ok();
+                    self.disabled.get_mut().insert(
+                        id.to_owned(),
+                        DisabledGame {
+                            id: id.to_owned(),
+                            name: manifest.as_ref().map(|m| m.name().to_owned()),
+                            version: manifest.as_ref().map(|m| m.version().clone()),
+                            error,
+                        },
+                    );
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Opens one committed build and closes runs that the previous process left unfinished.
+    async fn restore_game(&self, id: &str, revision: String, build: PathBuf) -> Result<HostedGame> {
+        let game = self.build_game(id, revision, build, None).await?;
+        game.runtime.recover_interrupted().await?;
+        Ok(game)
     }
 
     /// Locates the durable game data independently of the installed build.
@@ -344,6 +386,20 @@ impl Host {
         })
     }
 
+    /// Answers a request for a game without a running build. A disabled game reports that it is
+    /// temporarily unavailable without exposing the restore error, which only signed-in
+    /// dashboard users see.
+    async fn missing_game(&self, id: &str) -> (StatusCode, String) {
+        if self.disabled.read().await.contains_key(id) {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "this game is temporarily unavailable".to_owned(),
+            )
+        } else {
+            not_found()
+        }
+    }
+
     /// Looks up the stable lock that owns dispatch and lifecycle changes for one game.
     async fn game(&self, id: &str) -> Option<Arc<RwLock<HostedGame>>> {
         self.games.read().await.get(id).cloned()
@@ -450,9 +506,15 @@ async fn install_upload(
             None => None,
         };
         if let Some(agent) = package.agent_id().map(str::to_owned) {
-            let current = existing.as_mut().ok_or_else(|| {
-                bad_request(format!("deploy game {id:?} before deploying its agents"))
-            })?;
+            let Some(current) = existing.as_mut() else {
+                return Err(bad_request(match host.disabled.read().await.get(&id) {
+                    Some(disabled) => format!(
+                        "game {id:?} is disabled ({}); deploy a compatible game package before its agents",
+                        disabled.error
+                    ),
+                    None => format!("deploy game {id:?} before deploying its agents"),
+                }));
+            };
             return install_agent(&host, current, agent, package).await;
         }
         let revision = package.revision();
@@ -501,6 +563,13 @@ async fn install_upload(
                 }
             }
             None => {
+                // A disabled game's unloadable build stays on disk until the new pointer
+                // is durable; afterwards the build is pruned like any replaced build.
+                if host.disabled.write().await.remove(&id).is_some() && durable {
+                    if let Err(error) = recover_build(&package_dir) {
+                        tracing::warn!(%error, game = id, "could not remove disabled game build");
+                    }
+                }
                 host.games
                     .write()
                     .await
@@ -615,7 +684,9 @@ async fn dispatch(State(host): State<Arc<Host>>, request: Request) -> HttpResult
         .strip_prefix('/')
         .map(|rest| rest.split_once('/').unwrap_or((rest, "")))
         .ok_or_else(not_found)?;
-    let game = host.game(id).await.ok_or_else(not_found)?;
+    let Some(game) = host.game(id).await else {
+        return Err(host.missing_game(id).await);
+    };
     if dashboard::administrator_origin_allowed(&host, &parts)
         && (tail.is_empty() || tail.starts_with("api/admin/") || tail.starts_with("admin/assets/"))
     {
@@ -671,7 +742,9 @@ async fn dispatch_participant(
     if !dashboard::participant_origin_allowed(host, &parts) {
         return Err(not_found());
     }
-    let game = host.game(game_id).await.ok_or_else(not_found)?;
+    let Some(game) = host.game(game_id).await else {
+        return Err(host.missing_game(game_id).await);
+    };
     let game = game.read().await;
     let mut request = Request::from_parts(parts, body);
     if request

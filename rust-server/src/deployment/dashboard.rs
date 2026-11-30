@@ -567,6 +567,7 @@ fn session_json(session: &DashboardSession) -> Value {
 }
 
 /// Lists the deployed games and their installed agents for a signed-in lab member.
+/// A game disabled at startup appears as `{"disabled": {id, name, version, error}}`.
 async fn index(State(host): State<Arc<Host>>, request: Request) -> HttpResult<Json<Value>> {
     let (parts, _) = request.into_parts();
     admin(&host, &parts)?.browser_session(&parts).await?;
@@ -585,6 +586,9 @@ async fn index(State(host): State<Arc<Host>>, request: Request) -> HttpResult<Js
                 "agents": game.agents,
             }),
         ));
+    }
+    for (id, disabled) in host.disabled.read().await.iter() {
+        games.push((id.clone(), json!({"disabled": disabled})));
     }
     games.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     Ok(Json(json!({
