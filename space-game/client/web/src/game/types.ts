@@ -39,8 +39,13 @@ export interface PlayerState {
   plateHeld: boolean;
 }
 
-/** Exact role-specific observation produced by the authoritative Rust game. */
+/** What a role perceives of one accepted action: the flashes it caused (`device:<id>`, `room:<id>`). */
 export interface StationObservation {
+  effects: string[];
+}
+
+/** Exact role-specific view produced by the authoritative Rust game. */
+export interface StationView {
   actions: GameAction[];
   players: Record<PlayerId, PlayerState>;
   fuses: Record<FuseColor, boolean>;
@@ -56,8 +61,6 @@ export interface StationObservation {
   pressureDrained: boolean;
   oxygenFanTripped: boolean;
   knowledge: Record<PlayerId, string[]>;
-  visualEffects: string[];
-  log: string[];
   beaconLaunched: boolean;
   role: PlayerId;
   systems: DerivedSystems;
@@ -65,7 +68,7 @@ export interface StationObservation {
 }
 
 /** Presentation alias retained inside the client; it is never an authoritative state type. */
-export type StationState = StationObservation;
+export type StationState = StationView;
 
 export interface DerivedSystems {
   pumpPowered: boolean;

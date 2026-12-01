@@ -1,8 +1,12 @@
 # Agent integration
 
-An agent controls one seat and receives the same role-private view and shared
-completion as a participant. Use the game's accepted actions and the other
-player's messages as policy inputs. Keep private policy state per session and
+An agent controls one seat and receives the same role-private view, seat
+observations and shared completion as a participant. Use the observations, the
+views and the other player's messages as policy inputs. An agent never sees an
+action, neither its own nor the partner's. It is notified after each of its own
+accepted actions, and after a partner action only when the game gave it an
+observation or its view changed. Anything an agent needs to infer from the
+partner's move must therefore come from its observation or view. Keep private policy state per session and
 use the recorded seed for reproducible choices. The game validates every
 proposed action.
 
@@ -17,7 +21,7 @@ to generate Rust types from the game's schema, including Python games. Import `R
 `parlando_game_sdk::agent`.
 
 Implement `Agent` with `#[parlando_game_sdk::agent::async_trait]` and
-declare `Config`, `Action`, `View` and `Completion`. Declare the policy ID,
+declare `Config`, `Action`, `View`, `Observation` and `Completion`. `Observation` is the game's observation type for this seat (`()` when the game gives it none). Declare the policy ID,
 name, implementation version and configuration fields in `definition`.
 The ID and name must match the agent package manifest. The implementation
 version identifies the policy. The manifest version identifies the archive
@@ -25,9 +29,10 @@ release.
 
 - Construct one fresh policy in `init(InitContext)` using the typed settings,
   assigned role and recorded seed. Use `start` to receive the initial view.
-- In `observe`, handle the optional accepted transition before the optional
-  partner message. A transition carries the actor, action and this seat's
-  resulting view. Use `LazyView<T>` only when the policy can ignore complete
+- `observe` receives a `Delivery<Self::Observation, Self::View>`. Handle the
+  optional transition before the optional partner message. A transition
+  carries this seat's optional observation and resulting view, with no actor
+  or action. Use `LazyView<T>` only when the policy can ignore complete
   views on some transitions, and call `decode()` on the branches that use them.
 - Implement `respond(RespondReason)` using `Response::action`,
   `Response::message`, `Response::action_and_message` or
@@ -86,7 +91,7 @@ parlando run experiment.yaml --package dist/last-screening-0.1.0.zip \
   --agent dist/agent-last_screening.operator-1.0.0.zip
 ```
 
-Check completed sessions, accepted and rejected actions, message order and
+Check completed sessions, the notices each seat received, accepted and rejected actions, message order and
 terminal outcomes. Use a full trace when verifying parity across native and
 WASM execution. For a live pilot, test the relevant role, dialogue and
 presentation timing in the browser. Upload the game ZIP first and the agent
@@ -99,7 +104,9 @@ See [deployment](config-deployment.md) for the package and authority workflow.
 For a policy running in an independent process, select `remote_grpc` and
 configure its endpoint and settings in the experiment. The Python service can
 use the public `parlando_agent_sdk` package. It receives transitions and
-partner messages through `observe_transition` and `observe_message`.
+partner messages through `observe_transition(observation, view)`, where
+`observation` is `None` when the game gave this seat none, and
+`observe_message`. The remote service speaks `parlando.agent.v6`.
 Use `Response.action_with_message` for a move with text, and return `None`
 to yield. Keep model-provider credentials in the agent process. Follow the
 [remote-agent guide](https://coli-saar.github.io/parlando/manual/build/agents-and-voice/)

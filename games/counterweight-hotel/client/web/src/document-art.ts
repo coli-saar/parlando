@@ -3,7 +3,7 @@ import { eastStoresFloor, type Seal } from "./game";
 /** Pick targets for the workshop plate, bridge inspection sign and house bulletin. */
 export type HotelDocument = "plate" | "route-card" | "bulletin";
 
-/** Private rescue route details present in the local guest's observation. */
+/** Private rescue route details present in the local guest's view. */
 export interface Booking {
   room: "warm" | "cool";
   partnerDestination?: number;

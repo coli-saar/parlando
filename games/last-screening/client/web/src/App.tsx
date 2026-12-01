@@ -1,11 +1,11 @@
 import { ParticipantApp } from "@coli-saar/parlando-client/react";
 import { GameView } from "./GameView";
-import type { Action, Completion, Observation } from "./game";
+import type { Action, Completion, View } from "./game";
 
 /** Provides the game surface and ending inside Parlando's participant lifecycle. */
 export function App() {
   return (
-    <ParticipantApp<Observation, Action, Completion>
+    <ParticipantApp<View, Action, Completion>
       renderGame={(snapshot) => <GameView snapshot={snapshot} />}
       renderCompletion={() => (
         <div className="screening-ending">

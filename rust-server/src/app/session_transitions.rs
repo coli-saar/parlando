@@ -104,7 +104,7 @@ pub(super) async fn expire_live_session_locked(
                         outcome,
                         reason: reason.to_string(),
                         completion: None,
-                        final_observation: Some(protocol_json(
+                        final_view: Some(protocol_json(
                             &session.state().observation(participant.role),
                         )?),
                     },
@@ -251,7 +251,7 @@ pub(super) async fn depart_session_locked(
                         outcome,
                         reason: reason.to_string(),
                         completion: None,
-                        final_observation: Some(protocol_json(
+                        final_view: Some(protocol_json(
                             &session.state().observation(participant.role),
                         )?),
                     },

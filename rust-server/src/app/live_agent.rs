@@ -81,6 +81,7 @@ async fn handle_agent_response(
             participant_session_id,
             role,
             action,
+            None,
         )
         .await?;
     }
@@ -301,23 +302,24 @@ pub(super) async fn start_agent_task(
                 let Some(observation) = incoming else {
                     break;
                 };
-                let (observed, completion) = match observation {
+                let (delivery, completion) = match observation {
                     AgentObservation::Activated => unreachable!("a session activates only once"),
                     AgentObservation::Delivery {
-                        observation,
+                        delivery,
                         completion,
-                    } => (
-                        with_callback_timeout(
-                            Duration::from_secs_f64(timeout),
-                            agent.observe(observation),
-                        )
-                        .await,
-                        completion,
-                    ),
+                    } => (delivery, completion),
                 };
-                if let Err(error) = flatten_agent_timeout(observed, "agent observe timeout") {
-                    last_error = Some(error.to_string());
-                    invalid_actions += 1;
+                let observed = delivery.is_some();
+                if let Some(delivery) = delivery {
+                    let result = with_callback_timeout(
+                        Duration::from_secs_f64(timeout),
+                        agent.observe(delivery),
+                    )
+                    .await;
+                    if let Err(error) = flatten_agent_timeout(result, "agent observe timeout") {
+                        last_error = Some(error.to_string());
+                        invalid_actions += 1;
+                    }
                 }
                 if let Some(completion) = completion {
                     let finished = with_callback_timeout(
@@ -350,7 +352,7 @@ pub(super) async fn start_agent_task(
                     .await;
                     break;
                 }
-                if !matches!(reason, Some(Reason::ActionRejected(_))) {
+                if observed && !matches!(reason, Some(Reason::ActionRejected(_))) {
                     reason = Some(Reason::AfterObservation);
                 }
             }

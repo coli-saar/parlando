@@ -1,10 +1,10 @@
-"""Exercise the typed author API against literal v4 wire fixtures."""
+"""Exercise the typed author API against literal wire fixtures."""
 
 from dataclasses import dataclass
 import json
 import unittest
 
-from parlando_game_sdk import Codec, Game, Rejection, Role, Session, U8, U64, WireError, mechanics, variant
+from parlando_game_sdk import Codec, Game, Observed, Rejection, Role, Session, U8, U64, WireError, mechanics, variant
 
 
 @variant("add")
@@ -40,7 +40,7 @@ class Values:
 Action = Add | Pass | BadView
 
 
-class Counter(Game[None, Action, int, int, int, int]):
+class Counter(Game[None, Action, int, int, str, int, int, int]):
     """Fixture owning a deterministic counter and a private compact checkpoint."""
 
     def __init__(self, count: int):
@@ -53,15 +53,19 @@ class Counter(Game[None, Action, int, int, int, int]):
         """Use the seed as the initial counter."""
         return cls(seed)
 
-    def step(self, actor: Role, action: Action) -> None:
-        """Only A can act, and successful actions publish the resulting count."""
+    def step(self, actor: Role, action: Action) -> Observed[str, int]:
+        """Only A can act; B observes every addition and A observes nothing."""
         if actor == Role.B:
             raise Rejection("wrong_actor")
         if isinstance(action, Add):
             self.count += action.amount
-        elif isinstance(action, BadView):
+            return Observed(b=action.amount)
+        if isinstance(action, Pass):
+            return Observed(a="passed")
+        if isinstance(action, BadView):
             self.count += 1
             self.broken_view = True
+        return Observed.none()
 
     def view_a(self) -> int:
         """Return the current count, except when testing a broken projection."""
@@ -184,7 +188,7 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(Rejection, "^wrong_actor$"):
             session.step(Role.B, add)
         frame = session.step(Role.A, add)
-        self.assertEqual((frame.view_a, frame.completion, frame.metadata), (b"\x0a",) * 3)
+        self.assertEqual((frame.frame.view_a, frame.frame.completion, frame.frame.metadata), (b"\x0a",) * 3)
 
     def test_recovery_after_projection_bug(self):
         """A projection error remains a trap and the last accepted checkpoint can recover."""
@@ -205,3 +209,39 @@ class SessionTests(unittest.TestCase):
     def test_export_class_can_be_defined_without_wit(self):
         """Native imports of app modules can expose Mechanics before WIT bindings exist."""
         self.assertEqual(json.loads(mechanics(Counter)().describe()), json.loads(Session(Counter).describe()))
+
+    def test_description_has_eight_schemas_in_order(self):
+        """The host description names both observation schemas between views and completion."""
+        description = json.loads(Session(Counter).describe())
+        self.assertEqual(list(description), [
+            "config", "action", "view_a", "view_b", "observation_a", "observation_b", "completion", "metadata",
+        ])
+        self.assertEqual(description["observation_a"], Codec(str).schema())
+        self.assertEqual(description["observation_b"], Codec(int).schema())
+
+    def test_transition_carries_per_role_observations(self):
+        """Observations are encoded per their own schemas, and None means absent."""
+        session = Session(Counter)
+        session.init(b"\xc0", 0)
+        codec = Codec(Action)
+        added = session.step(Role.A, codec.encode(Add(3)))
+        self.assertEqual(added.observation_a, None)
+        self.assertEqual(added.observation_b, Codec(int).encode(3))
+        self.assertEqual(added.frame.view_a, b"\x03")
+        passed = session.step(Role.A, codec.encode(Pass()))
+        self.assertEqual(passed.observation_a, Codec(str).encode("passed"))
+        self.assertIsNone(passed.observation_b)
+
+    def test_rejection_leaves_state_and_emits_no_transition(self):
+        """A rejected action raises, leaves the count unchanged, and produces no observation."""
+        session = Session(Counter)
+        session.init(b"\xc0", 5)
+        with self.assertRaisesRegex(Rejection, "^wrong_actor$"):
+            session.step(Role.B, Codec(Action).encode(Add(1)))
+        after = session.step(Role.A, Codec(Action).encode(Pass()))
+        self.assertEqual(after.frame.view_a, b"\x05")
+
+    def test_observed_defaults(self):
+        """Observed fields default to None and none() builds the empty value."""
+        self.assertEqual(Observed.none(), Observed(a=None, b=None))
+        self.assertEqual(Observed(b=1).a, None)

@@ -202,7 +202,11 @@ async fn session_timeline_page(
         .timeline_page(experiment_id, session_id, before, after)
         .await?;
     let events = important_admin_events(page.events);
-    let bundles = crate::app::timeline::page_event_bundles(&events, page.after_terminal);
+    let mut bundles = crate::app::timeline::page_event_bundles(&events, page.after_terminal);
+    crate::app::timeline::label_bundle_actions(
+        &mut bundles,
+        &state.context.installation.loaded_game.schema().action,
+    );
     Ok(
         json!({"events": events, "event_bundles": bundles, "older_before": page.older_before, "last_index": page.last_index}),
     )

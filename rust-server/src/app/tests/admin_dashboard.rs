@@ -114,11 +114,12 @@ async fn admin_sessions_api_reads_actions_from_database() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": false}}),
+        json!({"type": "action", "action": {"finish": false}, "submission_id": 1}),
     )
     .await;
     let _state_a = read_ws_type(&mut socket_a, "transition").await;
-    let _state_b = read_ws_type(&mut socket_b, "transition").await;
+    // Nothing changed for B, so B is not told.
+    assert_no_ws_type(&mut socket_b, "transition").await;
     let (transcript_status, _transcript) = participant_json_request(
         router.clone(),
         &a,

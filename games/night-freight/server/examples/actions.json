@@ -1,0 +1,120 @@
+{
+  "continue": {
+    "type": "continue"
+  },
+  "edit_add_job_couple": {
+    "edit": {
+      "engine": "E1",
+      "hour": 3,
+      "op": {
+        "count": 2,
+        "kind": "boxcar",
+        "load": {
+          "type": "any"
+        },
+        "type": "couple"
+      },
+      "station": "dansville",
+      "type": "add_job"
+    },
+    "type": "edit"
+  },
+  "edit_add_job_deliver": {
+    "edit": {
+      "engine": "E1",
+      "hour": 7,
+      "op": {
+        "order": "O1",
+        "type": "deliver"
+      },
+      "station": "bath",
+      "type": "add_job"
+    },
+    "type": "edit"
+  },
+  "edit_add_job_load": {
+    "edit": {
+      "engine": "E1",
+      "hour": 4,
+      "op": {
+        "commodity": "oranges",
+        "count": 2,
+        "type": "load"
+      },
+      "station": "corning",
+      "type": "add_job"
+    },
+    "type": "edit"
+  },
+  "edit_add_job_process": {
+    "edit": {
+      "engine": "E2",
+      "hour": 7,
+      "op": {
+        "count": 1,
+        "type": "process"
+      },
+      "station": "elmira",
+      "type": "add_job"
+    },
+    "type": "edit"
+  },
+  "edit_add_job_uncouple_loaded": {
+    "edit": {
+      "engine": "E1",
+      "hour": 5,
+      "op": {
+        "count": 1,
+        "kind": "boxcar",
+        "load": {
+          "commodity": "oranges",
+          "type": "loaded"
+        },
+        "type": "uncouple"
+      },
+      "station": "corning",
+      "type": "add_job"
+    },
+    "type": "edit"
+  },
+  "edit_add_trip": {
+    "edit": {
+      "depart": 1,
+      "engine": "E1",
+      "to": "dansville",
+      "type": "add_trip"
+    },
+    "type": "edit"
+  },
+  "edit_remove_job": {
+    "edit": {
+      "index": 0,
+      "type": "remove_job"
+    },
+    "type": "edit"
+  },
+  "edit_set_trip_depart": {
+    "edit": {
+      "depart": 5,
+      "engine": "E1",
+      "index": 0,
+      "type": "set_trip_depart"
+    },
+    "type": "edit"
+  },
+  "edit_truncate_trips": {
+    "edit": {
+      "engine": "E1",
+      "from": 1,
+      "type": "truncate_trips"
+    },
+    "type": "edit"
+  },
+  "replay_finished": {
+    "type": "replay_finished"
+  },
+  "set_ready": {
+    "ready": true,
+    "type": "set_ready"
+  }
+}

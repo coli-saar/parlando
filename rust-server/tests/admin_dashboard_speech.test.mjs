@@ -102,7 +102,7 @@ test('typed-only sessions hide the selector and restore the normal conversation 
 // Runs the production card renderer without the unrelated dashboard initialization.
 function dashboardRendererSource() {
   const source = readFileSync(new URL('../src/app/admin_dashboard.js', import.meta.url), 'utf8');
-  return ['renderEventBundles', 'renderEventBundle', 'eventClass', 'prettyAction', 'formatActionValue'].map(name => {
+  return ['renderEventBundles', 'renderEventBundle', 'eventClass', 'actionLabel'].map(name => {
     const start = source.indexOf(`function ${name}(`);
     return source.slice(start, source.indexOf('\n}\n', start) + 3);
   }).join('\n');
@@ -113,7 +113,7 @@ test('token and utterance views retain identical non-speech cards and filters', 
   const bundles = [
     {kind:'transcript', role:'A', first_index:1, last_index:1, game_time_ms:9000, text:'First second', tokens:[
       {kind:'word',text:'First',start_ms:100,end_ms:200}, {kind:'word',text:'second',start_ms:500,end_ms:600}]},
-    {kind:'action', role:'B', first_index:2, last_index:3, game_time_ms:300, title:'Action', action:{type:'Open root'}, steps:'Submitted → accepted'},
+    {kind:'action', role:'B', first_index:2, last_index:3, game_time_ms:300, title:'Action', action:{type:'Open root'}, action_label:{name:'Open root', fields:''}, steps:'Submitted → accepted'},
     {kind:'log', role:'B', first_index:4, last_index:4, game_time_ms:400, title:'Agent log', text:'<private>'},
     {kind:'conversation', origin:'typed', role:'A', first_index:5, last_index:5, game_time_ms:450, text:'Typed turn'},
     {kind:'voice', role:'A', first_index:6, last_index:6, game_time_ms:700, housekeeping:true, title:'Setup', problem:true, problem_reason:'Disconnected'},
@@ -173,12 +173,13 @@ test('only speech expansion changes between timeline resolutions', () => {
   }
 });
 
-// Actor identity stays in the gutter; actions and logs remain safe and compact.
+// Actions show the server's typed label inline; logs stay safe and compact.
 test('actions are inline and logs omit labels while preserving actor badges and problems', () => {
   const bundles = [
     {kind:'conversation',role:'A',first_index:1,text:'Open it',game_time_ms:100},
     {kind:'action',role:'B',first_index:2,last_index:3,game_time_ms:200,title:'Action',
-      action:{type:'SetFlow',root:'Silver',open:true,player:'B'},steps:'Submitted → accepted'},
+      action:{type:'SetFlow',root:'Silver',open:true,player:'B'},
+      action_label:{name:'SetFlow',fields:'root: Silver, open: true'},steps:'Submitted → accepted'},
     {kind:'log',role:'A',first_index:4,game_time_ms:300,title:'Agent log',text:'<checking>'},
     {kind:'log',role:'B',first_index:5,game_time_ms:400,title:'Agent log',text:'Failed',problem:true,problem_reason:'Unavailable'},
     {kind:'log',first_index:6,game_time_ms:500,title:'Game log',text:'Finished'},
@@ -188,7 +189,6 @@ test('actions are inline and logs omit labels while preserving actor badges and 
   runInNewContext(dashboardRendererSource() + '\nrenderEventBundles();', context);
   const html=context.timeline.innerHTML;
   assert.match(html, /<strong>SetFlow<\/strong> root: Silver, open: true/);
-  assert.ok(!html.includes('player: B'));
   assert.ok(!html.includes('<details'));
   assert.ok(!html.includes('<summary'));
   assert.match(html, /session-timeline-entry"><span class="role-badge role-a">A<\/span>/);

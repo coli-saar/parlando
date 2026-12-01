@@ -1,6 +1,6 @@
 //! Cooperative hotel lifts sharing one cable and a single brake key for their fixed levers.
 use anyhow::Result;
-use parlando_game_sdk::{Rejection as ActionRejection, Role as PlayerRole};
+use parlando_game_sdk::{Observed, Rejection as ActionRejection, Role as PlayerRole};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
@@ -391,10 +391,10 @@ pub enum FreightStatus {
     Ready,
 }
 
-/// A role's complete view of the coupled lifts. Partner fields contain only
+/// A role's complete view of the coupled lifts, a function of the state alone. Partner fields contain only
 /// information visible from this wing and the entry on its private ledger.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, parlando_game_sdk::GameValue)]
-pub struct Observation<Text = std::borrow::Cow<'static, str>> {
+pub struct View<Text = std::borrow::Cow<'static, str>> {
     pub wing: Wing,
     pub route: Route,
     pub route_title: Text,
@@ -426,6 +426,32 @@ pub struct Observation<Text = std::borrow::Cow<'static, str>> {
     pub actions: Vec<Action>,
 }
 
+/// What a guest perceives of one accepted operation beyond the view that follows it.
+///
+/// Both wings use this type. The view already shows every change to a car, a
+/// rack, a lock, or a gate that the other guest can see, so an observation
+/// reports only what the view cannot: sounds that reach both cars, and the
+/// acknowledgement of a walking report. Suitcase transfers, landing visits,
+/// gate seals, lock resets and arrivals produce no observation for anyone. The
+/// other guest learns of them only when the resulting view differs.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, parlando_game_sdk::GameValue,
+)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Observation {
+    /// The brake released and the coupled cars moved one landing. Both guests hear the
+    /// cable and ratchet.
+    LiftsMoved,
+    /// The brass key crossed the exchange hatch at Floor 2. Both guests see it pass.
+    KeyPassed,
+    /// This guest's own walking report on the crossing was recorded. Only the walker
+    /// receives it.
+    PoseRecorded,
+    /// The other guest's position on the crossing changed. The new position is in the
+    /// view. Only the watching guest receives it.
+    PartnerMoved,
+}
+
 /// Shared escape outcome recorded when both guests reach safety.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, parlando_game_sdk::GameValue)]
 pub struct Completion {
@@ -450,12 +476,43 @@ impl Hotel {
     /// Inventory and transfer floors use the viewer’s local floor numbers. Transfer
     /// floors describe rack selection independently of whether the action is available.
     /// Freight readiness tracks the manifest independently of bridge docking and lock state.
-    fn observation(s: &State, r: PlayerRole) -> Observation {
+    fn view(s: &State, r: PlayerRole) -> View {
         Self::project(s, r)
     }
 
+    /// Decides what each guest perceives when `actor` performs `action` and the state
+    /// moves from `before` to `after`.
+    ///
+    /// The cars are linked by one cable, so a brake release is heard in both cars and the
+    /// key hatch is shared, so both guests see the key cross. A walking report is
+    /// acknowledged to its walker and reported to the other guest only when the walker's
+    /// position actually changed. Every other operation produces no observation: the
+    /// other guest perceives it only through the changed view.
+    fn observed(
+        before: &State,
+        after: &State,
+        action: &Action,
+        actor: PlayerRole,
+    ) -> Observed<Observation, Observation> {
+        let seat = usize::from(actor == PlayerRole::B);
+        let mut perceived = [None, None];
+        match action {
+            Action::Release => perceived = [Some(Observation::LiftsMoved); 2],
+            Action::Pass => perceived = [Some(Observation::KeyPassed); 2],
+            Action::BridgePose { .. } => {
+                perceived[seat] = Some(Observation::PoseRecorded);
+                if before.bridge_poses[seat] != after.bridge_poses[seat] {
+                    perceived[1 - seat] = Some(Observation::PartnerMoved);
+                }
+            }
+            _ => {}
+        }
+        let [a, b] = perceived;
+        Observed { a, b }
+    }
+
     /// Shares the named wire layout between borrowed game output and owned policy inputs.
-    fn project<Text: From<&'static str>>(s: &State, r: PlayerRole) -> Observation<Text> {
+    fn project<Text: From<&'static str>>(s: &State, r: PlayerRole) -> View<Text> {
         let seat = usize::from(r == PlayerRole::B);
         let peer = 1 - seat;
         let wings = [Wing::East, Wing::West];
@@ -475,7 +532,7 @@ impl Hotel {
                 FreightStatus::AwaitingPickup
             }
         });
-        Observation {
+        View {
             wing: wings[seat],
             route: s.route,
             route_title: s.route.itinerary().title.into(),
@@ -536,8 +593,10 @@ impl Hotel {
 impl parlando_game_sdk::Game for Hotel {
     type Config = Config;
     type Action = Action;
-    type ViewA<'a> = Observation;
-    type ViewB<'a> = Observation;
+    type ViewA<'a> = View;
+    type ViewB<'a> = View;
+    type ObservationA = Observation;
+    type ObservationB = Observation;
     type Completion<'a> = Completion;
     type Metadata<'a> = HotelEvent;
 
@@ -549,21 +608,27 @@ impl parlando_game_sdk::Game for Hotel {
         })
     }
 
-    /// Validates and applies one operation before emitting new observations.
-    fn step(&mut self, actor: PlayerRole, action: Self::Action) -> Result<(), ActionRejection> {
-        self.state = Self::apply_action(&self.state, &action, actor)?;
+    /// Validates and applies one operation, then reports what each guest perceives of it.
+    fn step(
+        &mut self,
+        actor: PlayerRole,
+        action: Self::Action,
+    ) -> Result<Observed<Observation, Observation>, ActionRejection> {
+        let next = Self::apply_action(&self.state, &action, actor)?;
+        let observed = Self::observed(&self.state, &next, &action, actor);
+        self.state = next;
         self.metadata = Self::transition_metadata(&self.state, &action);
-        Ok(())
+        Ok(observed)
     }
 
     /// Projects information visible to the first seat.
     fn view_a(&self) -> Self::ViewA<'_> {
-        Self::observation(&self.state, PlayerRole::A)
+        Self::view(&self.state, PlayerRole::A)
     }
 
     /// Projects information visible to the second seat.
     fn view_b(&self) -> Self::ViewB<'_> {
-        Self::observation(&self.state, PlayerRole::B)
+        Self::view(&self.state, PlayerRole::B)
     }
 
     /// Reports the game-defined success outcome when reached.
@@ -580,9 +645,287 @@ impl parlando_game_sdk::Game for Hotel {
 #[cfg(not(all(feature = "agent-component", target_arch = "wasm32")))]
 parlando_game_sdk::export!(Hotel);
 
+/// One delivery to a role: the observation, if any, and the resulting view.
+#[cfg(test)]
+type Notice<Text> = (Option<Observation>, View<Text>);
+
+#[cfg(test)]
+impl Hotel {
+    /// Runs one operation through the game's `step` and applies the host's notification
+    /// rule: the actor is always notified, and the other role only when it has an
+    /// observation or its view changed. Returns the new state and one entry per seat,
+    /// East first, where `None` means that role is sent nothing.
+    fn transition<Text: From<&'static str> + PartialEq>(
+        before: &State,
+        action: Action,
+        actor: PlayerRole,
+    ) -> Result<(State, [Option<Notice<Text>>; 2]), ActionRejection> {
+        let mut hotel = Hotel {
+            state: before.clone(),
+            metadata: None,
+        };
+        let observed = <Hotel as parlando_game_sdk::Game>::step(&mut hotel, actor, action)?;
+        let notices = [PlayerRole::A, PlayerRole::B].map(|role| {
+            let observation = if role == PlayerRole::A {
+                observed.a
+            } else {
+                observed.b
+            };
+            let view = Hotel::project::<Text>(&hotel.state, role);
+            let changed = view != Hotel::project::<Text>(before, role);
+            (role == actor || observation.is_some() || changed).then_some((observation, view))
+        });
+        Ok((hotel.state, notices))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Returns the seat index used by state arrays for a role.
+    fn seat(role: PlayerRole) -> usize {
+        usize::from(role == PlayerRole::B)
+    }
+
+    /// Asserts that an operation produces no observation for either role. The actor is
+    /// notified as acknowledgement. The partner is notified exactly when its view changed,
+    /// and then only with the view.
+    fn assert_view_only(
+        before: &State,
+        action: Action,
+        actor: PlayerRole,
+        partner_view_changes: bool,
+    ) -> State {
+        let partner = if actor == PlayerRole::A {
+            PlayerRole::B
+        } else {
+            PlayerRole::A
+        };
+        let (after, notices) = Hotel::transition::<String>(before, action, actor).unwrap();
+        let (observation, view) = notices[seat(actor)].clone().expect("actor is notified");
+        assert_eq!(observation, None, "{action:?}");
+        assert_eq!(view, Hotel::project(&after, actor));
+        let changed = Hotel::project::<String>(before, partner) != Hotel::project(&after, partner);
+        assert_eq!(changed, partner_view_changes, "{action:?}");
+        match &notices[seat(partner)] {
+            Some((observation, view)) => {
+                assert!(partner_view_changes, "{action:?} reached the partner");
+                assert_eq!(*observation, None, "{action:?}");
+                assert_eq!(*view, Hotel::project(&after, partner));
+            }
+            None => assert!(!partner_view_changes, "{action:?} was withheld"),
+        }
+        after
+    }
+
+    /// A brake release is heard in both cars, whoever pulls it.
+    #[test]
+    fn release_is_observed_by_both_roles() {
+        let state = State {
+            east: 1,
+            cargo: [0, 1],
+            ..State::deal(17, Route::Escape)
+        };
+        let (after, notices) =
+            Hotel::transition::<String>(&state, Action::Release, PlayerRole::A).unwrap();
+        assert_eq!(after.east, 2);
+        for (notice, role) in notices.iter().zip([PlayerRole::A, PlayerRole::B]) {
+            let (observation, view) = notice.clone().expect("both cars hear the cable");
+            assert_eq!(observation, Some(Observation::LiftsMoved));
+            assert_eq!(view, Hotel::project(&after, role));
+        }
+        let heavier_east = State {
+            cargo: [1, 0],
+            ..state.clone()
+        };
+        let (_, notices) =
+            Hotel::transition::<String>(&heavier_east, Action::Release, PlayerRole::A).unwrap();
+        assert!(notices
+            .iter()
+            .all(|notice| matches!(notice, Some((Some(Observation::LiftsMoved), _)))));
+        // After the key moves, West pulls the brake and East hears the same event.
+        let handed = State {
+            passed: true,
+            ..state
+        };
+        let (_, notices) =
+            Hotel::transition::<String>(&handed, Action::Release, PlayerRole::B).unwrap();
+        assert!(notices
+            .iter()
+            .all(|notice| matches!(notice, Some((Some(Observation::LiftsMoved), _)))));
+    }
+
+    /// Both guests see the brass key cross the hatch.
+    #[test]
+    fn key_passage_is_observed_by_both_roles() {
+        let state = State {
+            east: 2,
+            ..State::deal(17, Route::Escape)
+        };
+        let (after, notices) =
+            Hotel::transition::<String>(&state, Action::Pass, PlayerRole::A).unwrap();
+        assert!(after.passed);
+        for (notice, role) in notices.iter().zip([PlayerRole::A, PlayerRole::B]) {
+            let (observation, view) = notice.clone().expect("the hatch is shared");
+            assert_eq!(observation, Some(Observation::KeyPassed));
+            assert_eq!(view, Hotel::project(&after, role));
+            assert!(view.handed_over);
+        }
+    }
+
+    /// A walking report is acknowledged to the walker and reaches the other guest as a
+    /// moved partner with the position in the view. A repeated position or an empty
+    /// clear changes nothing for the other guest, who is sent nothing.
+    #[test]
+    fn crossing_reports_reach_the_partner_only_when_the_position_changes() {
+        let pose = BridgePose {
+            x: 10.8,
+            z: -9.0,
+            yaw: 0.25,
+        };
+        let mut state = State::deal(0, Route::Escape);
+        state.gate_open[0] = true;
+        let (walking, notices) = Hotel::transition::<String>(
+            &state,
+            Action::BridgePose { pose: Some(pose) },
+            PlayerRole::A,
+        )
+        .unwrap();
+        let (own, own_view) = notices[0].clone().unwrap();
+        assert_eq!(own, Some(Observation::PoseRecorded));
+        assert_eq!(own_view.partner_bridge_pose, None);
+        let (seen, partner_view) = notices[1].clone().unwrap();
+        assert_eq!(seen, Some(Observation::PartnerMoved));
+        assert_eq!(partner_view.partner_bridge_pose, Some(pose));
+
+        let (_, repeated) = Hotel::transition::<String>(
+            &walking,
+            Action::BridgePose { pose: Some(pose) },
+            PlayerRole::A,
+        )
+        .unwrap();
+        assert_eq!(
+            repeated[0].clone().unwrap().0,
+            Some(Observation::PoseRecorded)
+        );
+        assert!(repeated[1].is_none(), "an unchanged position is private");
+
+        let (_, cleared) =
+            Hotel::transition::<String>(&walking, Action::BridgePose { pose: None }, PlayerRole::A)
+                .unwrap();
+        assert_eq!(
+            cleared[0].clone().unwrap().0,
+            Some(Observation::PoseRecorded)
+        );
+        let (seen, partner_view) = cleared[1].clone().unwrap();
+        assert_eq!(seen, Some(Observation::PartnerMoved));
+        assert_eq!(partner_view.partner_bridge_pose, None);
+
+        let (_, empty) =
+            Hotel::transition::<String>(&state, Action::BridgePose { pose: None }, PlayerRole::A)
+                .unwrap();
+        assert_eq!(empty[0].clone().unwrap().0, Some(Observation::PoseRecorded));
+        assert!(empty[1].is_none(), "clearing an absent position is private");
+
+        let mut west = state.clone();
+        west.gate_open = [false, true];
+        let (_, notices) = Hotel::transition::<String>(
+            &west,
+            Action::BridgePose { pose: Some(pose) },
+            PlayerRole::B,
+        )
+        .unwrap();
+        assert_eq!(
+            notices[1].clone().unwrap().0,
+            Some(Observation::PoseRecorded)
+        );
+        assert_eq!(
+            notices[0].clone().unwrap().0,
+            Some(Observation::PartnerMoved)
+        );
+    }
+
+    /// Suitcase transfers, landing visits, and docking produce no observation. Each
+    /// changes the other guest's view of this wing, so the other guest receives the
+    /// view alone.
+    #[test]
+    fn transfers_and_landing_visits_are_view_only() {
+        let state = State {
+            east: 2,
+            cargo: [1, 1],
+            ..State::deal(17, Route::Escape)
+        };
+        for (action, actor) in [
+            (Action::Load, PlayerRole::A),
+            (Action::Load, PlayerRole::B),
+            (Action::LoadRack { floor: 4 }, PlayerRole::A),
+            (Action::Unload, PlayerRole::A),
+            (Action::Unload, PlayerRole::B),
+            (Action::StepOntoLanding, PlayerRole::A),
+            (Action::StepOntoLanding, PlayerRole::B),
+        ] {
+            assert_view_only(&state, action, actor, true);
+        }
+        let outside = assert_view_only(&state, Action::StepOntoLanding, PlayerRole::B, true);
+        assert_view_only(&outside, Action::BoardLift, PlayerRole::B, true);
+
+        let supplies = State {
+            east: 1,
+            cargo: [1, 0],
+            manifest: Some([2, 0]),
+            passed: true,
+            ..State::deal(93, Route::RescueSupplies)
+        };
+        assert_view_only(&supplies, Action::CollectRescueCase, PlayerRole::A, true);
+    }
+
+    /// Gate seals, lock resets, and arrivals produce no observation. The other guest
+    /// sees the lock or gate only through its view.
+    #[test]
+    fn gates_and_locks_are_view_only() {
+        let mut state = State::deal(17, Route::Escape);
+        state.east = state.destination;
+        state.passed = true;
+        state.seals = [Seal::Stag, Seal::Rose];
+        let tripped = assert_view_only(
+            &state,
+            Action::Exit { seal: Seal::Rose },
+            PlayerRole::A,
+            true,
+        );
+        assert!(tripped.lock_tripped[0]);
+        let reset = assert_view_only(&tripped, Action::ResetLock, PlayerRole::A, true);
+        assert_eq!(reset, state);
+        let open = assert_view_only(
+            &state,
+            Action::Exit { seal: Seal::Stag },
+            PlayerRole::A,
+            true,
+        );
+        assert!(open.gate_open[0]);
+        let arrived = assert_view_only(&open, Action::ReachRefuge, PlayerRole::A, true);
+        assert!(arrived.exited[0]);
+    }
+
+    /// A rejected operation changes nothing and notifies nobody.
+    #[test]
+    fn rejected_operations_have_no_observation() {
+        let state = State::deal(17, Route::Escape);
+        assert!(Hotel::transition::<String>(&state, Action::Pass, PlayerRole::A).is_err());
+        assert!(Hotel::transition::<String>(&state, Action::Release, PlayerRole::B).is_err());
+        let pose = BridgePose {
+            x: 0.0,
+            z: 0.0,
+            yaw: 0.0,
+        };
+        assert!(Hotel::transition::<String>(
+            &state,
+            Action::BridgePose { pose: Some(pose) },
+            PlayerRole::A
+        )
+        .is_err());
+    }
 
     /// Pins both role records to the opening views produced before typed delivery.
     #[test]
@@ -592,13 +935,13 @@ mod tests {
         ))
         .unwrap();
         let state = State::deal(7, Route::RescueSupplies);
-        let views = [PlayerRole::A, PlayerRole::B].map(|role| wire_observation(&state, role));
+        let views = [PlayerRole::A, PlayerRole::B].map(|role| wire_view(&state, role));
         assert_eq!(views, previous);
     }
 
     /// Projects through the same serializer as the participant and stored record.
-    fn wire_observation(state: &State, role: PlayerRole) -> Value {
-        serde_json::to_value(Hotel::observation(state, role)).unwrap()
+    fn wire_view(state: &State, role: PlayerRole) -> Value {
+        serde_json::to_value(Hotel::view(state, role)).unwrap()
     }
 
     /// Crossing reports affect only the authenticated role’s pose and leave the mechanics intact.
@@ -618,10 +961,10 @@ mod tests {
         let sample = Hotel::apply_action(&hotel, &report, PlayerRole::A).unwrap();
         assert_eq!(sample.bridge_poses, [Some(pose), None]);
         assert_eq!(
-            wire_observation(&sample, PlayerRole::B)["partner_bridge_pose"],
+            wire_view(&sample, PlayerRole::B)["partner_bridge_pose"],
             json!(pose)
         );
-        assert!(wire_observation(&sample, PlayerRole::A)["partner_bridge_pose"].is_null());
+        assert!(wire_view(&sample, PlayerRole::A)["partner_bridge_pose"].is_null());
         assert_eq!(sample.controls(0), vec![Action::ReachRefuge]);
         assert_eq!(sample.controls(1), hotel.controls(1));
 
@@ -665,7 +1008,7 @@ mod tests {
         } else {
             PlayerRole::B
         };
-        assert!(Hotel::observation(s, r).actions.contains(&a));
+        assert!(Hotel::view(s, r).actions.contains(&a));
         let next = Hotel::apply_action(s, &a, r).unwrap();
         assert_eq!(next.route, s.route);
         for wing in 0..2 {
@@ -711,8 +1054,8 @@ mod tests {
                 .state;
                 let mut log = Vec::new();
                 assert!(Hotel::outcome(&s).is_none());
-                let east = wire_observation(&s, PlayerRole::A);
-                let west = wire_observation(&s, PlayerRole::B);
+                let east = wire_view(&s, PlayerRole::A);
+                let west = wire_view(&s, PlayerRole::B);
                 assert_eq!(east["route"], route_name);
                 assert_eq!(east["partner_delivery"].is_number(), requires_supplies);
                 assert_eq!(west["partner_delivery"].is_number(), requires_supplies);
@@ -791,10 +1134,7 @@ mod tests {
                         let expected = (delta != 0 && (0..=4).contains(&target)).then_some(target);
                         for (seat, role) in [PlayerRole::A, PlayerRole::B].into_iter().enumerate() {
                             let local = expected.map(|n| if seat == 0 { n } else { 4 - n });
-                            assert_eq!(
-                                wire_observation(&state, role)["release_floor"],
-                                json!(local)
-                            );
+                            assert_eq!(wire_view(&state, role)["release_floor"], json!(local));
                             let release = state.step(Action::Release, seat);
                             assert_eq!(
                                 release.is_ok(),
@@ -837,11 +1177,11 @@ mod tests {
         perform(&mut s, 0, Action::Release, &mut log);
         assert_eq!(s.east, 2);
         assert_eq!(
-            wire_observation(&s, PlayerRole::A)["landing_loads"],
+            wire_view(&s, PlayerRole::A)["landing_loads"],
             json!([3, 4, 0, 3, 3])
         );
         assert_eq!(
-            wire_observation(&s, PlayerRole::B)["landing_loads"],
+            wire_view(&s, PlayerRole::B)["landing_loads"],
             json!([3, 3, 3, 0, 3])
         );
         assert!(s.step(Action::LoadRack { floor: 2 }, 0).is_err());
@@ -887,11 +1227,11 @@ mod tests {
         };
         let mut log = Vec::new();
         assert!(!s.controls(1).contains(&Action::Release));
-        assert_eq!(wire_observation(&s, PlayerRole::A)["load_floor"], 3);
+        assert_eq!(wire_view(&s, PlayerRole::A)["load_floor"], 3);
         perform(&mut s, 0, Action::Load, &mut log);
         perform(&mut s, 1, Action::Release, &mut log);
-        assert_eq!(wire_observation(&s, PlayerRole::B)["load_floor"], 1);
-        assert_eq!(wire_observation(&s, PlayerRole::B)["unload_floor"], 0);
+        assert_eq!(wire_view(&s, PlayerRole::B)["load_floor"], 1);
+        assert_eq!(wire_view(&s, PlayerRole::B)["unload_floor"], 0);
         perform(&mut s, 1, Action::Unload, &mut log);
         assert_eq!(s.landing_loads[1][1], RACK_CAPACITY);
         assert_eq!(s.landing_loads[1][0], 1);
@@ -928,10 +1268,10 @@ mod tests {
             seal: state.seals[0]
         }));
         assert_eq!(
-            wire_observation(&state, PlayerRole::A)["freight_status"],
+            wire_view(&state, PlayerRole::A)["freight_status"],
             "awaiting_pickup"
         );
-        assert_eq!(wire_observation(&state, PlayerRole::B)["freight_floor"], 3);
+        assert_eq!(wire_view(&state, PlayerRole::B)["freight_floor"], 3);
         let mut freight_incomplete = state.clone();
         freight_incomplete.east = state.destination;
         freight_incomplete.cargo[0] = 2;
@@ -943,17 +1283,14 @@ mod tests {
         assert!(blocked(&loaded));
         assert_eq!(loaded.landing_loads, state.landing_loads);
         assert_eq!(loaded.cargo, [2, 0]);
-        assert_eq!(
-            wire_observation(&loaded, PlayerRole::B)["freight_status"],
-            "ready"
-        );
+        assert_eq!(wire_view(&loaded, PlayerRole::B)["freight_status"], "ready");
         assert!(!loaded.controls(0).contains(&Action::Exit {
             seal: state.seals[0]
         }));
         let lightened = loaded.step(Action::Unload, 0).unwrap();
         assert_eq!(lightened.cargo, [1, 0]);
         assert_eq!(
-            wire_observation(&lightened, PlayerRole::A)["freight_status"],
+            wire_view(&lightened, PlayerRole::A)["freight_status"],
             "aboard"
         );
         assert!(!lightened.controls(0).contains(&Action::Unload));
@@ -997,22 +1334,16 @@ mod tests {
         assert_eq!(tripped.east, outside.east);
         assert!(tripped.on_landing[1]);
         assert_eq!(tripped.cargo, s.cargo);
-        assert_eq!(
-            wire_observation(&tripped, PlayerRole::A)["lock_tripped"],
-            true
-        );
-        assert_eq!(
-            wire_observation(&tripped, PlayerRole::B)["lock_tripped"],
-            false
-        );
+        assert_eq!(wire_view(&tripped, PlayerRole::A)["lock_tripped"], true);
+        assert_eq!(wire_view(&tripped, PlayerRole::B)["lock_tripped"], false);
         assert!(tripped.step(Action::Exit { seal: Seal::Stag }, 0).is_err());
         assert!(tripped.step(Action::ReachRefuge, 0).is_err());
         assert_eq!(tripped.step(Action::ResetLock, 0).unwrap(), outside);
-        let observed = wire_observation(&s, PlayerRole::A);
+        let observed = wire_view(&s, PlayerRole::A);
         assert_eq!(observed["partner_seal"], "rose");
         s.seals[0] = Seal::Key;
-        assert_eq!(wire_observation(&s, PlayerRole::A), observed);
-        assert_eq!(wire_observation(&s, PlayerRole::B)["partner_seal"], "key");
+        assert_eq!(wire_view(&s, PlayerRole::A), observed);
+        assert_eq!(wire_view(&s, PlayerRole::B)["partner_seal"], "key");
     }
 
     /// Parks both cars until each explorer has returned, regardless of key ownership.
@@ -1055,8 +1386,8 @@ mod tests {
         state.passed = true;
         let [east_seal, west_seal] = state.seals;
         let state = state.step(Action::StepOntoLanding, 1).unwrap();
-        let east_view = wire_observation(&state, PlayerRole::A);
-        let west_view = wire_observation(&state, PlayerRole::B);
+        let east_view = wire_view(&state, PlayerRole::A);
+        let west_view = wire_view(&state, PlayerRole::B);
         assert_eq!(east_view["on_landing"], false);
         assert_eq!(east_view["partner_on_landing"], true);
         assert_eq!(west_view["on_landing"], true);
@@ -1065,10 +1396,7 @@ mod tests {
         assert!(state.step(west_exit, 1).is_err());
         let open = state.step(Action::Exit { seal: east_seal }, 0).unwrap();
         assert!(Hotel::outcome(&open).is_none());
-        assert_eq!(
-            wire_observation(&open, PlayerRole::B)["partner_gate_open"],
-            true
-        );
+        assert_eq!(wire_view(&open, PlayerRole::B)["partner_gate_open"], true);
         let crossed = open.step(Action::ReachRefuge, 0).unwrap();
         assert!(Hotel::outcome(&crossed).is_none());
         assert!(crossed.controls(0).is_empty());

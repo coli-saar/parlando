@@ -87,7 +87,7 @@ Other durable records can include:
 - participant creation and role assignment;
 - consent declarations and participant-information evidence;
 - accepted and rejected actions;
-- accepted transitions with their action and role-neutral metadata;
+- accepted transitions with their action, each role's observation, the roles that were notified, and role-neutral metadata;
 - typed and final spoken conversation messages, each stored once with modality metadata;
 - agent startup, proposals, messages, and errors; and
 - bounded TTS operational events.
@@ -101,7 +101,7 @@ per-minute aggregates so rejection monitoring cannot itself fill the database.
 Completion values are game-specific. Define the shared participant-visible value
 to contain terminal outcomes, scores or condition labels, and any final task state
 required by the analysis that is safe for both roles. Keep role-private terminal
-facts in the final observation. Do not rely on reconstructing an essential outcome
+facts in the final view. Do not rely on reconstructing an essential outcome
 solely from browser presentation.
 
 ### Research identifiers

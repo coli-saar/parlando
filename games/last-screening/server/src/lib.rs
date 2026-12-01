@@ -2,7 +2,7 @@
 
 mod production;
 use anyhow::Result;
-use parlando_game_sdk::{Rejection as ActionRejection, Role as PlayerRole};
+use parlando_game_sdk::{Observed, Rejection as ActionRejection, Role as PlayerRole};
 use production::PRODUCTION;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
@@ -535,6 +535,10 @@ impl parlando_game_sdk::Game for Screening {
     type Action = Action;
     type ViewA<'a> = ScreeningView;
     type ViewB<'a> = ScreeningView;
+    /// Neither room perceives anything of a transition beyond its view: the shared
+    /// screen already shows every effect a partner can legitimately notice.
+    type ObservationA = ();
+    type ObservationB = ();
     type Completion<'a> = Completion;
     type Metadata<'a> = ScreeningEvent;
 
@@ -549,11 +553,22 @@ impl parlando_game_sdk::Game for Screening {
         })
     }
 
-    /// Validates and applies one operation before emitting new observations.
-    fn step(&mut self, actor: PlayerRole, action: Self::Action) -> Result<(), ActionRejection> {
+    /// Validates and applies one operation.
+    ///
+    /// Visibility rule: no role is ever given an observation. A partner learns of an
+    /// action only through its own view: the projectionist's view changes whenever the
+    /// stagehand moves scenery (the screen shows both flats), and the stagehand's view
+    /// changes only when a lantern operation alters the shared screen or advances the
+    /// reel. Lantern changes masked by the tower, and exit-door use, leave the partner's
+    /// view unchanged, so the partner is not notified at all.
+    fn step(
+        &mut self,
+        actor: PlayerRole,
+        action: Self::Action,
+    ) -> Result<Observed<(), ()>, ActionRejection> {
         self.state = Self::apply_action(&self.state, &action, actor)?;
         self.metadata = Some(Self::transition_metadata(&self.state));
-        Ok(())
+        Ok(Observed::none())
     }
 
     /// Projects information visible to the first seat.
@@ -596,6 +611,203 @@ mod tests {
         let game = Screening::init(config, 7).unwrap();
         assert!(matches!(game.view_a(), ScreeningView::Projectionist { .. }));
         assert!(matches!(game.view_b(), ScreeningView::Stagehand { .. }));
+    }
+
+    /// Serializes both views, the encoding that decides whether a partner is notified.
+    fn views(game: &Screening) -> [serde_json::Value; 2] {
+        use parlando_game_sdk::Game;
+        [
+            serde_json::to_value(game.view_a()).unwrap(),
+            serde_json::to_value(game.view_b()).unwrap(),
+        ]
+    }
+
+    /// Plays one accepted action through the game trait and applies the host's
+    /// notification rule. Returns the observations and which roles `[a, b]` are notified.
+    fn notify(
+        game: &mut Screening,
+        actor: PlayerRole,
+        action: Action,
+    ) -> (Observed<(), ()>, [bool; 2]) {
+        use parlando_game_sdk::Game;
+        let before = views(game);
+        let observed = game.step(actor, action).unwrap();
+        let after = views(game);
+        let notified = [A, B].map(|role| {
+            let index = usize::from(role == B);
+            role == actor
+                || (index == 0 && observed.a.is_some())
+                || (index == 1 && observed.b.is_some())
+                || before[index] != after[index]
+        });
+        (observed, notified)
+    }
+
+    /// A fresh session with seat A in the booth and a fixed seed.
+    fn session() -> Screening {
+        use parlando_game_sdk::Game;
+        Screening::init(Config::default(), 42).unwrap()
+    }
+
+    /// Stagehand scenery moves are perceived through the projectionist's screen only:
+    /// no role is given an observation, yet both are notified because the shared screen
+    /// (part of the projectionist's view) shows the flats and the actor is always told.
+    #[test]
+    fn stagehand_scenery_moves_reach_the_projectionist_through_the_view() {
+        let mut game = session();
+        let target = (game.state.flats.tower + 1) % 7;
+        let (observed, notified) = notify(
+            &mut game,
+            B,
+            Action::MoveFlat {
+                flat: Flat::Tower,
+                position: target,
+            },
+        );
+        assert_eq!(observed, Observed::none());
+        assert_eq!(notified, [true, true]);
+        let screen = &views(&game)[0]["screen"];
+        assert_eq!(screen["tower"], target);
+    }
+
+    /// A lantern operation that changes what the screen shows reaches the stagehand through
+    /// its view, with no observation.
+    #[test]
+    fn visible_lantern_changes_reach_the_stagehand_through_the_view() {
+        let mut game = session();
+        let tower = game.state.flats.tower;
+        let current = game.state.lanterns[0].aim;
+        let aim = (0..7).find(|p| *p != tower && *p != current).unwrap();
+        let (_, notified) = notify(
+            &mut game,
+            A,
+            Action::Aim {
+                lantern: 0,
+                position: aim,
+            },
+        );
+        assert_eq!(
+            notified,
+            [true, false],
+            "aiming an empty lantern changes no screen"
+        );
+        let (observed, notified) = notify(
+            &mut game,
+            A,
+            Action::Load {
+                lantern: 0,
+                slide: Slide::Ship,
+            },
+        );
+        assert_eq!(observed, Observed::none());
+        assert_eq!(notified, [true, true]);
+        assert_eq!(views(&game)[1]["screen"]["ship"], aim);
+    }
+
+    /// Lantern operations hidden behind the tower, or on a lantern that stays dark, are
+    /// private: the stagehand gets no observation, no view change and no notice, and the
+    /// projectionist's private lantern state still changes.
+    #[test]
+    fn private_projectionist_actions_leave_the_stagehand_view_unchanged() {
+        let mut game = session();
+        let tower = game.state.flats.tower;
+        let (_, notified) = notify(
+            &mut game,
+            A,
+            Action::Aim {
+                lantern: 1,
+                position: tower,
+            },
+        );
+        assert_eq!(notified, [true, false]);
+        let before_b = views(&game)[1].clone();
+        let before_a = views(&game)[0].clone();
+        let (observed, notified) = notify(
+            &mut game,
+            A,
+            Action::Load {
+                lantern: 1,
+                slide: Slide::Moon,
+            },
+        );
+        assert_eq!(observed, Observed::none());
+        assert_eq!(
+            notified,
+            [true, false],
+            "a slide behind the tower is not visible"
+        );
+        assert_eq!(views(&game)[1], before_b);
+        assert_ne!(
+            views(&game)[0],
+            before_a,
+            "the booth's own lanterns changed"
+        );
+    }
+
+    /// Using one's exit door is invisible to the partner, who sees only its own view:
+    /// the first exit notifies the actor alone, and the second ends the show.
+    #[test]
+    fn exit_doors_are_private_to_the_actor() {
+        let mut game = session();
+        game.state.unlocked = true;
+        let before_b = views(&game)[1].clone();
+        let (observed, notified) = notify(&mut game, A, Action::Exit);
+        assert_eq!(observed, Observed::none());
+        assert_eq!(notified, [true, false]);
+        assert_eq!(views(&game)[1], before_b);
+        assert_eq!(views(&game)[0]["exited"], true);
+        let (observed, notified) = notify(&mut game, B, Action::Exit);
+        assert_eq!(observed, Observed::none());
+        assert_eq!(notified, [false, true]);
+        assert!(parlando_game_sdk::Game::completion(&game).is_some());
+    }
+
+    /// Completing a reel changes both views, so both roles are notified of the new reel
+    /// even though neither receives an observation.
+    #[test]
+    fn finishing_a_reel_notifies_both_roles_through_their_views() {
+        let mut game = session();
+        let cue = game.state.cue();
+        let moves = [
+            (
+                B,
+                Action::MoveFlat {
+                    flat: Flat::Tower,
+                    position: cue.tower,
+                },
+            ),
+            (
+                B,
+                Action::MoveFlat {
+                    flat: Flat::Window,
+                    position: cue.window,
+                },
+            ),
+            (
+                A,
+                Action::Aim {
+                    lantern: 0,
+                    position: cue.window,
+                },
+            ),
+            (
+                A,
+                Action::Load {
+                    lantern: 0,
+                    slide: Slide::Moon,
+                },
+            ),
+        ];
+        let mut last = ([false; 2], Observed::none());
+        for (role, action) in moves {
+            if game.state.actions(role).contains(&action) {
+                let (observed, notified) = notify(&mut game, role, action);
+                last = (notified, observed);
+            }
+        }
+        assert_eq!(last.1, Observed::none());
+        assert_eq!(last.0, [true, true]);
+        assert_eq!(game.state.level(), "crossing");
     }
 
     /// Applies a control setting only when it differs, as a player following the cue would.

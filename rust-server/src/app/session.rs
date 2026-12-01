@@ -307,9 +307,10 @@ impl MemoryState {
 pub(super) enum AgentObservation {
     /// Starts decision processing after the session's activation has been committed.
     Activated,
-    /// One committed role-specific delivery with any terminal result.
+    /// One committed role-specific delivery with any terminal result. `delivery` is absent
+    /// when the agent perceives nothing of a transition that nevertheless completed the game.
     Delivery {
-        observation: crate::agent::Observation,
+        delivery: Option<crate::agent::Delivery>,
         completion: Option<ComponentValue>,
     },
 }

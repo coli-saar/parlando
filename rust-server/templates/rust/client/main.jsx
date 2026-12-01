@@ -2,10 +2,11 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { ParticipantApp } from "@coli-saar/parlando-client/react";
 
-/** Renders the server's current observation and submits typed pulses. */
+/** Renders the server's current view, the partner's last pulse, and submits typed pulses. */
 function Beacon({ snapshot }) {
-  const { observation, interactionEnabled, act } = snapshot;
-  const { charge, target, your_turn: yourTurn } = observation;
+  const { view, transition, interactionEnabled, act } = snapshot;
+  const { charge, target, your_turn: yourTurn } = view;
+  const partnerPulse = transition?.observation;
   const enabled = interactionEnabled && yourTurn;
   return (
     <section aria-labelledby="beacon-name">
@@ -14,6 +15,7 @@ function Beacon({ snapshot }) {
       <label htmlFor="charge">Charge {charge} / {target}</label>{" "}
       <progress id="charge" max={target} value={charge} />
       <p role="status">{yourTurn ? "Your turn" : "Waiting for your partner"}</p>
+      {partnerPulse && <p>Your partner added {partnerPulse.ticks} {partnerPulse.ticks === 1 ? "tick" : "ticks"}.</p>}
       <button disabled={!enabled || charge + 1 > target} onClick={() => act({ ticks: 1 })}>
         Add one tick
       </button>{" "}

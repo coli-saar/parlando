@@ -1,8 +1,8 @@
 //! A Beacon partner that spends one chat request per one-tick pulse.
 
 use parlando_game_sdk::agent::{
-    async_trait, export_agent, Agent, Definition, InitContext, Observation, RespondReason,
-    Response, Result,
+    async_trait, export_agent, Agent, Definition, Delivery, InitContext, RespondReason, Response,
+    Result,
 };
 
 /// The game wire types generated from the target game schema.
@@ -23,8 +23,9 @@ struct Policy {
 impl Agent for Policy {
     type Config = Settings;
     type Action = game::Action;
-    // Use game::ViewB here to target seat B when the layouts differ.
+    // Use game::ViewB and game::ObservationB here to target seat B when the layouts differ.
     type View = game::ViewA;
+    type Observation = game::ObservationA;
     type Completion = game::Completion;
 
     /// Identifies the policy in an agent archive and on the dashboard.
@@ -54,7 +55,7 @@ impl Agent for Policy {
     }
 
     /// Updates turn ownership and queues one pulse per partner command.
-    async fn observe(&mut self, event: Observation<Self::Action, Self::View>) -> Result<()> {
+    async fn observe(&mut self, event: Delivery<Self::Observation, Self::View>) -> Result<()> {
         if let Some(transition) = event.transition {
             self.your_turn = transition.view.your_turn;
         }

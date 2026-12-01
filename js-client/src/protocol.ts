@@ -90,27 +90,27 @@ export type ParticipantPauseReason = {
 };
 
 /** Immutable recipient-specific consequence of one ended session. */
-export interface ParticipantResult<TObservation = unknown, TCompletion = Record<string, unknown>> {
+export interface ParticipantResult<TView = unknown, TCompletion = Record<string, unknown>> {
   outcome: ParticipantOutcome;
   reason: string;
   completion: TCompletion | null;
-  final_observation: TObservation | null;
+  final_view: TView | null;
   handoff: RecruitmentHandoff | null;
 }
 
 /** Canonical participant lifecycle shared with the server. */
-export type ParticipantState<TObservation = unknown, TAction = unknown, TCompletion = Record<string, unknown>> =
+export type ParticipantState<TView = unknown, TAction = unknown, TCompletion = Record<string, unknown>> =
   | { state: "registered" }
   | { state: "waiting"; recruitment_source?: "direct" | "prolific" | "local_preview"; public_session_id: string; role: PlayerRole; waiting_started_at: string; waiting_deadline_at: string; presence: Record<string, unknown> }
-  | { state: "active"; recruitment_source?: "direct" | "prolific" | "local_preview"; public_session_id: string; role: PlayerRole; observation: TObservation; available_actions: TAction[] | null; presence: Record<string, unknown>; idle_deadline_at: string }
-  | { state: "paused"; recruitment_source?: "direct" | "prolific" | "local_preview"; public_session_id: string; role: PlayerRole; reason: ParticipantPauseReason; observation: TObservation; available_actions: TAction[] | null; presence: Record<string, unknown>; idle_deadline_at: string }
-  | { state: "ended"; public_session_id: string; role: PlayerRole; result: ParticipantResult<TObservation, TCompletion>; voice_ends_at?: string | null };
+  | { state: "active"; recruitment_source?: "direct" | "prolific" | "local_preview"; public_session_id: string; role: PlayerRole; view: TView; available_actions: TAction[] | null; presence: Record<string, unknown>; idle_deadline_at: string }
+  | { state: "paused"; recruitment_source?: "direct" | "prolific" | "local_preview"; public_session_id: string; role: PlayerRole; reason: ParticipantPauseReason; view: TView; available_actions: TAction[] | null; presence: Record<string, unknown>; idle_deadline_at: string }
+  | { state: "ended"; public_session_id: string; role: PlayerRole; result: ParticipantResult<TView, TCompletion>; voice_ends_at?: string | null };
 
 /** Applies a complete snapshot while rejecting impossible lifecycle jumps. */
-export function reduceParticipantState<TObservation, TAction, TCompletion>(
-  current: ParticipantState<TObservation, TAction, TCompletion> | null,
-  next: ParticipantState<TObservation, TAction, TCompletion>
-): ParticipantState<TObservation, TAction, TCompletion> {
+export function reduceParticipantState<TView, TAction, TCompletion>(
+  current: ParticipantState<TView, TAction, TCompletion> | null,
+  next: ParticipantState<TView, TAction, TCompletion>
+): ParticipantState<TView, TAction, TCompletion> {
   if (!current || current.state === next.state) return next;
   const transition = `${current.state}->${next.state}`;
   const allowed = new Set([
@@ -122,9 +122,9 @@ export function reduceParticipantState<TObservation, TAction, TCompletion>(
 }
 
 /** Decodes the participant snapshot shared by join, reconciliation, and leave responses. */
-function readParticipantSnapshot<TObservation, TAction, TCompletion>(response: unknown): ParticipantState<TObservation, TAction, TCompletion> {
+function readParticipantSnapshot<TView, TAction, TCompletion>(response: unknown): ParticipantState<TView, TAction, TCompletion> {
   if (!isRecord(response)) throw new Error("invalid participant state response");
-  requireParticipantState<TObservation, TAction, TCompletion>(response.participant_state);
+  requireParticipantState<TView, TAction, TCompletion>(response.participant_state);
   return response.participant_state;
 }
 
@@ -196,20 +196,23 @@ interface WirePlayerMessage {
 
 /** @internal Wire messages consumed by the standard participant application. */
 export type ServerMessage<
-  TObservation = unknown,
+  TView = unknown,
   TAction = unknown,
-  TCompletion = Record<string, unknown>
-> = { protocol_version: 2 } & (
+  TCompletion = Record<string, unknown>,
+  TObservation = unknown
+> = { protocol_version: 3 } & (
   | {
       type: "participant_state";
-      participant_state: ParticipantState<TObservation, TAction, TCompletion>;
+      participant_state: ParticipantState<TView, TAction, TCompletion>;
     }
   | {
       type: "transition";
       public_session_id: string;
-      actor: PlayerRole;
-      action: TAction;
-      observation: TObservation;
+      /** The submission this transition accepts; present only in the submitter's copy. */
+      submission_id: number | null;
+      /** Present exactly when the game reported an observation for this role. */
+      observation?: TObservation;
+      view: TView;
       available_actions: TAction[] | null;
     }
   | { type: "message"; public_session_id: string; message: WirePlayerMessage }
@@ -223,17 +226,18 @@ export type ServerMessage<
         transcriptionStatus?: string;
       };
     }
-  | { type: "action_rejected"; public_session_id: string; code: string }
+  | { type: "action_rejected"; public_session_id: string; code: string; submission_id: number }
   | { type: "error"; public_session_id: string; code: string; fatal: boolean }
 );
 
-/** @internal Decodes and validates one untrusted version-two game-channel message. */
+/** @internal Decodes and validates one untrusted version-three game-channel message. */
 export function decodeServerMessage<
-  TObservation = unknown,
+  TView = unknown,
   TAction = unknown,
-  TCompletion = Record<string, unknown>
->(input: unknown): ServerMessage<TObservation, TAction, TCompletion> {
-  if (!isRecord(input) || input.protocol_version !== 2 || typeof input.type !== "string") {
+  TCompletion = Record<string, unknown>,
+  TObservation = unknown
+>(input: unknown): ServerMessage<TView, TAction, TCompletion, TObservation> {
+  if (!isRecord(input) || input.protocol_version !== 3 || typeof input.type !== "string") {
     throw new Error("invalid participant protocol envelope");
   }
   switch (input.type) {
@@ -241,9 +245,8 @@ export function decodeServerMessage<
       requireParticipantState(input.participant_state);
       break;
     case "transition":
-      requireRole(input, "actor");
-      requireField(input, "action");
-      requireField(input, "observation");
+      if (input.submission_id !== null && !isSubmissionId(input.submission_id)) throw new Error("invalid submission_id");
+      requireField(input, "view");
       requireActions(input);
       break;
     case "message": {
@@ -269,6 +272,7 @@ export function decodeServerMessage<
       break;
     case "action_rejected":
       requireString(input, "code");
+      if (!isSubmissionId(input.submission_id)) throw new Error("invalid submission_id");
       break;
     case "error":
       requireString(input, "code");
@@ -278,11 +282,16 @@ export function decodeServerMessage<
       throw new Error(`unknown participant protocol message ${input.type}`);
   }
   if (input.type !== "participant_state") requireString(input, "public_session_id");
-  return input as ServerMessage<TObservation, TAction, TCompletion>;
+  return input as ServerMessage<TView, TAction, TCompletion, TObservation>;
+}
+
+/** Checks a client-assigned submission number echoed by the server. */
+function isSubmissionId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** Validates one complete participant-state snapshot. */
-function requireParticipantState<TObservation, TAction, TCompletion>(value: unknown): asserts value is ParticipantState<TObservation, TAction, TCompletion> {
+function requireParticipantState<TView, TAction, TCompletion>(value: unknown): asserts value is ParticipantState<TView, TAction, TCompletion> {
   if (!isRecord(value) || typeof value.state !== "string" || !["registered", "waiting", "active", "paused", "ended"].includes(value.state)) {
     throw new Error("invalid participant state");
   }
@@ -301,14 +310,14 @@ function requireParticipantState<TObservation, TAction, TCompletion>(value: unkn
     requireOutcome(value.result, "outcome");
     requireString(value.result, "reason");
     requireField(value.result, "completion");
-    requireField(value.result, "final_observation");
+    requireField(value.result, "final_view");
     if (value.result.handoff !== null && !isRecruitmentHandoff(value.result.handoff)) throw new Error("invalid recruitment handoff");
     if (value.voice_ends_at !== undefined && value.voice_ends_at !== null && typeof value.voice_ends_at !== "string") {
       throw new Error("invalid voice_ends_at");
     }
     return;
   }
-  requireField(value, "observation");
+  requireField(value, "view");
   requireString(value, "idle_deadline_at");
   requireActions(value);
   if (!isRecord(value.presence)) throw new Error("invalid participant presence");
@@ -443,21 +452,21 @@ export class ParticipantClient {
   }
 
   /** Joins or reuses one session and returns the authoritative participant snapshot. */
-  async join<TObservation = unknown, TAction = unknown, TCompletion = Record<string, unknown>>(): Promise<ParticipantState<TObservation, TAction, TCompletion>> {
+  async join<TView = unknown, TAction = unknown, TCompletion = Record<string, unknown>>(): Promise<ParticipantState<TView, TAction, TCompletion>> {
     const response = await this.postAuthenticated<unknown>("/api/sessions", {});
-    return readParticipantSnapshot<TObservation, TAction, TCompletion>(response);
+    return readParticipantSnapshot<TView, TAction, TCompletion>(response);
   }
 
   /** Reconciles participant lifecycle independently of any WebSocket connection. */
-  async getParticipantState<TObservation = unknown, TAction = unknown, TCompletion = Record<string, unknown>>(): Promise<ParticipantState<TObservation, TAction, TCompletion>> {
+  async getParticipantState<TView = unknown, TAction = unknown, TCompletion = Record<string, unknown>>(): Promise<ParticipantState<TView, TAction, TCompletion>> {
     const response = await this.getAuthenticated<unknown>("/api/participant-state");
-    return readParticipantSnapshot<TObservation, TAction, TCompletion>(response);
+    return readParticipantSnapshot<TView, TAction, TCompletion>(response);
   }
 
   /** Idempotently leaves a waiting, active, or paused session over reliable HTTP. */
-  async leaveSession<TObservation = unknown, TAction = unknown, TCompletion = Record<string, unknown>>(sessionId: string): Promise<ParticipantState<TObservation, TAction, TCompletion>> {
+  async leaveSession<TView = unknown, TAction = unknown, TCompletion = Record<string, unknown>>(sessionId: string): Promise<ParticipantState<TView, TAction, TCompletion>> {
     const response = await this.postAuthenticated<unknown>(`/api/sessions/${sessionId}/leave`, {});
-    return readParticipantSnapshot<TObservation, TAction, TCompletion>(response);
+    return readParticipantSnapshot<TView, TAction, TCompletion>(response);
   }
 
   /** Obtains an authenticated audio plan when a custom client needs voice transport. */
@@ -502,13 +511,15 @@ export class ParticipantClient {
     }
   }
 
-  /** @internal Sends one action for the standard participant application. */
-  sendAction<TAction>(socket: WebSocket | null, action: TAction): void {
-    if (socket?.readyState !== WebSocket.OPEN) return;
+  /** @internal Returns whether the current socket accepted one numbered action for sending. */
+  sendAction<TAction>(socket: WebSocket | null, action: TAction, submissionId: number): boolean {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
     try {
-      socket.send(JSON.stringify({ type: "action", action }));
+      socket.send(JSON.stringify({ type: "action", action, submission_id: submissionId }));
+      return true;
     } catch {
       // A close may race the ready-state check; the reconnect owner handles recovery.
+      return false;
     }
   }
 

@@ -101,6 +101,18 @@ th { background: var(--surface); color: var(--muted); }
 .package-stack a { font-size: 1.06rem; font-weight: 650; text-decoration: none; }
 .package-stack a:hover { text-decoration: underline; }
 .game-identity > .package-stack:only-child { margin-left: calc(32px + 0.9rem); }
+/* A game the host could not restore keeps its row, without a link, above its restore error. */
+.game-warning {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px;
+  color: #a15c00; font-size: 1.25rem;
+}
+.disabled-name { font-size: 1.06rem; font-weight: 650; color: var(--muted); }
+#games .game-error td { padding-top: 0; }
+.game-error p, .game-error code {
+  display: block; margin: 0 0 0 calc(32px + 0.9rem); color: #8a3b12;
+  font-size: 0.86rem; overflow-wrap: anywhere;
+}
+.game-error code { margin-top: 0.25rem; font-size: 0.8rem; }
 
 .agent-toggle {
   display: inline-grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px;
@@ -266,6 +278,8 @@ th { background: var(--surface); color: var(--muted); }
   #games .game-row td:nth-child(2) { grid-area: 2 / 1; }
   .game-identity { align-items: flex-start; gap: 0.25rem; }
   .game-identity > .package-stack:only-child { margin-left: calc(44px + 0.25rem); }
+  .game-warning { width: 44px; height: 44px; flex-basis: 44px; }
+  .game-error p, .game-error code { margin-left: calc(44px + 0.25rem); }
   .game-identity .package-stack > span { display: flex; align-items: center; min-height: 44px; }
   .game-identity .package-stack { gap: 0; }
   .game-identity .package-stack small { margin-top: -6px; }

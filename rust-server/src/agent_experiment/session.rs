@@ -141,7 +141,7 @@ pub(super) async fn deliver_message(
     let receiver = other_role(sender);
     with_callback_timeout(
         callback_timeout,
-        agents[role_index(receiver)].observe(crate::agent::Observation {
+        agents[role_index(receiver)].observe(crate::agent::Delivery {
             transition: None,
             message: Some(crate::agent::Message {
                 sender,

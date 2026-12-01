@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { GameSnapshot } from "@coli-saar/parlando-client/react";
-import { cueFor, describeScreen, marks, sameAction, slides, type Action, type Flat, type Observation, type Slide } from "./game";
+import { cueFor, describeScreen, marks, sameAction, slides, type Action, type Flat, type View, type Slide } from "./game";
 import type { mountCinema } from "./scene/cinema";
 
 /** Game inputs shared by the participant renderer and the standalone preview. */
-export type Snapshot = Pick<GameSnapshot<Observation, Action>, "observation" | "interactionEnabled" | "act">;
+export type Snapshot = Pick<GameSnapshot<View, Action>, "view" | "interactionEnabled" | "act">;
 type Station = "home" | "lantern-0" | "lantern-1" | Flat | "exit";
 
 const stationNames: Record<Station, string> = {
@@ -18,17 +18,17 @@ const stationNames: Record<Station, string> = {
 
 /** Mounts one theater for the assigned role and synchronizes it with the SDK's snapshots. */
 export function GameView({ snapshot }: { snapshot: Snapshot }) {
-  const { observation, interactionEnabled } = snapshot;
-  const projectionist = observation.role === "projectionist";
-  const escape = observation.phase === "escape";
+  const { view, interactionEnabled } = snapshot;
+  const projectionist = view.role === "projectionist";
+  const escape = view.phase === "escape";
   const stations: Station[] = projectionist ? ["lantern-0", "lantern-1"] : ["window", "tower"];
   const [selectedStation, setSelectedStation] = useState<Station>("home");
   const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading");
   const scene = useRef<ReturnType<typeof mountCinema> | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
-  const currentView = useRef({ observation, station: "home" as Station });
+  const currentView = useRef({ view, station: "home" as Station });
   const station = escape ? "exit" : selectedStation === "exit" ? "home" : selectedStation;
-  const cue = cueFor(observation);
+  const cue = cueFor(view);
 
   useEffect(() => {
     const element = canvas.current;
@@ -39,10 +39,10 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
     void import("./scene/cinema")
       .then(({ mountCinema: createScene }) => {
         if (cancelled) return;
-        mounted = createScene(element, observation.role, (selection) => {
+        mounted = createScene(element, view.role, (selection) => {
           if (Object.hasOwn(stationNames, selection)) setSelectedStation(selection as Station);
         });
-        const { observation: latest, station: focus } = currentView.current;
+        const { view: latest, station: focus } = currentView.current;
         mounted.update(latest);
         mounted.focus(focus);
         scene.current = mounted;
@@ -60,30 +60,30 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
       scene.current = null;
       mounted?.dispose();
     };
-  }, [observation.role]);
+  }, [view.role]);
 
   useEffect(() => {
-    currentView.current = { observation, station: currentView.current.station };
-    scene.current?.update(observation);
-  }, [observation]);
+    currentView.current = { view, station: currentView.current.station };
+    scene.current?.update(view);
+  }, [view]);
 
   useEffect(() => {
-    currentView.current = { observation: currentView.current.observation, station };
+    currentView.current = { view: currentView.current.view, station };
     scene.current?.focus(station);
   }, [station]);
 
-  const lantern = observation.lanterns?.find(({ id }) => station === `lantern-${id}`);
+  const lantern = view.lanterns?.find(({ id }) => station === `lantern-${id}`);
   const flat = station === "window" || station === "tower" ? station : null;
-  const position = lantern?.aim ?? (flat && observation.flats ? observation.flats[flat] : undefined);
+  const position = lantern?.aim ?? (flat && view.flats ? view.flats[flat] : undefined);
 
   /** Checks participant input against the live connection and current action catalogue. */
   function allowed(action: Action): boolean {
-    return interactionEnabled && (observation.actions?.some((candidate) => sameAction(action, candidate)) ?? true);
+    return interactionEnabled && (view.actions?.some((candidate) => sameAction(action, candidate)) ?? true);
   }
 
   /** Submits an action only while it is valid for this participant snapshot. */
   function submit(action: Action) {
-    if (allowed(action)) snapshot.act(action);
+    if (allowed(action)) void snapshot.act(action);
   }
 
   /** Produces the role-specific action behind a numbered position control. */
@@ -126,21 +126,21 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
       </section>
       <div className="control-deck">
         <div className="cue-card" aria-live="polite">
-          <p className="eyebrow">{escape ? "Final cue" : observation.level === "moonrise" ? "Cue 01" : "Cue 02"}</p>
+          <p className="eyebrow">{escape ? "Final cue" : view.level === "moonrise" ? "Cue 01" : "Cue 02"}</p>
           <h2>{cue.title}</h2>
           <p>{cue.instruction}</p>
           {cue.mark && <p className="cue-mark-note">{cue.mark}</p>}
-          {!escape && <CuePicture observation={observation} />}
-          <p className={sceneStatus === "ready" ? "sr-only" : "screen-reading"} aria-label="Visible on screen">{describeScreen(observation.screen)}</p>
+          {!escape && <CuePicture view={view} />}
+          <p className={sceneStatus === "ready" ? "sr-only" : "screen-reading"} aria-label="Visible on screen">{describeScreen(view.screen)}</p>
         </div>
         <div className="equipment">
           {escape ? (
             <div className="exit-control">
               <button className="exit-button" type="button" disabled={!allowed({ type: "exit" })} onClick={() => submit({ type: "exit" })}>
-                {observation.exited ? "Through the curtain" : "Step through the curtain"}
-                {!observation.exited && <kbd>E</kbd>}
+                {view.exited ? "Through the curtain" : "Step through the curtain"}
+                {!view.exited && <kbd>E</kbd>}
               </button>
-              {observation.exited && <p role="status">Waiting for your partner.</p>}
+              {view.exited && <p role="status">Waiting for your partner.</p>}
             </div>
           ) : (
             <>
@@ -199,9 +199,9 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
 
 
 /** Illustrates the intended arrangement at the cue's numbered stage marks. */
-function CuePicture({ observation }: { observation: Observation }) {
-  const crossing = observation.level === "crossing";
-  const { tower, window } = observation.cue;
+function CuePicture({ view }: { view: View }) {
+  const crossing = view.level === "crossing";
+  const { tower, window } = view.cue;
   return (
     <div className="cue-picture" aria-hidden="true">
       <div className="cue-figures">
@@ -213,7 +213,7 @@ function CuePicture({ observation }: { observation: Observation }) {
       </div>
       <div className="cue-scale">
         {marks.map((mark) => (
-          <span key={mark} className={mark === observation.cue.window || (crossing && mark === observation.cue.tower) ? "cue-mark" : ""}>{mark + 1}</span>
+          <span key={mark} className={mark === view.cue.window || (crossing && mark === view.cue.tower) ? "cue-mark" : ""}>{mark + 1}</span>
         ))}
       </div>
     </div>

@@ -233,7 +233,7 @@ async fn mounted_room_reconnects_across_intake_and_config_changes() {
     read_participant_state(&mut reconnected, "active").await;
     send_ws_json(
         &mut reconnected,
-        json!({"type":"action","action":{"finish":true}}),
+        json!({"type":"action","action":{"finish":true}, "submission_id": 1}),
     )
     .await;
     assert_eq!(

@@ -97,8 +97,25 @@ async fn agent_runtime_observes_messages_with_speaker_and_modality() {
     panic!("expected agent to observe typed messages");
 }
 
+/// Waits until a recording agent has logged the expected entry.
+async fn wait_for_observation(observations: &Arc<Mutex<Vec<String>>>, expected: &str) {
+    for _ in 0..40 {
+        if observations
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == expected)
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("timed out waiting for agent entry {expected}");
+}
+
 #[tokio::test]
-async fn agent_runtime_observes_actions_with_resulting_observation() {
+/// The agent hears only what the game shows it: never a private action, never any action.
+async fn agent_runtime_observes_only_what_the_game_shows_it() {
     let observations = Arc::new(Mutex::new(Vec::new()));
     let router = build_router(
         live_game(),
@@ -121,42 +138,45 @@ async fn agent_runtime_observes_actions_with_resulting_observation() {
     let _ = read_participant_state(&mut socket, "active").await;
     let _ = wait_for_export_event(router.clone(), "agent_started").await;
 
+    // A private action is accepted, yet the agent is never told about it.
     send_ws_json(
         &mut socket,
-        json!({"type": "action", "action": {"finish": false}}),
+        json!({"type": "action", "action": {"private": true}, "submission_id": 1}),
     )
     .await;
     let _ = read_ws_type(&mut socket, "transition").await;
-
-    for _ in 0..20 {
-        let captured = observations.lock().unwrap().clone();
-        if captured.contains(&"action:A:false:false".to_string()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(observations
-        .lock()
-        .unwrap()
-        .contains(&"action:A:false:false".to_string()));
-
+    // A signal reaches the agent as an observation together with its unchanged view.
     send_ws_json(
         &mut socket,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"signal": "hi"}, "submission_id": 2}),
+    )
+    .await;
+    let _ = read_ws_type(&mut socket, "transition").await;
+    wait_for_observation(&observations, "transition:hi:false").await;
+    assert_eq!(
+        observations.lock().unwrap().as_slice(),
+        ["state:B:false", "transition:hi:false"],
+        "the private action must produce no agent callback"
+    );
+
+    // A view change is delivered without an observation, followed by the completion.
+    send_ws_json(
+        &mut socket,
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 3}),
     )
     .await;
     let _ = read_participant_state(&mut socket, "ended").await;
-    for _ in 0..20 {
-        let captured = observations.lock().unwrap().clone();
-        if captured.contains(&"finish:success:10".to_string()) {
-            assert!(captured.contains(&"action:A:true:true".to_string()));
-            server.abort();
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    wait_for_observation(&observations, "finish:success:10").await;
+    assert_eq!(
+        observations.lock().unwrap().as_slice(),
+        [
+            "state:B:false",
+            "transition:hi:false",
+            "transition:-:true",
+            "finish:success:10"
+        ]
+    );
     server.abort();
-    panic!("expected agent to observe the terminal action and completion");
 }
 
 #[tokio::test]
@@ -194,8 +214,8 @@ async fn agent_runtime_persists_messages_and_validated_actions() {
             .await
             .unwrap();
     let _ = read_participant_state(&mut socket, "active").await;
-    let first_update = read_ws_type(&mut socket, "transition").await;
-    assert_eq!(first_update["type"], "transition");
+    // The agent's first action changes nothing the human can see, so the human hears only
+    // its message.
     let message = read_ws_type(&mut socket, "message").await;
     assert_eq!(message["message"]["sender"], "B");
     assert_eq!(message["message"]["input"], "text");
@@ -214,9 +234,13 @@ async fn agent_runtime_persists_messages_and_validated_actions() {
     assert!(events.iter().any(|event| {
         event["event_type"] == "conversation_message" && event["payload"]["origin"] == "agent"
     }));
-    assert!(events
+    let accepted = events
         .iter()
-        .any(|event| event["event_type"] == "game_action_accepted"));
+        .filter(|event| event["event_type"] == "game_action_accepted")
+        .collect::<Vec<_>>();
+    assert_eq!(accepted.len(), 2);
+    assert_eq!(accepted[0]["payload"]["notified"], json!(["B"]));
+    assert_eq!(accepted[1]["payload"]["notified"], json!(["A", "B"]));
     server.abort();
 }
 
@@ -246,7 +270,7 @@ async fn agent_runtime_observes_accepted_action_before_next_decision() {
         if snapshot.iter().any(|entry| entry == "respond:2") {
             assert_eq!(
                 snapshot,
-                vec!["respond:1", "observe_transition:B", "respond:2"]
+                vec!["respond:1", "observe_transition", "respond:2"]
             );
             server.abort();
             return;

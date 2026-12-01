@@ -1,0 +1,64 @@
+# The classic scenario: oranges for Bath and a tanker of juice for Avon.
+# Traps: no boxcar at Corning (Freight sees it, Routing does not), and the
+# obvious detour via Bath is too slow (Routing sees it). Both deadlines are met
+# to the hour by the reference plan, so one boxcar must be loaded at Corning
+# and handed to the juice train there. Engines wait for their ops, so neither
+# the factory hour nor the loading hour needs a departure time; only the
+# hand-over and the route are the pair's decisions.
+id: corning-juice
+title: Corning juice
+summary: Oranges to Bath by 07:00, juice to Avon by 14:00.
+start_hour: 0
+horizon: 16   # latest deadline 14:00 plus two hours of slack
+stations:
+  - { id: avon, name: Avon, stock: [bananas] }
+  - { id: bath, name: Bath }
+  - { id: corning, name: Corning, stock: [oranges] }
+  - { id: dansville, name: Dansville }
+  - { id: elmira, name: Elmira, factory: { input: oranges, output: juice, hours: 1 } }
+edges:
+  - { a: avon, b: dansville, hours: 3 }
+  - { a: avon, b: bath, hours: 4 }
+  - { a: dansville, b: corning, hours: 1 }
+  - { a: bath, b: corning, hours: 2 }
+  - { a: corning, b: elmira, hours: 2 }
+durations: { load: 1, deliver: 0 }
+engines:
+  - { id: E1, station: avon, capacity: 3 }
+  - { id: E2, station: elmira, capacity: 3 }
+  - { id: E3, station: elmira, capacity: 3 }
+cars:
+  - { id: 1, kind: boxcar, at: bath }
+  - { id: 2, kind: boxcar, at: bath }
+  - { id: 3, kind: boxcar, at: dansville }
+  - { id: 4, kind: boxcar, at: dansville }
+  - { id: 5, kind: boxcar, at: dansville }
+  - { id: 6, kind: tanker, at: corning }
+orders:
+  - { id: O1, commodity: oranges, count: 1, to: bath, deadline: 7 }
+  - { id: O2, commodity: juice, count: 1, to: avon, deadline: 14 }
+restrictions: []
+naive_plan:
+  routing:
+    engines:
+      E2: [{ depart: 0, to: corning }, { depart: 2, to: bath }, { depart: 4, to: corning }, { depart: 7, to: bath }]
+  freight:
+    jobs:
+      - { engine: E2, station: bath, hour: 4, op: { type: couple, kind: boxcar, count: 1 } }
+      - { engine: E2, station: corning, hour: 6, op: { type: load, commodity: oranges, count: 1 } }
+      - { engine: E2, station: bath, hour: 9, op: { type: deliver, order: O1 } }
+reference_plan:
+  routing:
+    engines:
+      E1: [{ depart: 0, to: dansville }, { depart: 3, to: corning }, { depart: 5, to: bath }]
+      E2: [{ depart: 0, to: corning }, { depart: 5, to: elmira }, { depart: 8, to: corning }, { depart: 10, to: dansville }, { depart: 11, to: avon }]
+  freight:
+    jobs:
+      - { engine: E1, station: dansville, hour: 3, op: { type: couple, kind: boxcar, count: 2 } }
+      - { engine: E1, station: corning, hour: 4, op: { type: load, commodity: oranges, count: 2 } }
+      - { engine: E1, station: corning, hour: 5, op: { type: uncouple, kind: boxcar, load: { type: loaded, commodity: oranges }, count: 1 } }
+      - { engine: E1, station: bath, hour: 7, op: { type: deliver, order: O1 } }
+      - { engine: E2, station: corning, hour: 2, op: { type: couple, kind: tanker, count: 1 } }
+      - { engine: E2, station: corning, hour: 5, op: { type: couple, kind: boxcar, load: { type: loaded, commodity: oranges }, count: 1 } }
+      - { engine: E2, station: elmira, hour: 7, op: { type: process, count: 1 } }
+      - { engine: E2, station: avon, hour: 14, op: { type: deliver, order: O2 } }

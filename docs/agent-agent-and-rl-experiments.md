@@ -245,11 +245,11 @@ Choose the least expensive trace that answers your question:
 
 - `results` stores no decision trace;
 - `decisions` stores responses and action rejections;
-- `full` also stores the acting role’s observation. The observation contains
-  a legal-action catalogue if the game publishes one in its view.
+- `full` also stores the acting role’s view. The view contains a
+  legal-action catalogue if the game publishes one.
 
 Use `full` only when you need model inputs for diagnosis. Role-safe does not
-mean non-sensitive: observations and agent messages may still contain study or
+mean non-sensitive: views and agent messages may still contain study or
 participant data, so protect the output directory accordingly.
 
 Running the same YAML against the same output directory resumes the run. Every
@@ -431,11 +431,13 @@ checkpoint. Each agent receives its role-specific view and returns actions as
 defines how to encode that view for its model.
 
 On resume, Parlando reloads finalized learner steps from the JSON result files
-into `TrainingBatch`. Each step includes the role-safe observation, chosen action,
-acceptance or rejection, per-role reward for accepted actions, next role-safe
-observation, terminal flag, scenario, role, checkpoint, and stable run/plan/
-decision identity. Version 1 captures action decisions only; it does not assign
-RL steps or credit to messages and yields.
+into `TrainingBatch`. Each step includes the learner's view, chosen action,
+acceptance or rejection, per-role reward for accepted actions, next view,
+terminal flag, scenario, role, checkpoint, and stable run/plan/decision
+identity. Version 1 captures action decisions only; it does not assign RL steps
+or credit to messages and yields. A step records views only: the per-transition
+observations that the learner received between two decisions are not part of
+the batch, so a learner that depends on them must record them itself.
 
 `RLTrainingContext` contains the learner's normalized YAML settings and
 factory-purpose secrets. It is supplied directly to `train`; do not configure

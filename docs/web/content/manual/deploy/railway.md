@@ -17,6 +17,8 @@ Game client JavaScript on this domain runs with the same browser permissions as 
 
 After your next push, check that the Railway deployment lists the pushed commit. Once healthy, sign in with the same account and confirm that your installed packages are still listed. Reopen the experiments you intend to run.
 
+If the new server can no longer load a stored game, for example because the game was built for an older Parlando release, the host still starts. The Games list marks that game with a warning and shows the loading error, participants see it as temporarily unavailable, and its research data is kept. Deploy a game ZIP rebuilt for the current release to bring it back, then deploy its agents again.
+
 ## Deploy a game and its agent
 
 Use a local Parlando CLI matching the host and the game's [build tools](../build/packages/). For Counterweight Hotel, run the following from the repository root. Copy the generated service URL into the first line. Authorize the CLI in the browser when prompted.

@@ -1,0 +1,113 @@
+{
+  "act": 1,
+  "actual": {
+    "end_hour": 5,
+    "orders_met": 0,
+    "orders_total": 1,
+    "success": false
+  },
+  "disruption": null,
+  "interrupted_at": null,
+  "merged": {
+    "engines": {
+      "E1": [
+        {
+          "depart": {
+            "hour": 3,
+            "type": "at"
+          },
+          "ops": [
+            {
+              "count": 1,
+              "kind": "boxcar",
+              "load": {
+                "type": "any"
+              },
+              "type": "couple"
+            },
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "type": "load"
+            }
+          ],
+          "starts": [
+            0,
+            0
+          ],
+          "station": "corning"
+        },
+        {
+          "depart": {
+            "type": "immediately"
+          },
+          "ops": [],
+          "starts": [],
+          "station": "dansville"
+        }
+      ]
+    }
+  },
+  "notes": {
+    "freight": {
+      "jobs": [
+        {
+          "engine": "E1",
+          "hour": 0,
+          "op": {
+            "count": 1,
+            "kind": "boxcar",
+            "load": {
+              "type": "any"
+            },
+            "type": "couple"
+          },
+          "station": "corning"
+        },
+        {
+          "engine": "E1",
+          "hour": 0,
+          "op": {
+            "commodity": "oranges",
+            "count": 1,
+            "type": "load"
+          },
+          "station": "corning"
+        },
+        {
+          "engine": "E1",
+          "hour": 2,
+          "op": {
+            "order": "O1",
+            "type": "deliver"
+          },
+          "station": "dansville"
+        }
+      ]
+    },
+    "routing": {
+      "engines": {
+        "E1": [
+          {
+            "depart": 3,
+            "to": "dansville"
+          }
+        ]
+      }
+    }
+  },
+  "number": 1,
+  "type": "run",
+  "unreached": [
+    {
+      "engine": "E1",
+      "hour": 2,
+      "index": 2,
+      "op": {
+        "order": "O1",
+        "type": "deliver"
+      },
+      "station": "dansville"
+    }
+  ]
+}

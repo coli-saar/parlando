@@ -94,12 +94,14 @@ pub struct RootView {
     pub running: bool,
 }
 
-/// One Rust type serving both roles' `Game::observation`, discriminated on the wire by `role`.
+/// One Rust type serving both roles' views (`Game::view_a`/`view_b`), discriminated on the wire
+/// by `role`. Great Tree has no separate per-transition observations: everything a role may
+/// learn about its partner's moves shows up as a change in this view.
 /// Each variant carries only that role's own five items — Crown's variant has no way to carry
 /// root or bijection data even by mistake, which is the point (spec §4's privacy requirement).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, parlando_game_sdk::GameValue)]
 #[serde(tag = "role", rename_all = "camelCase")]
-pub enum GreatTreeObservation {
+pub enum GreatTreeView {
     Crown { limbs: [LimbView; 5] },
     Root { roots: [RootView; 5] },
 }
@@ -150,7 +152,7 @@ mod tests {
 
     #[test]
     fn crown_observation_carries_only_limbs_no_root_or_bijection_keys() {
-        let obs = GreatTreeObservation::Crown {
+        let obs = GreatTreeView::Crown {
             limbs: [
                 LimbView {
                     id: LimbId::Spire,
@@ -200,7 +202,7 @@ mod tests {
 
     #[test]
     fn root_observation_carries_only_roots_no_limb_data() {
-        let obs = GreatTreeObservation::Root {
+        let obs = GreatTreeView::Root {
             roots: [
                 RootView {
                     id: RootId::Hand,

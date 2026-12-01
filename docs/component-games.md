@@ -6,39 +6,53 @@ package. This reference is for authors who need to implement or inspect
 the interface directly.
 
 Parlando loads a binary WebAssembly component that exports the `game`
-world of [`parlando:game@4.0.0`](../rust-server/wit/game.wit). The component
+world of [`parlando:game@5.0.0`](../rust-server/wit/game.wit). The component
 has no host imports. Each session gets a separate guest instance. The guest
 owns the task state. The host owns connections, scheduling, and the research
 record.
 
 Build Rust games with the [Rust Game SDK](https://docs.rs/parlando-game-sdk/).
-Its `Game` trait supplies the six payload types and session operations,
+Its `Game` trait supplies the eight payload types and session operations,
 `GameValue` derives the schema and codec for those types, and `export!`
 provides the WIT exports. For Python, the
-[Python Game SDK](https://pypi.org/project/parlando-python-sdk/) supplies
+[Python Game SDK](https://pypi.org/project/parlando-game-sdk/) supplies
 the same interface through a typed `Game` subclass and its `mechanics` adapter.
 Pass the ZIP printed by `parlando build` to `parlando check --package` to verify it with the actual host loader.
 
 ## Implement deterministic turns
 
 The guest receives one MessagePack configuration and a recorded seed in
-`init`. Each `step` receives the acting role and one MessagePack action.
-The guest returns either a frame or a rule-rejection code. A rejection
+`init`, which returns a frame. Each `step` receives the acting role and one
+MessagePack action. It returns either a rule-rejection code or a transition:
+the resulting frame plus an optional observation for each role. A rejection
 leaves the entire session state, including the random generator, unchanged.
-Each frame carries two complete role observations, optional completion and
+Each frame carries two complete role views, optional completion and
 transition metadata, and an optional opaque recovery checkpoint.
 
-After either player makes an accepted move, each connected client receives the
-actor, the action, and its own role’s new observation. A client can use those
-updates to display activity during play. Reconnecting restores the current
-observation. Include any recent activity that should survive a reload in the
-role’s view. Transition metadata is available in the research corpus.
+A view describes the current state and an observation describes one
+transition. The host never shows the submitted action to either player. After
+an accepted move, the actor always receives a notice with its optional
+observation and new view. The other role receives one only when the game gave
+it an observation or its view changed; otherwise it receives nothing. Use
+observations for what a player notices happen, such as "your partner added two
+ticks", and leave them empty for private actions. Reconnecting restores only
+the current view, so anything a player must still see after a reload belongs in
+its view. The research corpus records every action, each role's observation,
+and which roles were notified, together with transition metadata.
+
+In the Rust SDK, declare `type ObservationA` and `type ObservationB` (use `()`
+when a role never observes anything) and return
+`Observed::none().with_b(observation)` or similar from `step`. In Python,
+return `Observed(a=..., b=...)`. A scenario step can assert the notices with
+`notices: { a: …, b: … }`, where `null` means the role is sent nothing, `{}` a
+notice without observation, and `{ observation: … }` a notice with one.
 
 ### Declare the interface for your game
 
 Implement `describe() -> string` on the component. The returned UTF-8 JSON
-document describes six payloads: the configuration, the action, each role's
-view, the completion value, and the transition metadata. The host calls
+document describes eight payloads: the configuration, the action, each role's
+view, each role's transition observation, the completion value, and the
+transition metadata. The host calls
 `describe` once on a disposable instance while loading the component. It
 validates the declaration before accepting sessions. The declaration applies
 to all configurations, seeds and sessions of that build. The component digest
@@ -71,7 +85,7 @@ enum Action {
 fn description() -> Result<String, String> {
     GameSchema::new(
         Schema::Dynamic, Action::schema(), View::schema(), View::schema(),
-        Schema::U64, Schema::Dynamic,
+        Schema::Null, Schema::Null, Schema::U64, Schema::Dynamic,
     ).to_description()
 }
 
@@ -81,8 +95,8 @@ fn score_view(score: u32) -> Result<Vec<u8>, String> {
 }
 
 // A local agent can read by public field name.
-fn read_score(observation: &ComponentValue) -> anyhow::Result<u32> {
-    Ok(observation.decode::<View>()?.score)
+fn read_score(view: &ComponentValue) -> anyhow::Result<u32> {
+    Ok(view.decode::<View>()?.score)
 }
 ```
 
@@ -102,7 +116,7 @@ A local policy that shares the game's action type can instead pass
 `encode_compact(&action)` bytes and `factory.schema().action.clone()` to
 `ComponentValue::from_schema_bytes`. The host can borrow those bytes
 directly when submitting the action. The gRPC protocol expects objects at
-the top level of actions and observations.
+the top level of actions and views.
 
 ### Read selected fields in a local policy
 
@@ -119,13 +133,13 @@ let scores = Projection::resolve(
 )?;
 ```
 
-For each role-A observation returned by the component, apply the saved
+For each role-A view returned by the component, apply the saved
 projection. The callback receives values in wire order. It can borrow string
-contents from the observation and enum labels from the projection.
+contents from the view and enum labels from the projection.
 
 ```rust
 let mut score = None;
-scores.read(&observation, |(), field| {
+scores.read(&view, |(), field| {
     if let ProjectedValue::U64(value) = field {
         score = Some(value);
     }
@@ -135,7 +149,7 @@ scores.read(&observation, |(), field| {
 
 Use distinct keys when selecting multiple values. `Selection::List` applies
 the same selection to each element and `Selection::EnumLabel` reads the
-selected variant's public name. The policy still receives every observation.
+selected variant's public name. The policy still receives every complete view.
 Resolve a separate projection where the other seat has a different schema.
 The reader accepts schema-associated compact values. For a named value loaded
 from a public record, use the ordinary named decoder. Accumulate a policy
@@ -145,7 +159,8 @@ update locally if it should take effect only after the entire read succeeds.
 
 Each descriptor contains a `type` and, for compound types, a `value`.
 Here is a complete declaration for a game taking a Boolean action, returning
-a one-field score view for each seat and an unsigned terminal result.
+a one-field score view for each seat, no transition observations, and an
+unsigned terminal result.
 
 ```json
 {
@@ -153,6 +168,8 @@ a one-field score view for each seat and an unsigned terminal result.
   "action": {"type":"bool"},
   "view_a": {"type":"struct","value":[{"name":"score","schema":{"type":"u64"}}]},
   "view_b": {"type":"struct","value":[{"name":"score","schema":{"type":"u64"}}]},
+  "observation_a": {"type":"null"},
+  "observation_b": {"type":"null"},
   "completion": {"type":"u64"},
   "metadata": {"type":"dynamic"}
 }

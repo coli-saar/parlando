@@ -498,6 +498,11 @@ fn remove_directory(directory: &Path) -> Result<()> {
 }
 
 impl PackageManifest {
+    /// Reports the display name declared by an installed package.
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Reports the public version declared by an installed package.
     pub(super) fn version(&self) -> &semver::Version {
         &self.version

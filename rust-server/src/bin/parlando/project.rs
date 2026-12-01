@@ -367,15 +367,19 @@ impl Manifest {
                 "install"
             };
             run(
-                Command::new("npm")
-                    .current_dir(&project)
-                    .args([install, "--no-audit", "--no-fund"]),
+                Command::new("npm").current_dir(&project).args([
+                    install,
+                    "--no-audit",
+                    "--no-fund",
+                ]),
                 "installing browser dependencies",
             )?;
             run(
-                Command::new("node")
-                    .current_dir(&project)
-                    .args(["--input-type=module", "--eval", include_str!("check-client.mjs")]),
+                Command::new("node").current_dir(&project).args([
+                    "--input-type=module",
+                    "--eval",
+                    include_str!("check-client.mjs"),
+                ]),
                 "checking the installed participant SDK against the server configuration",
             )?;
             run(

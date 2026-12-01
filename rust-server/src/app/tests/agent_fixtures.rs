@@ -105,17 +105,13 @@ impl Agent for ReadinessAgent {
         Ok(())
     }
 
-    /// Records each accepted human action in delivery order.
+    /// Records each perceived transition (observation text, resulting `done`) in delivery order.
     async fn observe_transition(
         &mut self,
-        actor: PlayerRole,
-        action: ComponentValue,
-        _observation: ComponentValue,
+        observation: Option<ComponentValue>,
+        view: ComponentValue,
     ) -> Result<()> {
-        let action: TinyAction = action.decode()?;
-        let _ = self
-            .events
-            .send(format!("action:{}:{}", actor.as_str(), action.finish));
+        let _ = self.events.send(describe_transition(observation, view)?);
         Ok(())
     }
 
@@ -317,4 +313,17 @@ impl AgentFactory for FailingAgentFactory {
     fn identity(&self, _settings: &Value) -> Result<AgentIdentity> {
         test_agent_identity()
     }
+}
+
+/// Renders a perceived transition as `transition:{observation or -}:{done}` for ordered assertions.
+pub(super) fn describe_transition(
+    observation: Option<ComponentValue>,
+    view: ComponentValue,
+) -> Result<String> {
+    let observation = match observation {
+        Some(observation) => observation.decode::<String>()?,
+        None => "-".to_owned(),
+    };
+    let view: TinyObservation = view.decode()?;
+    Ok(format!("transition:{observation}:{}", view.done))
 }

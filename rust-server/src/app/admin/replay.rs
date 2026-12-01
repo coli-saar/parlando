@@ -1,7 +1,8 @@
 //! Reconstructs a recorded game for the administrator replay viewer. It starts from the
 //! stored initial state, applies accepted actions in event order and asks the game for each
-//! role’s observation. Frames carry the event index and game clock
-//! used by the browser player.
+//! role’s view. Each role's frames follow what that role was sent: a transition appears in
+//! a role's timeline only if the recorded event notified it, with the recorded observation.
+//! Frames carry the event index and game clock used by the browser player.
 
 use crate::app::{
     admin_experiment_id, json, protocol_json, AdminExperimentScope, AppError, AppState, Arc,
@@ -21,7 +22,7 @@ fn replay_frame(
     Ok(json!({
         "event_index": event_index,
         "game_time_ms": game_time_ms,
-        "observation": protocol_json(&state.observation(role))?,
+        "view": protocol_json(&state.observation(role))?,
         "available_actions": Value::Null,
         "transition": transition,
         "conversation": conversation,
@@ -62,7 +63,7 @@ pub(in crate::app) async fn experiment_session_replay(
     })?;
     let expected = json!({
         "state": "1",
-        "action": "1",
+        "action": "2",
         "rules": "1",
     });
     if recorded != &expected {
@@ -174,16 +175,15 @@ pub(in crate::app) async fn experiment_session_replay(
                 ),
             )
         })?;
-        let action: ComponentValue =
-            serde_json::from_value(action_value.clone()).map_err(|error| {
-                AppError::new(
-                    StatusCode::CONFLICT,
-                    format!(
-                        "Accepted action #{} is incompatible: {error}",
-                        event.event_index
-                    ),
-                )
-            })?;
+        let action: ComponentValue = serde_json::from_value(action_value).map_err(|error| {
+            AppError::new(
+                StatusCode::CONFLICT,
+                format!(
+                    "Accepted action #{} is incompatible: {error}",
+                    event.event_index
+                ),
+            )
+        })?;
         game_state = if event.payload["recovery_checkpoint"] == true {
             let checkpoint = event.game_state.as_ref().ok_or_else(|| {
                 AppError::new(
@@ -209,6 +209,7 @@ pub(in crate::app) async fn experiment_session_replay(
             restored
         } else {
             game.step(&game_state, &action, actor)
+                .map(|step| step.map(|step| step.frame))
                 .map_err(|error| {
                     AppError::new(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -228,23 +229,32 @@ pub(in crate::app) async fn experiment_session_replay(
                     )
                 })?
         };
-        let transition = Some(json!({"actor": actor.as_str(), "action": action_value}));
-        role_a.push(replay_frame(
-            &game_state,
-            PlayerRole::A,
-            event.event_index,
-            event.game_time_ms,
-            transition.clone(),
-            &conversation,
-        )?);
-        role_b.push(replay_frame(
-            &game_state,
-            PlayerRole::B,
-            event.event_index,
-            event.game_time_ms,
-            transition,
-            &conversation,
-        )?);
+        let notified = event.payload["notified"].as_array().ok_or_else(|| {
+            AppError::new(
+                StatusCode::CONFLICT,
+                format!(
+                    "Accepted action #{} has no notification record.",
+                    event.event_index
+                ),
+            )
+        })?;
+        for (role, frames) in [(PlayerRole::A, &mut role_a), (PlayerRole::B, &mut role_b)] {
+            if !notified.iter().any(|name| name == role.as_str()) {
+                continue;
+            }
+            let mut transition = json!({});
+            if let Some(observation) = event.payload["observations"].get(role.as_str()) {
+                transition["observation"] = observation.clone();
+            }
+            frames.push(replay_frame(
+                &game_state,
+                role,
+                event.event_index,
+                event.game_time_ms,
+                Some(transition),
+                &conversation,
+            )?);
+        }
     }
     let communication = state
         .installation

@@ -16,10 +16,10 @@ import { errorMessage } from "../helpers.js";
  * supersedes earlier permission requests. Cancellation makes a pending request
  * resolve false without publishing its error. Passive rescans keep the most recent
  * device list and preserve the last successful list when enumeration fails. */
-export function useParticipantVoice<TObservation, TAction, TCompletion>(
+export function useParticipantVoice<TView, TAction, TCompletion>(
   audioController: AudioSessionController,
   apiClient: ParticipantClient,
-  session: LiveSession<TObservation, TAction, TCompletion> | null,
+  session: LiveSession<TView, TAction, TCompletion> | null,
   enabled: boolean,
   setError: (message: string) => void,
 ) {

@@ -151,7 +151,10 @@ pub(super) async fn handle_client_message(
                 ));
             }
         }
-        ClientMessage::Action { action: raw_action } => {
+        ClientMessage::Action {
+            action: raw_action,
+            submission_id,
+        } => {
             let raw_action_bytes = match serde_json::to_vec(&raw_action) {
                 Ok(bytes) => bytes,
                 Err(error) => {
@@ -164,11 +167,11 @@ pub(super) async fn handle_client_message(
                         None,
                     )
                     .await;
-                    let _ = bus.send(error_message(
+                    let _ = bus.send(action_rejected_message(
                         participant_session_id,
                         public_session_id,
                         "invalid_action",
-                        false,
+                        submission_id,
                     ));
                     return;
                 }
@@ -183,11 +186,11 @@ pub(super) async fn handle_client_message(
                     Some(&raw_action_bytes),
                 )
                 .await;
-                let _ = bus.send(error_message(
+                let _ = bus.send(action_rejected_message(
                     participant_session_id,
                     public_session_id,
                     "action_too_large",
-                    false,
+                    submission_id,
                 ));
                 return;
             }
@@ -203,11 +206,11 @@ pub(super) async fn handle_client_message(
                         Some(&raw_action_bytes),
                     )
                     .await;
-                    let _ = bus.send(error_message(
+                    let _ = bus.send(action_rejected_message(
                         participant_session_id,
                         public_session_id,
                         "invalid_action",
-                        false,
+                        submission_id,
                     ));
                     return;
                 }
@@ -218,6 +221,7 @@ pub(super) async fn handle_client_message(
                 participant_session_id,
                 role,
                 action,
+                Some(submission_id),
             )
             .await
             {
@@ -252,6 +256,7 @@ pub(super) async fn handle_client_message(
                         participant_session_id,
                         public_session_id,
                         rejection_code,
+                        submission_id,
                     ));
                 }
             }

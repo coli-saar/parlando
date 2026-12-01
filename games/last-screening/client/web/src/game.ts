@@ -21,8 +21,8 @@ export interface Screen {
   lit: boolean;
 }
 
-export interface Observation {
-  /** Present on live observations and omitted by the standalone preview. */
+export interface View {
+  /** Present on live views and omitted by the standalone preview. */
   actions?: Action[];
   role: Role;
   level: Level;
@@ -60,19 +60,19 @@ export function sameAction(a: Action, b: Action): boolean {
 }
 
 /** Describes the current objective and the assigned operator's cue. */
-export function cueFor(observation: Observation): { title: string; instruction: string; mark: string } {
-  if (observation.phase === "escape") {
+export function cueFor(view: View): { title: string; instruction: string; mark: string } {
+  if (view.phase === "escape") {
     return {
       title: "The safety curtain",
       instruction: "The curtain has lifted. Both of you through, now.",
       mark: ""
     };
   }
-  const { tower, window } = observation.cue;
+  const { tower, window } = view.cue;
   const mark = tower !== undefined
     ? `Tower at ${tower + 1}. Tell the stagehand.`
     : window !== undefined ? `Window at ${window + 1}. Tell the projectionist.` : "";
-  if (observation.level === "moonrise") {
+  if (view.level === "moonrise") {
     return {
       title: "Moonrise at Bell Rock",
       instruction: "Bring the moon into the lighthouse window.",
@@ -86,7 +86,7 @@ export function cueFor(observation: Observation): { title: string; instruction: 
   };
   return {
     title: "Midnight Crossing",
-    instruction: crossingInstructions[observation.phase],
+    instruction: crossingInstructions[view.phase],
     mark
   };
 }

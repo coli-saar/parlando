@@ -16,12 +16,18 @@
       expect:
         a: { charge: 2, target: 4, your_turn: false }
         b: { charge: 2, target: 4, your_turn: true }
+      notices:
+        a: {}
+        b: { observation: { ticks: 2 } }
     - actor: B
       action: { ticks: 1 }
       recover: true
       expect:
         a: { charge: 3, target: 4, your_turn: true }
         b: { charge: 3, target: 4, your_turn: false }
+      notices:
+        a: { observation: { ticks: 1 } }
+        b: {}
     - actor: A
       action: { ticks: 2 }
       reject: overcharge

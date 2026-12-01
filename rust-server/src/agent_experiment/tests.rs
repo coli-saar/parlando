@@ -130,11 +130,10 @@ impl Agent for TinyAgent {
     /// Records accepted transition delivery.
     async fn observe_transition(
         &mut self,
-        _actor: PlayerRole,
-        _action: ComponentValue,
-        observation: ComponentValue,
+        _observation: Option<ComponentValue>,
+        view: ComponentValue,
     ) -> Result<()> {
-        anyhow::ensure!(observation.decode::<TinyObservation>()?.role == self.role.as_str());
+        anyhow::ensure!(view.decode::<TinyObservation>()?.role == self.role.as_str());
         self.events
             .lock()
             .unwrap()

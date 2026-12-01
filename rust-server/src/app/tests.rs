@@ -173,6 +173,7 @@ mod corpus;
 mod experiment_lifecycle;
 mod gameplay;
 mod hosting;
+mod observations;
 mod privacy;
 mod reconnection;
 mod recruitment;

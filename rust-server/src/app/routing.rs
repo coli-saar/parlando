@@ -254,24 +254,35 @@ impl HostedRuntime {
 
     /// Closes intake and ends interrupted sessions on process startup.
     pub(crate) async fn recover_interrupted(&self) -> Result<()> {
+        self.host
+            .dashboard
+            .installation
+            .store
+            .deactivate_open_experiments()
+            .await?;
+        self.end_unfinished_sessions("server_restart").await
+    }
+
+    /// Ends every unfinished session of this game as a technical failure with the given recorded reason.
+    ///
+    /// Startup recovery uses it for sessions an earlier process left behind. A deployment uses it
+    /// before it replaces the game's component, because a replacement runtime cannot resume a
+    /// session that the old component was playing: unfinished sessions nobody is connected to
+    /// therefore never block a deployment, they are ended and kept in the research record.
+    pub(crate) async fn end_unfinished_sessions(&self, reason: &str) -> Result<()> {
         let context = &self.host.dashboard;
         let store = &context.installation.store;
-        store.deactivate_open_experiments().await?;
         for experiment_id in store.interrupted_experiment_ids().await? {
             let configuration = hydrated_experiment_config(context, &experiment_id)
                 .await
                 .map_err(|error| anyhow!(error.message))?;
-            finalize_interrupted_experiment(
-                &context.installation.store,
-                &experiment_id,
-                &configuration,
-            )
-            .await?;
+            finalize_interrupted_experiment(store, &experiment_id, &configuration, reason).await?;
         }
         Ok(())
     }
 
     /// Reports whether replacing the loaded component would interrupt intake or a live room.
+    /// Unfinished sessions with no open connection are not a blocker (see `end_unfinished_sessions`).
     /// The deployment host holds the game's exclusive lock through this check and replacement.
     pub(crate) async fn replacement_blocker(&self) -> Result<Option<&'static str>> {
         if self
@@ -285,17 +296,6 @@ impl HostedRuntime {
             return Ok(Some(
                 "This game has an experiment open for testing or participant intake.",
             ));
-        }
-        if !self
-            .host
-            .dashboard
-            .installation
-            .store
-            .interrupted_experiment_ids()
-            .await?
-            .is_empty()
-        {
-            return Ok(Some("This game still has unfinished participant sessions."));
         }
         let registry = self
             .host

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { GameView } from "./GameView";
-import type { Action, Level, Observation, Screen, Slide } from "./game";
+import type { Action, Level, View, Screen, Slide } from "./game";
 
 const params = new URLSearchParams(window.location.search);
 const stagehand = params.get("role") === "stagehand";
@@ -8,7 +8,7 @@ const level: Level = params.get("level") === "crossing" ? "crossing" : "moonrise
 const escape = params.get("phase") === "escape";
 const crossing = level === "crossing";
 
-const initial: Observation = {
+const initial: View = {
   role: stagehand ? "stagehand" : "projectionist",
   level,
   phase: escape ? "escape" : crossing ? "hide" : "align",
@@ -23,7 +23,7 @@ const initial: Observation = {
 };
 
 /** Reflects equipment adjustments in the local preview image. */
-function showAdjustment(before: Observation, action: Action): Observation {
+function showAdjustment(before: View, action: Action): View {
   if (action.type === "exit") return { ...before, exited: true };
   if (action.type === "moveFlat" && before.flats) {
     const flats = { ...before.flats, [action.flat]: action.position };
@@ -47,13 +47,16 @@ function showAdjustment(before: Observation, action: Action): Observation {
 
 /** Renders developer-only fixture views without contacting a participant server. */
 export default function Preview() {
-  const [observation, setObservation] = useState(initial);
+  const [view, setView] = useState(initial);
   return (
     <>
       <GameView snapshot={{
-        observation,
-        interactionEnabled: !observation.exited,
-        act: (action) => setObservation((before) => showAdjustment(before, action))
+        view,
+        interactionEnabled: !view.exited,
+        act: async (action) => {
+          setView((before) => showAdjustment(before, action));
+          return { status: "accepted" };
+        }
       }} />
       <nav className="preview-angles" aria-label="Preview scenes">
         <a href="?preview&role=projectionist">Projectionist · Moonrise</a>

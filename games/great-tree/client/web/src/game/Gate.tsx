@@ -29,7 +29,7 @@ const FILL: Record<GateState, Record<"gold" | "cyan", string>> = {
  *
  * Frozen is disabled outright rather than dispatching and letting the server reject it with
  * `root_frozen`: unlike "is this move a good idea", "is this root currently thawed" is not a
- * guess the client is making — `state` was computed from the same observation field the server
+ * guess the client is making — `state` was computed from the same view field the server
  * itself checks, so refusing the click here tells the player the same fact the server would
  * have, immediately and silently, instead of via a rejected action they can't see.
  */

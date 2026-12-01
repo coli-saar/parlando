@@ -405,7 +405,7 @@ async fn completed_human_session_keeps_audio_relay_during_farewell_period() {
 
     send_ws_json(
         &mut game_a,
-        json!({"type": "action", "action": {"finish": true}}),
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
     )
     .await;
     let completed_a = read_participant_state(&mut game_a, "ended").await;

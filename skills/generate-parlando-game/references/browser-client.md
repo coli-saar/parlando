@@ -1,30 +1,42 @@
 # Participant client integration
 
 Use the React client and SDK version supplied by the scaffold. Use the
-client's public API, and mirror the component's named action, observation,
+client's public API, and mirror the component's named action, view, observation,
 and completion payloads in the browser. Match their serialized field and
 variant names.
 
 ```tsx
 import { ParticipantApp, type GameSnapshot } from "@coli-saar/parlando-client/react";
 
-type Snapshot = GameSnapshot<GameObservation, GameAction>;
+type Snapshot = GameSnapshot<GameView, GameAction, GameObservation>;
 
 export function App() {
   return (
-    <ParticipantApp<GameObservation, GameAction, GameCompletion>
+    <ParticipantApp<GameView, GameAction, GameCompletion, GameObservation>
       renderGame={(snapshot: Snapshot) => <GameView snapshot={snapshot} />}
     />
   );
 }
 ```
 
-Render the current view from `snapshot.observation`. Submit actions with
-`snapshot.act` and gate interaction on `snapshot.interactionEnabled` and
-any controls exposed in the view. The component independently validates
-every action. `snapshot.transition` is nullable and describes the latest
-accepted action when present. Use it for displays that need the actor or
-action. The observation supplies the current task state, including on the terminal turn. If the UI needs a move history after reconnect, include the visible history in each role’s observation.
+Render the current state from `snapshot.view`. Submit actions with
+`snapshot.act(action)`, which returns a promise, and gate interaction on
+`snapshot.interactionEnabled` and any controls exposed in the view. The
+component independently validates every action. The promise resolves to
+`{ status: "accepted", observation }`, `{ status: "rejected", code }`, or
+`{ status: "superseded" }`. Superseded means the action was not sent or the
+connection was replaced, so trust the new view instead of retrying blindly.
+
+`snapshot.transition` is nullable. When present it is `{ id, observation }` for
+the latest transition this seat was notified of, where `id` is a client-local
+counter and `observation` is the game's observation for this seat, if any.
+Use it for transient displays such as "your partner added two ticks". The
+client never receives the submitted action, neither the player's own nor the
+partner's, and a seat is not notified of partner actions that gave it neither
+an observation nor a view change. The view supplies the current task state,
+including on the terminal turn. If the UI needs a move history after reconnect,
+include the visible history in each role’s view, because a reload restores only
+the view.
 
 Use `renderCompletion` for game-specific display of the shared result.
 Let the SDK handle participant entry, connection and reconnect state,
@@ -43,7 +55,7 @@ Use the same game UI for both values of `communication.mode`. With `typed`, the 
 For a custom layout, import `CommunicationWidget` from the same React entry point as `ParticipantApp`. In the example above, replace the app's render callback with:
 
 ```tsx
-<ParticipantApp<GameObservation, GameAction, GameCompletion>
+<ParticipantApp<GameView, GameAction, GameCompletion, GameObservation>
   communicationPlacement="game"
   renderGame={(snapshot) => (
     <main>

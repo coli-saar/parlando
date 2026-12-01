@@ -174,7 +174,7 @@ pub(in crate::app) async fn create_live_session_locked(
                 actor_role: None,
                 payload: json!({"public_session_id": public_session_id, "seed": seed,
                 "replay_compatibility": {"state": "1",
-                    "action": "1", "rules": "1"}}),
+                    "action": "2", "rules": "1"}}),
                 game_state: Some(initial_state_json),
             })
             .await?;

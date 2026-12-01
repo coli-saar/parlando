@@ -77,7 +77,7 @@ A shared host serves the current package for each game ID. Replacing the package
 
 ## Use a custom build
 
-Supply a WebAssembly component exporting the `game` world of `parlando:game@4.0.0`, with no host imports. A raw core WASM module needs to be wrapped as a component before Parlando can load it. The component provides the schema, initialization, action and recovery operations defined by that world. Rust and Python starter builds already provide these exports.
+Supply a WebAssembly component exporting the `game` world of `parlando:game@5.0.0`, with no host imports. A raw core WASM module needs to be wrapped as a component before Parlando can load it. The component provides the schema, initialization, action and recovery operations defined by that world. Rust and Python starter builds already provide these exports.
 
 Supply browser files with a production `index.html` and relative asset URLs. A headless-only package can omit `client_dist`. Keep participant assets under their declared directory and reserve `api`, `ws`, `admin`, and `health` for the host. Include only generated runtime files. A game ZIP contains its manifest, game component, and declared browser assets.
 

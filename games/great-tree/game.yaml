@@ -5,3 +5,4 @@ cargo_manifest: server/Cargo.toml
 component: game.wasm
 client_project: client
 client_dist: client/dist
+scenarios: scenarios.yaml

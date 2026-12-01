@@ -2,7 +2,7 @@
 
 use parlando_game_sdk::{
     agent::{
-        async_trait, Agent, Definition, InitContext, Observation, RespondReason, Response, Result,
+        async_trait, Agent, Definition, Delivery, InitContext, RespondReason, Response, Result,
     },
     export_agent, GameValue, Role,
 };
@@ -28,6 +28,12 @@ pub struct View {
     your_turn: bool,
 }
 
+/// The partner's pulse size, which the generated game reports to this seat.
+#[derive(GameValue)]
+pub struct PartnerPulse {
+    ticks: u8,
+}
+
 /// The charge at which the generated game completed.
 #[derive(GameValue)]
 pub struct Outcome {
@@ -46,6 +52,8 @@ impl Agent for BeaconPartner {
     type Config = Config;
     type Action = Pulse;
     type View = View;
+    /// The generated game reports the partner's pulse; this policy reads the view only.
+    type Observation = PartnerPulse;
     type Completion = Outcome;
 
     /// Names the standalone policy for package checking and host selection.
@@ -74,8 +82,8 @@ impl Agent for BeaconPartner {
         Ok(())
     }
 
-    /// Updates turn permission and charge from each accepted transition.
-    async fn observe(&mut self, observation: Observation<Pulse, View>) -> Result<()> {
+    /// Updates turn permission and charge from each transition this seat is notified of.
+    async fn observe(&mut self, observation: Delivery<PartnerPulse, View>) -> Result<()> {
         if observation
             .message
             .as_ref()

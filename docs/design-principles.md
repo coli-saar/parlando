@@ -14,17 +14,24 @@ A research **study** may contain several experiments or work outside Parlando. I
 
 A session has exactly two player roles: `PlayerRole::A` and `PlayerRole::B`. A role does not say whether its controller is human or automated. Do not add a public pairing-mode taxonomy to game code.
 
-## One authoritative state, role-safe observations
+## One authoritative state, role-safe views and observations
 
-Each Wasm instance owns the authoritative state of one game session. The host retains the information needed to recover the last committed frame. Participants and agents receive role-specific projections.
+Each Wasm instance owns the authoritative state of one game session. The host retains the information needed to recover the last committed frame. Participants and agents never receive that state. They learn about the game only through two kinds of game-defined value, and human and automated players receive exactly the same values.
 
-A role observation is the complete domain information available to one role at a moment in the game. Human and automated players receive the same kind of role-specific observation. Frontends must not fall back to state, and agents must not receive privileged state merely because they run on the server.
+A **view** (`ViewA`, `ViewB`) is the complete domain information that one role is entitled to know at a moment in the game. It is a function of the state alone. A role receives its view when it starts, whenever it reconnects, and with every transition it is notified of. Because a view depends only on the state, a reconnecting participant can resume from its current view without any record of what happened while it was away.
 
-Games must make information boundaries explicit in `view_a` and `view_b`. Tests should treat absence of private information as a security property.
+An **observation** (`ObservationA`, `ObservationB`) is what one role perceives of one accepted transition. `step` produces it, so it can depend on the action as well as on the states before and after it. The two kinds of value answer different questions: a view says what is true now, and an observation says what the role noticed happen. A game should report a perceived event through an observation rather than by storing the last action in its state merely so that a view can show it.
 
-Human players and agents receive the same domain information. After an accepted action, both receive the actor, the accepted `Action`, and their own role-specific resulting `Observation`. At normal game completion, both receive the same shared `Completion`. A frontend may ignore the action and render only the observation; delivery does not dictate presentation. An accepted `Action` is therefore observable to both roles. A game that needs to conceal how a state change was produced must make the shared action value non-revealing, for example with a `SecretAction` variant, and expose permitted consequences through each role's observation.
+Accepted actions are never delivered to participants or agents, not even to the actor. A role is notified of an accepted transition according to one rule, which live sessions and headless runs share:
 
-The shared `Game::Completion` sent at termination carries the game-specific public result, such as win/loss, winner, and scores. Parlando does not impose a universal result schema. Role-private terminal facts belong only in the final observation.
+- the actor is always notified, which is its acceptance signal;
+- the other role is notified exactly when the game gave it an observation or the compact encoding of its view changed.
+
+A notice consists of the role's optional observation and its resulting view. A role that is not notified receives nothing at all: no message, no agent callback, and no decision opportunity. The game therefore controls not only what each role learns about a transition but also whether the role can tell that the transition happened. A private action, such as an edit to a role's own notes, should produce no observation and leave the partner's view unchanged.
+
+Games must make information boundaries explicit in their views and observations. Tests should treat absence of private information as a security property, including the absence of a notice. At normal game completion, both roles receive the same shared `Completion`. A frontend decides how to present a notice; delivery does not dictate presentation.
+
+The shared `Game::Completion` sent at termination carries the game-specific public result, such as win/loss, winner, and scores. Parlando does not impose a universal result schema. Role-private terminal facts belong only in the final view.
 
 ## Actions change state; messages communicate
 
@@ -36,16 +43,16 @@ Expected rule failures use stable rejection codes. They are distinct from runtim
 
 ## Games and agents are presentation-agnostic
 
-Game states, actions, observations, completions, rejection codes, and transition metadata are structured domain data. They must not assume:
+Game states, actions, views, observations, completions, rejection codes, and transition metadata are structured domain data. They must not assume:
 
 - that either player is human;
 - that a browser, React, text terminal, voice interface, or any other presentation exists;
 - how a human-readable sentence, animation, color, sound, or control is rendered; or
 - what language or accessibility mode a participant uses.
 
-Agents consume the same role-safe domain observations as humans. Agent callbacks describe domain occurrences: initial observation, accepted transition, other-player message, and opportunity to respond. They do not describe UI events.
+Agents consume the same role-safe views and observations as humans. Agent callbacks describe domain occurrences: initial view, perceived transition, other-player message, and opportunity to respond. They do not describe UI events.
 
-Human presentation belongs in the participant application. It derives labels, prose, animation, and accessibility behavior from structured observations and transitions.
+Human presentation belongs in the participant application. It derives labels, prose, animation, and accessibility behavior from structured views and observations.
 
 ## The server is frontend-neutral
 
@@ -53,7 +60,7 @@ The Rust server must not depend on React or on the implementation of a participa
 
 `@coli-saar/parlando-client` is a convenient implementation of that protocol for custom browser applications. Its React entry point provides `ParticipantApp` as a simple way to build React frontends. Neither package defines server semantics, and using them is optional.
 
-The experiment owns the communication mode. The server enforces typed or speech input and delivers conversation to an agent as speaker and text. The participant application supplies the corresponding `CommunicationWidget`, including its behavior and default CSS. A game can place and style the widget alongside its task controls without adding conversation to its action or observation schema.
+The experiment owns the communication mode. The server enforces typed or speech input and delivers conversation to an agent as speaker and text. The participant application supplies the corresponding `CommunicationWidget`, including its behavior and default CSS. A game can place and style the widget alongside its task controls without adding conversation to its action, view, or observation schema.
 
 Serving compiled participant assets from `Server::participant_app` is a deployment convenience, not architectural coupling. The protocol must remain implementable by a separately hosted or non-React client without changing the game semantics or server protocol.
 
@@ -63,13 +70,13 @@ frontend hosted on a different origin. Cross-origin browser deployment is theref
 A future public contract would need a narrow origin allowlist; exposing the complete internal server
 configuration is not an acceptable substitute.
 
-The protocol carries accepted actions with role-specific resulting observations, messages, presence, shared completion, and narrow capabilities. It does not carry authoritative state, generic presentation events, server credentials, provider configuration, or storage records.
+The protocol carries role-specific notices of accepted transitions, messages, presence, shared completion, and narrow capabilities. It does not carry submitted actions, authoritative state, generic presentation events, server credentials, provider configuration, or storage records.
 
 ## Agent lifecycle
 
-Agent construction precedes game delivery. `Factory::create(context).await` receives role, deterministic seed, and agent-owned settings, allowing an agent to initialize resources without an observation. Only after construction succeeds does the runtime create the session's initial game state and call `Agent::start(initial_observation)`.
+Agent construction precedes game delivery. `Factory::create(context).await` receives role, deterministic seed, and agent-owned settings, allowing an agent to initialize resources without a view. Only after construction succeeds does the runtime create the session's initial game state and call `Agent::start(view)`.
 
-This mirrors a human participant entering before receiving game information and avoids requiring game initialization to wait before agent initialization can begin. Subsequent accepted actions call `observe_transition`; other-player messages call `observe_message`; normal game termination calls `finish` with the shared completion before `shutdown`; and `respond` may produce one non-empty action, message, or combined response. `finish` communicates domain information, while `shutdown` releases resources.
+This mirrors a human participant entering before receiving game information and avoids requiring game initialization to wait before agent initialization can begin. Subsequent transitions the agent is notified of call `observe_transition` with its observation and view; other-player messages call `observe_message`; normal game termination calls `finish` with the shared completion before `shutdown`; and `respond` may produce one non-empty action, message, or combined response. `finish` communicates domain information, while `shutdown` releases resources.
 
 Completion of `create` defines construction readiness, and the runtime applies the selected agent's
 action timeout to that await. The public lifecycle has no separate readiness signal,
@@ -79,7 +86,7 @@ ordering and runs inbox removal and `shutdown` on terminal exit paths.
 
 ## Determinism and replay
 
-Given the same typed game configuration, recorded seed, initial state, and accepted action sequence, a game should produce the same states, observations, transition metadata, and completion. Randomness must be derived from the supplied seed and represented sufficiently in state for replay and diagnosis.
+Given the same typed game configuration, recorded seed, initial state, and accepted action sequence, a game should produce the same states, views, observations, transition metadata, and completion. Randomness must be derived from the supplied seed and represented sufficiently in state for replay and diagnosis.
 
 Game mechanics should be pure and must not perform I/O in `step`. External model calls and services belong to agents or runtime facilities, not game transitions.
 

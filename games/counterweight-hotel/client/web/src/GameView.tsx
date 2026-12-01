@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { createBridgePosePublisher } from "./bridgePresence";
 import { DocumentArtwork, SealImprint } from "./DocumentArtwork";
-import { eastStoresFloor, type Action, type Observation, type Seal } from "./game";
+import { eastStoresFloor, type Action, type Observation, type Seal, type View } from "./game";
 
 export interface Snapshot {
-  observation: Observation;
+  view: View;
   interactionEnabled: boolean;
-  transition?: { action: Action } | null;
-  act(action: Action): void;
+  /** The last transition this guest perceived, with the observation the game reported for it. */
+  transition?: { id: number; observation?: Observation } | null;
+  /** Submits an action. The result is not needed: the next view is authoritative. */
+  act(action: Action): Promise<unknown>;
 }
 
 const seals: Record<Seal, string> = { stag: "Stag", rose: "Rose", key: "Key" };
@@ -43,7 +45,7 @@ function floorName(floor: number) {
 }
 
 /** Capitalizes the wing name used on signs and on the route sign. */
-function wingName(wing: Observation["wing"]) {
+function wingName(wing: View["wing"]) {
   return wing === "east" ? "East" : "West";
 }
 
@@ -82,64 +84,64 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
   const heldPointers = useRef(new Map<number, WalkDirection>());
   const activatedDirection = useRef<WalkDirection | null>(null);
   const activationTimer = useRef<number | undefined>(undefined);
-  const { observation, interactionEnabled } = snapshot;
-  const wing = wingName(observation.wing);
-  const otherWing = observation.wing === "east" ? "West" : "East";
-  const arrived = observation.handed_over && observation.partner_floor === observation.partner_destination;
-  const previousHandoff = useRef(observation.handed_over);
+  const { view, interactionEnabled } = snapshot;
+  const wing = wingName(view.wing);
+  const otherWing = view.wing === "east" ? "West" : "East";
+  const arrived = view.handed_over && view.partner_floor === view.partner_destination;
+  const previousHandoff = useRef(view.handed_over);
   const [inTransit, setTraveling] = useState(false);
-  const [landedFloor, setLandedFloor] = useState(observation.floor);
+  const [landedFloor, setLandedFloor] = useState(view.floor);
   // A remote operator may release again before this browser finishes the first stroke.
-  const displayedFloor = sceneState === "ready" ? landedFloor : observation.floor;
-  const displayedPartnerFloor = observation.floor + observation.partner_floor - displayedFloor;
-  const traveling = inTransit || displayedFloor !== observation.floor;
+  const displayedFloor = sceneState === "ready" ? landedFloor : view.floor;
+  const displayedPartnerFloor = view.floor + view.partner_floor - displayedFloor;
+  const traveling = inTransit || displayedFloor !== view.floor;
   const atRescueBridge = arrived && !traveling;
   const [rewinding, setRewinding] = useState(false);
   const roomState = {
-    room: observation.wing === "east" ? "warm" : "cool",
-    floor: observation.floor,
-    partnerFloor: observation.partner_floor,
-    onLanding: observation.on_landing,
-    canStepOntoLanding: observation.actions.some(action => action.type === "step_onto_landing"),
-    gateOpen: observation.gate_open,
-    partnerGateOpen: observation.partner_gate_open,
-    bridgePowered: observation.handed_over,
-    partnerEscaped: observation.partner_exited,
-    partnerBridgePose: observation.partner_bridge_pose ?? null,
-    freightClear: observation.freight_status === null ? null : observation.freight_status === "ready",
-    freightStatus: observation.freight_status,
-    freightFloor: observation.freight_floor,
-    canCollectFreight: !traveling && observation.actions.some(action => action.type === "collect_rescue_case"),
-    lockTripped: observation.lock_tripped,
-    partnerLockTripped: observation.partner_lock_tripped,
-    canUnloadCase: !traveling && observation.actions.some(action => action.type === "unload"),
-    loadableRackFloors: traveling ? [] : observation.actions.flatMap(action => action.type === "load_rack" ? [action.floor] : []),
-    hasBrakeKey: observation.handle === observation.wing,
-    loads: observation.cargo,
-    partnerLoads: observation.partner_cargo,
-    route: observation.route,
+    room: view.wing === "east" ? "warm" : "cool",
+    floor: view.floor,
+    partnerFloor: view.partner_floor,
+    onLanding: view.on_landing,
+    canStepOntoLanding: view.actions.some(action => action.type === "step_onto_landing"),
+    gateOpen: view.gate_open,
+    partnerGateOpen: view.partner_gate_open,
+    bridgePowered: view.handed_over,
+    partnerEscaped: view.partner_exited,
+    partnerBridgePose: view.partner_bridge_pose ?? null,
+    freightClear: view.freight_status === null ? null : view.freight_status === "ready",
+    freightStatus: view.freight_status,
+    freightFloor: view.freight_floor,
+    canCollectFreight: !traveling && view.actions.some(action => action.type === "collect_rescue_case"),
+    lockTripped: view.lock_tripped,
+    partnerLockTripped: view.partner_lock_tripped,
+    canUnloadCase: !traveling && view.actions.some(action => action.type === "unload"),
+    loadableRackFloors: traveling ? [] : view.actions.flatMap(action => action.type === "load_rack" ? [action.floor] : []),
+    hasBrakeKey: view.handle === view.wing,
+    loads: view.cargo,
+    partnerLoads: view.partner_cargo,
+    route: view.route,
     atRescueBridge: arrived,
-    landingLoads: observation.landing_loads,
-    partnerLandingLoads: observation.partner_landing_loads,
-    partnerDestination: observation.partner_destination,
-    partnerSeal: observation.partner_seal,
-    partnerDelivery: observation.partner_delivery,
-    escaped: observation.exited
+    landingLoads: view.landing_loads,
+    partnerLandingLoads: view.partner_landing_loads,
+    partnerDestination: view.partner_destination,
+    partnerSeal: view.partner_seal,
+    partnerDelivery: view.partner_delivery,
+    escaped: view.exited
   } as const;
 
   /** Checks the game catalogue and the participant connection before an instrument can act. */
   function can(type: Action["type"], seal?: Seal) {
-    return interactionEnabled && !traveling && !rewinding && observation.actions.some((action) =>
+    return interactionEnabled && !traveling && !rewinding && view.actions.some((action) =>
       action.type === type && (seal === undefined || (action.type === "exit" && action.seal === seal)));
   }
 
-  const activePanel = observation.gate_open || observation.on_landing ? null : panel;
-  const direction = Math.sign(observation.partner_cargo - observation.cargo);
+  const activePanel = view.gate_open || view.on_landing ? null : panel;
+  const direction = Math.sign(view.partner_cargo - view.cargo);
   const balance = direction === 0 ? "Equal loads · cable balanced" : `${direction > 0 ? otherWing : wing} heavier · brake holding`;
-  const freightReading = observation.freight_status === "awaiting_pickup" ? "Dispensary suitcase at East stores"
-    : observation.freight_status === "aboard" ? "Dispensary suitcase aboard · manifest weights outstanding"
+  const freightReading = view.freight_status === "awaiting_pickup" ? "Dispensary suitcase at East stores"
+    : view.freight_status === "aboard" ? "Dispensary suitcase aboard · manifest weights outstanding"
     : "Dispensary suitcase aboard · manifest weights cleared";
-  const gatePower = observation.handed_over ? "Power on" : "No power";
+  const gatePower = view.handed_over ? "Power on" : "No power";
   const gangwayReading = atRescueBridge ? "Gangway docked" : "Gangway retracted";
   /** Describes each gate's own inspection spring and latch independently of supply and docking. */
   function gateReading(open: boolean, tripped: boolean) {
@@ -147,12 +149,12 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
     if (tripped) return "Locked · inspection spring tripped";
     return "Locked · seal pending";
   }
-  const brakeNotice = observation.partner_gate_open ? "The other gate is open. The cable is secured."
-    : observation.partner_on_landing ? `The ${otherWing} terrace interlock is engaged.`
-    : observation.handle !== observation.wing ? "The key socket is empty. The lever is locked."
+  const brakeNotice = view.partner_gate_open ? "The other gate is open. The cable is secured."
+    : view.partner_on_landing ? `The ${otherWing} terrace interlock is engaged.`
+    : view.handle !== view.wing ? "The key socket is empty. The lever is locked."
     : direction === 0 ? "The cable is balanced."
     : "The cable is against its end stop.";
-  const hatchNotice = observation.floor !== observation.partner_floor ? "The other hatch is out of sight."
+  const hatchNotice = view.floor !== view.partner_floor ? "The other hatch is out of sight."
     : "The two hatches are aligned.";
   const objectLabels: Record<string, string> = {
     reach_refuge: "enter the refuge",
@@ -213,24 +215,24 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
     if (heldPointers.current.delete(event.pointerId)) syncWalkVector();
   }
 
-  /** Submits only actions offered by the current observation while interaction is enabled. */
+  /** Submits only actions offered by the current view while interaction is enabled. */
   function act(action: Action) {
-    if (can(action.type, action.type === "exit" ? action.seal : undefined)) snapshot.act(action);
+    if (can(action.type, action.type === "exit" ? action.seal : undefined)) void snapshot.act(action);
   }
 
   /** Gives the tripped inspection spring time to rewind at the pedestal before it can be used again. */
   useEffect(() => {
     if (!rewinding) return;
-    if (!interactionEnabled || !observation.lock_tripped || observation.on_landing) {
+    if (!interactionEnabled || !view.lock_tripped || view.on_landing) {
       setRewinding(false);
       return;
     }
     const timer = window.setTimeout(() => {
-      snapshot.act({ type: "reset_lock" });
+      void snapshot.act({ type: "reset_lock" });
       setRewinding(false);
     }, 3200);
     return () => window.clearTimeout(timer);
-  }, [rewinding, interactionEnabled, observation.lock_tripped, observation.on_landing]);
+  }, [rewinding, interactionEnabled, view.lock_tripped, view.on_landing]);
 
   /** Opens a different instrument panel or dismisses the current one. */
   function togglePanel(next: Panel, trigger?: HTMLButtonElement) {
@@ -257,11 +259,11 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
       act({ type: target });
       return;
     }
-    if (observation.on_landing || observation.gate_open) return;
+    if (view.on_landing || view.gate_open) return;
     if (target === "unload" || target === "collect_rescue_case") act({ type: target });
     if (target.startsWith("load:")) {
       const floor = Number(target.slice(5));
-      const action = observation.actions.find(a => a.type === "load_rack" && a.floor === floor);
+      const action = view.actions.find(a => a.type === "load_rack" && a.floor === floor);
       if (action) act(action);
     }
     if (target === "brake") {
@@ -287,7 +289,7 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
       scene.current = createHotelScene(canvas.current, target => latest.current.pick(target), setHovered,
         setTraveling, setLandedFloor, pose => {
           const { snapshot: current, traveling } = latest.current;
-          publish(pose, current.interactionEnabled && current.observation.gate_open && !current.observation.exited && !traveling);
+          publish(pose, current.interactionEnabled && current.view.gate_open && !current.view.exited && !traveling);
         }, setAtDoor);
       scene.current.setMotionPreferences(latest.current.viewSettings.reduced, latest.current.viewSettings.animateLift);
       scene.current.setVerticalFov(latest.current.viewSettings.degrees);
@@ -316,18 +318,18 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
   /** Refreshes the lift and re-enables physical suitcase targets when a visual stroke settles. */
   useEffect(() => {
     scene.current?.update(roomState);
-  }, [observation, traveling]);
+  }, [view, traveling]);
 
   /** Reveal the route and the moving key once the server accepts the exchange. */
   useEffect(() => {
-    if (observation.handed_over && !previousHandoff.current && (panel === "partner" || panel === "key" || panel === "switch")) closePanel();
-    previousHandoff.current = observation.handed_over;
-  }, [observation.handed_over]);
+    if (view.handed_over && !previousHandoff.current && (panel === "partner" || panel === "key" || panel === "switch")) closePanel();
+    previousHandoff.current = view.handed_over;
+  }, [view.handed_over]);
 
   /** Release the player's keyboard and pointer as soon as the lock changes state. */
   useEffect(() => {
-    if (observation.gate_open || observation.lock_tripped) setPanel(null);
-  }, [observation.gate_open, observation.lock_tripped]);
+    if (view.gate_open || view.lock_tripped) setPanel(null);
+  }, [view.gate_open, view.lock_tripped]);
 
   /** Suspends walking while panels are open or the browser is running in the background. */
   useEffect(() => {
@@ -362,15 +364,15 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
   }, [activePanel]);
 
   return (
-    <main className={`hotel hotel--${observation.wing}`} data-route={observation.route} data-location={observation.exited ? "refuge" : observation.gate_open ? "bridge" : observation.on_landing ? "terrace" : "lift"}>
+    <main className={`hotel hotel--${view.wing}`} data-route={view.route} data-location={view.exited ? "refuge" : view.gate_open ? "bridge" : view.on_landing ? "terrace" : "lift"}>
       <canvas ref={canvas} className="hotel-scene" role="img"
-        aria-label={observation.exited ? "Inside the mountain refuge." : observation.gate_open ? "The open gate leads to the refuge across the bridge." : observation.on_landing ? "A hotel terrace overlooking the avalanche. An iron footbridge crosses the ravine to the lit doorway of the refuge." : "An alpine guest room. A bulletin on the cold radiator reports that the avalanche cut the hotel heating main. The mountain patrol has a fire at the refuge. A tall open grille connects this room to a shared air well that carries voices between the lifts. A brass workshop plate hangs beside the lift machinery."}
+        aria-label={view.exited ? "Inside the mountain refuge." : view.gate_open ? "The open gate leads to the refuge across the bridge." : view.on_landing ? "A hotel terrace overlooking the avalanche. An iron footbridge crosses the ravine to the lit doorway of the refuge." : "An alpine guest room. A bulletin on the cold radiator reports that the avalanche cut the hotel heating main. The mountain patrol has a fire at the refuge. A tall open grille connects this room to a shared air well that carries voices between the lifts. A brass workshop plate hangs beside the lift machinery."}
         data-walkable={walkingEnabled && sceneState === "ready"} />
       <div className="hotel-vignette" aria-hidden="true" />
       <header className="hotel-heading">
         <p className="hotel-caption">Counterweight Hotel</p>
-        <h1>{observation.exited ? "Mountain refuge" : wing + (observation.gate_open ? " bridge" : observation.on_landing ? " terrace" : " Room")}</h1>
-        <p className="hotel-route-title">{observation.route_title}</p>
+        <h1>{view.exited ? "Mountain refuge" : wing + (view.gate_open ? " bridge" : view.on_landing ? " terrace" : " Room")}</h1>
+        <p className="hotel-route-title">{view.route_title}</p>
         <div className="hotel-view-controls" onKeyDown={event => {
           if (event.key === "Escape") {
             setViewOpen(false);
@@ -383,7 +385,7 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
             setViewOpen(open => !open);
             setPanel(null);
           }}>Camera</button>
-          {sceneState === "ready" && !observation.exited && <button type="button"
+          {sceneState === "ready" && !view.exited && <button type="button"
             aria-pressed={revealObjects} onClick={() => {
               scene.current?.setRevealObjects(!revealObjects);
               setRevealObjects(!revealObjects);
@@ -411,7 +413,7 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
       </div>
 
       <div className="hotel-arrival-status" role="status">
-        {atRescueBridge && !observation.gate_open && !traveling && (
+        {atRescueBridge && !view.gate_open && !traveling && (
           <div className="hotel-arrival-banner">
             <strong>Rescue bridges reached</strong>
           </div>
@@ -453,38 +455,38 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
           <section ref={instrument} className={`hotel-panel hotel-panel--${activePanel}`} aria-labelledby="panel-title" tabIndex={-1}
             onKeyDown={(event) => { if (event.key === "Escape") closePanel(); }}>
             <div className="hotel-panel-heading">
-              <h2 id="panel-title">{activePanel === "switch" ? (observation.wing === "west" ? "West bridge master" : "East brake switch") : panels[activePanel]}</h2>
+              <h2 id="panel-title">{activePanel === "switch" ? (view.wing === "west" ? "West bridge master" : "East brake switch") : panels[activePanel]}</h2>
               <button type="button" className="hotel-close" onClick={closePanel} aria-label="Close panel">×</button>
             </div>
             {(activePanel === "plate" || activePanel === "route-card" || activePanel === "bulletin") && (
-              <DocumentArtwork document={activePanel} observation={observation} />
+              <DocumentArtwork document={activePanel} view={view} />
             )}
             {activePanel === "ballast" && (
               <>
                 <p>The two lifts hang from opposite ends of one cable. With the brake released, the heavier lift descends and pulls the lighter one up. Only suitcases aboard a lift add to its weight.</p>
                 <div className="hotel-loads" aria-live="polite">
-                  {[{ name: wing, count: observation.cargo }, { name: otherWing, count: observation.partner_cargo }].map(({ name, count }) => (
+                  {[{ name: wing, count: view.cargo }, { name: otherWing, count: view.partner_cargo }].map(({ name, count }) => (
                     <div key={name}><strong>{name}</strong><span aria-hidden="true" className="hotel-case-slots">{[0, 1, 2].map(i => <i key={i} data-filled={i < count} />)}</span><small>{count}/3 suitcases</small></div>
                   ))}
-                  <p className="hotel-landing-stock">{floorName(observation.floor)} landing rack · {observation.landing_loads[observation.floor]}/6 suitcases</p>
+                  <p className="hotel-landing-stock">{floorName(view.floor)} landing rack · {view.landing_loads[view.floor]}/6 suitcases</p>
                   <p>{traveling ? "Racks locked during travel" : balance}</p>
                 </div>
-                {observation.freight_status && observation.freight_floor !== null && <div className="hotel-waybill">
+                {view.freight_status && view.freight_floor !== null && <div className="hotel-waybill">
                   <strong>Dispensary waybill</strong>
-                  <span>East stores · {floorName(eastStoresFloor(observation.wing, observation.freight_floor))} → Mountain refuge</span>
+                  <span>East stores · {floorName(eastStoresFloor(view.wing, view.freight_floor))} → Mountain refuge</span>
                   <span>One sealed suitcase · counts toward East’s load</span>
                   <output>{freightReading}</output>
-                  {observation.wing === "east" && observation.floor === observation.freight_floor &&
-                    observation.freight_status === "awaiting_pickup" &&
+                  {view.wing === "east" && view.floor === view.freight_floor &&
+                    view.freight_status === "awaiting_pickup" &&
                     <>
-                      {!can("collect_rescue_case") && <small>{observation.cargo === 3 ? "Car at capacity" : observation.partner_on_landing ? "Terrace interlock engaged" : !observation.handed_over ? "Stores shutter · West circuit open" : "Hoist secured"}</small>}
+                      {!can("collect_rescue_case") && <small>{view.cargo === 3 ? "Car at capacity" : view.partner_on_landing ? "Terrace interlock engaged" : !view.handed_over ? "Stores shutter · West circuit open" : "Hoist secured"}</small>}
                       <button type="button" disabled={!can("collect_rescue_case")} onClick={() => act({ type: "collect_rescue_case" })}>Collect dispensary suitcase</button>
                     </>}
                 </div>}
-                {observation.partner_gate_open && <p>The racks are secured while guests cross.</p>}
+                {view.partner_gate_open && <p>The racks are secured while guests cross.</p>}
                 <div className="hotel-panel-actions">
-                  <button type="button" disabled={!can("load")} onClick={() => { scene.current?.clearBaggageSelection(); act({ type: "load" }); }}>{observation.load_floor === observation.floor ? "Load one suitcase" : `Load a suitcase from ${floorName(observation.load_floor)}`}</button>
-                  <button type="button" disabled={!can("unload")} onClick={() => { scene.current?.clearBaggageSelection(); act({ type: "unload" }); }}>{observation.unload_floor === observation.floor ? "Unload one suitcase" : `Send a suitcase to ${floorName(observation.unload_floor)}`}</button>
+                  <button type="button" disabled={!can("load")} onClick={() => { scene.current?.clearBaggageSelection(); act({ type: "load" }); }}>{view.load_floor === view.floor ? "Load one suitcase" : `Load a suitcase from ${floorName(view.load_floor)}`}</button>
+                  <button type="button" disabled={!can("unload")} onClick={() => { scene.current?.clearBaggageSelection(); act({ type: "unload" }); }}>{view.unload_floor === view.floor ? "Unload one suitcase" : `Send a suitcase to ${floorName(view.unload_floor)}`}</button>
                 </div>
               </>
             )}
@@ -492,18 +494,18 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
             {(activePanel === "partner" || activePanel === "switch" || activePanel === "key") && <>
               {activePanel === "partner" && <p>{hatchNotice}</p>}
               <p>One brass key serves both brake levers so only one guest can release the shared cable. The East socket unlocks its brake. The West socket also supplies power to both bridge gates.</p>
-              {activePanel === "key" && <p>Key seated in the {wingName(observation.handle)} socket.</p>}
-              {activePanel === "switch" && <p>{observation.wing === "west"
-                ? observation.handed_over ? "Contact closed · bridge lamps live" : "Keyway empty · bridge circuit open"
-                : observation.handed_over ? "Keyway empty · brake secured" : "Key seated · brake available"}</p>}
+              {activePanel === "key" && <p>Key seated in the {wingName(view.handle)} socket.</p>}
+              {activePanel === "switch" && <p>{view.wing === "west"
+                ? view.handed_over ? "Contact closed · bridge lamps live" : "Keyway empty · bridge circuit open"
+                : view.handed_over ? "Keyway empty · brake secured" : "Key seated · brake available"}</p>}
               {can("pass") && <button type="button" onClick={() => act({ type: "pass" })}>Pass brake key to West</button>}
             </>}
             {activePanel === "exit" && <>
               <p>The latch opens for the seal of the inspector who tested this span. The inspection sign in the {otherWing} Room records the seal for this gate.</p>
               <p className="hotel-gate-status">West Room socket circuit · {gatePower} · {gangwayReading}</p>
-              <p><b>{observation.wing === "east" ? "East Room" : "West Room"}</b> · {gateReading(observation.gate_open, observation.lock_tripped)}</p>
-              <p><b>{observation.wing === "east" ? "West Room" : "East Room"}</b> · {gateReading(observation.partner_gate_open, observation.partner_lock_tripped)}</p>
-              {observation.freight_status && <div className="hotel-freight-reading" data-clear={observation.freight_status === "ready"}><b>Freight scale</b> · {freightReading}</div>}
+              <p><b>{view.wing === "east" ? "East Room" : "West Room"}</b> · {gateReading(view.gate_open, view.lock_tripped)}</p>
+              <p><b>{view.wing === "east" ? "West Room" : "East Room"}</b> · {gateReading(view.partner_gate_open, view.partner_lock_tripped)}</p>
+              {view.freight_status && <div className="hotel-freight-reading" data-clear={view.freight_status === "ready"}><b>Freight scale</b> · {freightReading}</div>}
             </>}
             {activePanel === "exit" && (
               <div className="hotel-panel-actions">
@@ -516,9 +518,9 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
             )}
           </section>
         )}
-        {observation.gate_open ? (
+        {view.gate_open ? (
           <div className="hotel-terrace-controls">
-            {observation.exited ? <><p className="hotel-refuge-wait" role="status">Safe at the refuge · waiting for the {otherWing} guest</p>
+            {view.exited ? <><p className="hotel-refuge-wait" role="status">Safe at the refuge · waiting for the {otherWing} guest</p>
               {sceneState === "ready" && <button type="button" onClick={() => scene.current?.watchBridge()}>Look back at bridge</button>}</>
               : <button type="button" disabled={!can("reach_refuge") || sceneState === "loading"} onClick={() => {
                 if (atDoor) act({ type: "reach_refuge" });
@@ -526,26 +528,26 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
                 else if (sceneState === "unavailable") act({ type: "reach_refuge" });
               }}>{atDoor ? "Enter refuge" : "Walk to refuge"}</button>}
           </div>
-        ) : observation.on_landing ? (
+        ) : view.on_landing ? (
           <div className="hotel-terrace-controls">
             <button type="button" disabled={!can("board_lift")} onClick={() => act({ type: "board_lift" })}>Return to {wing} Room</button>
           </div>
         ) : <>
         <div className="hotel-cable-gauge" role="status" aria-label="Cable and brake">
-          <span>{wing} · {observation.cargo} {observation.cargo === 1 ? "suitcase" : "suitcases"}</span>
-          <span>{otherWing} · {observation.partner_cargo} {observation.partner_cargo === 1 ? "suitcase" : "suitcases"}</span>
-          <strong>{rewinding ? "Safety spring rewinding…" : observation.lock_tripped ? "Wrong seal · safety catch tripped"  : traveling ? "Lift moving" : observation.partner_gate_open ? "Other gate open · cable secured" : observation.partner_on_landing ? `${otherWing} on terrace · brake locked` : atRescueBridge ? "Docked at rescue bridge" : balance}</strong>
-          <span>Brake key · {wingName(observation.handle)}</span>
+          <span>{wing} · {view.cargo} {view.cargo === 1 ? "suitcase" : "suitcases"}</span>
+          <span>{otherWing} · {view.partner_cargo} {view.partner_cargo === 1 ? "suitcase" : "suitcases"}</span>
+          <strong>{rewinding ? "Safety spring rewinding…" : view.lock_tripped ? "Wrong seal · safety catch tripped"  : traveling ? "Lift moving" : view.partner_gate_open ? "Other gate open · cable secured" : view.partner_on_landing ? `${otherWing} on terrace · brake locked` : atRescueBridge ? "Docked at rescue bridge" : balance}</strong>
+          <span>Brake key · {wingName(view.handle)}</span>
         </div>
         <div className="hotel-dock" role="group" aria-label="Lift controls">
-          <button type="button" disabled={traveling} aria-expanded={activePanel === "ballast"} onClick={(event) => togglePanel("ballast", event.currentTarget)}>Suitcase rack <small>{observation.cargo}/3</small></button>
+          <button type="button" disabled={traveling} aria-expanded={activePanel === "ballast"} onClick={(event) => togglePanel("ballast", event.currentTarget)}>Suitcase rack <small>{view.cargo}/3</small></button>
           <button type="button" disabled={!interactionEnabled || traveling || rewinding} onClick={(event) => {
             if (can("reset_lock")) setRewinding(true);
             else if (can("release")) act({ type: "release" });
             else togglePanel("brake", event.currentTarget);
           }}>{rewinding ? "Rewinding…" : can("reset_lock") ? "Reset safety catch" : can("release") ? "Pull brake lever" : "Inspect brake"}</button>
           <button type="button" disabled={traveling} aria-expanded={activePanel === "partner"} onClick={(event) => togglePanel("partner", event.currentTarget)}>Exchange hatch</button>
-          <button type="button" disabled={observation.exited || traveling}
+          <button type="button" disabled={view.exited || traveling}
             aria-expanded={activePanel === "exit"} onClick={(event) => togglePanel("exit", event.currentTarget)}>Bridge gate</button>
           <button type="button" disabled={!can("step_onto_landing")} onClick={() => { setPanel(null); act({ type: "step_onto_landing" }); }}>Step outside</button>
           <button type="button" aria-expanded={activePanel === "route-card"} onClick={(event) => togglePanel("route-card", event.currentTarget)}>{otherWing} Room route</button>

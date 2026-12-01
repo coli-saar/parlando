@@ -7,12 +7,25 @@ use super::corpus::{attach_speech_timing, collect_speech_timings};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+mod action_label;
 mod display;
 mod grouping;
 use display::*;
 #[cfg(test)]
 pub(super) use grouping::admin_event_bundles;
 pub(super) use grouping::page_event_bundles;
+
+/// Adds an `action_label` to every action bundle, rendered against the installed game's
+/// action schema. Runs after grouping, which needs only the actions' JSON identity.
+pub(super) fn label_bundle_actions(bundles: &mut [Value], schema: &parlando_game_sdk::Schema) {
+    for bundle in bundles {
+        if bundle["action"].is_null() {
+            continue;
+        }
+        let label = action_label::label_action(schema, &bundle["action"], bundle["role"].as_str());
+        bundle["action_label"] = json!(label);
+    }
+}
 /// Builds a compact timeline from durable events that matter during monitoring.
 pub(super) fn important_admin_events(
     events: Vec<crate::storage::StoredSessionEvent>,

@@ -148,11 +148,12 @@ impl AgentResponse {
 
 pub use parlando_game_sdk::agent::{Message, RespondReason as Reason, WakeupRequest};
 
-/// A game transition carrying the host's compact action and role-private view.
+/// What a role perceives of one accepted transition: the game's optional observation and
+/// the role's resulting view. The submitted action is never part of it.
 pub type Transition = parlando_game_sdk::agent::Transition<ComponentValue, ComponentValue>;
 
-/// A single delivery of a transition, a partner message, or both.
-pub type Observation = parlando_game_sdk::agent::Observation<ComponentValue, ComponentValue>;
+/// A single delivery of a perceived transition, a partner message, or both.
+pub type Delivery = parlando_game_sdk::agent::Delivery<ComponentValue, ComponentValue>;
 
 /// A policy response carrying a compact action ready for the game host.
 pub type Decision = parlando_game_sdk::agent::Response<ComponentValue>;
@@ -169,24 +170,30 @@ pub trait Agent: Send {
         Ok(())
     }
 
-    /// Delivers a committed transition, chat, or both in order.
-    async fn observe(&mut self, observation: Observation) -> Result<()> {
-        if let Some(transition) = observation.transition {
-            self.observe_transition(transition.actor, transition.action, transition.view)
+    /// Delivers a perceived transition, chat, or both in order.
+    async fn observe(&mut self, delivery: Delivery) -> Result<()> {
+        if let Some(transition) = delivery.transition {
+            self.observe_transition(transition.observation, transition.view)
                 .await?;
         }
-        if let Some(message) = observation.message {
+        if let Some(message) = delivery.message {
             self.observe_message(message.sender, message.text).await?;
         }
         Ok(())
     }
 
-    /// Observes one accepted action and the complete resulting information for this role.
+    /// Observes one transition this role perceives: the game's optional observation and
+    /// the complete resulting view. Override [`Agent::observe`] instead to read
+    /// [`Transition::own_action`], which tells the agent's own accepted actions apart from
+    /// perceived partner actions.
+    ///
+    /// The runtime calls this after the agent's own accepted actions and after partner
+    /// actions that the game reports to this role or that change its view. Partner actions
+    /// that do neither are not delivered.
     async fn observe_transition(
         &mut self,
-        _actor: PlayerRole,
-        _action: ComponentValue,
-        _observation: ComponentValue,
+        _observation: Option<ComponentValue>,
+        _view: ComponentValue,
     ) -> Result<()> {
         Ok(())
     }

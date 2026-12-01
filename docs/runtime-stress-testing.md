@@ -83,7 +83,7 @@ claim to measure them.
 ## Execute the bundled Wasm fixture
 
 The stress server loads the bundled fixture once and gives each session its own
-Wasm instance. The game returns two observations after each accepted turn and
+Wasm instance. The game returns two views after each accepted turn and
 a recovery checkpoint every 32 accepted actions. SQLite, networking, and
 audio execute in the production Rust host. To exercise a modified fixture,
 rebuild it and pass the component explicitly.

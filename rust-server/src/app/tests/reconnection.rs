@@ -50,7 +50,7 @@ async fn explicit_leave_abandons_session_and_notifies_partner() {
 
     send_ws_json(
         &mut socket_a,
-        json!({"type": "action", "action": {"finish": false}}),
+        json!({"type": "action", "action": {"finish": false}, "submission_id": 1}),
     )
     .await;
     let rejected_action = read_ws_type(&mut socket_a, "action_rejected").await;

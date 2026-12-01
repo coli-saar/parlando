@@ -8,4 +8,4 @@ features:
 dependency:
   source: dist/counterweight-hotel-0.1.0.zip
   version: 0.1.0
-  sha256: a209ae0183df6574eae95703ff79fdd5984054aba26f59a6d9709149c99fed95
+  sha256: 81dc1a324ff0c70dc495ff0e6572a1f7a90bb30f5cf517266a1d24dd51cf1111

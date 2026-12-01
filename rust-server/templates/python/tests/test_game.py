@@ -2,8 +2,8 @@
 
 import unittest
 
-from game import Beacon, Config, Outcome, Pulse, View
-from parlando_game_sdk import Rejection, Role
+from game import Beacon, Config, Outcome, PartnerPulse, Pulse, View
+from parlando_game_sdk import Observed, Rejection, Role
 
 
 class BeaconTest(unittest.TestCase):
@@ -26,8 +26,8 @@ class BeaconTest(unittest.TestCase):
             game.step(Role.A, Pulse(0))
         self.assertEqual(game.view_a(), View(0, 4, True))
 
-        game.step(Role.A, Pulse(2))
-        game.step(Role.B, Pulse(1))
+        self.assertEqual(game.step(Role.A, Pulse(2)), Observed(b=PartnerPulse(2)))
+        self.assertEqual(game.step(Role.B, Pulse(1)), Observed(a=PartnerPulse(1)))
         with self.assertRaisesRegex(Rejection, "^overcharge$"):
             game.step(Role.A, Pulse(2))
         self.assertIsNone(game.completion())

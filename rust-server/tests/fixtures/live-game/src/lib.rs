@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use parlando_game_sdk::{Game, GameValue, Rejection, Role};
+use parlando_game_sdk::{Game, GameValue, Observed, Rejection, Role};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -45,6 +45,9 @@ impl Game for Fixture {
     type Action = Value;
     type ViewA<'a> = View;
     type ViewB<'a> = View;
+    /// Text the partner signalled; the signaller observes nothing.
+    type ObservationA = String;
+    type ObservationB = String;
     type Completion<'a> = Completion;
     type Metadata<'a> = ();
 
@@ -58,8 +61,11 @@ impl Game for Fixture {
         })
     }
 
-    /// Adds one counter increment or accepts a finish request.
-    fn step(&mut self, _: Role, action: Value) -> Result<(), Rejection> {
+    /// Adds one counter increment or accepts a finish, private or signal request.
+    ///
+    /// `{"private": true}` changes nothing either role can see and is observed by nobody.
+    /// `{"signal": text}` leaves both views unchanged and is observed by the partner only.
+    fn step(&mut self, actor: Role, action: Value) -> Result<Observed<String, String>, Rejection> {
         if let Some(total) = &mut self.total {
             let increment = action
                 .as_u64()
@@ -72,11 +78,21 @@ impl Game for Fixture {
             if action["invalid"] == true {
                 return Err(Rejection::new("invalid_tiny_action"));
             }
+            if action["private"] == true {
+                return Ok(Observed::none());
+            }
+            if let Some(text) = action["signal"].as_str() {
+                let text = text.to_owned();
+                return Ok(match actor {
+                    Role::A => Observed::none().with_b(text),
+                    Role::B => Observed::none().with_a(text),
+                });
+            }
             self.done = action["finish"]
                 .as_bool()
                 .ok_or_else(|| Rejection::new("invalid_action"))?;
         }
-        Ok(())
+        Ok(Observed::none())
     }
 
     /// Provides role A's view.

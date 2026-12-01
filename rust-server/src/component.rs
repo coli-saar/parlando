@@ -61,7 +61,7 @@ impl WasmMetering {
     }
 }
 
-/// Precompiled, import-free game implementing the `parlando:game@4.0.0` WIT world.
+/// Precompiled, import-free game implementing the `parlando:game@5.0.0` WIT world.
 /// Clone this handle to share compilation across otherwise independent sessions.
 #[derive(Clone)]
 pub struct LoadedGame {
@@ -293,6 +293,8 @@ impl Recovery {
                 .action
                 .to_schema_messagepack(&schema.action)
                 .context("encoding component recovery action")?;
+            // Recovery reconstructs state only; the replayed observations were delivered
+            // when the actions were first accepted.
             api.call_step(&mut guest.store, guest_role(turn.actor), action.as_ref())?
                 .map_err(|e| anyhow!("component rejected a previously accepted action: {e}"))?;
         }
@@ -482,7 +484,7 @@ impl GameSession {
         state: &GameFrame,
         action: &ComponentValue,
         actor: PlayerRole,
-    ) -> Result<std::result::Result<GameFrame, ActionRejection>> {
+    ) -> Result<std::result::Result<Step, ActionRejection>> {
         ensure!(
             state.component == self.loaded_game.digest,
             "checkpoint belongs to a different game build"
@@ -512,12 +514,36 @@ impl GameSession {
             role,
             action_bytes.as_ref(),
         )? {
-            Ok(frame) => {
-                let next = GameFrame::from_frame(frame, &self.loaded_game, || {
+            Ok(transition) => {
+                let next = GameFrame::from_frame(transition.frame, &self.loaded_game, || {
                     state.recovery.advance(actor, action.clone())
                 })?;
+                let observation = |bytes: Option<Vec<u8>>, schema: &Arc<Schema>, role: &str| {
+                    bytes
+                        .map(|bytes| ComponentValue::from_schema_bytes(bytes, schema.clone()))
+                        .transpose()
+                        .with_context(|| format!("component role {role} transition observation"))
+                };
+                let observations = [
+                    observation(transition.observation_a, &schema.observation_a, "A")?,
+                    observation(transition.observation_b, &schema.observation_b, "B")?,
+                ];
+                // A recovered frame holds views decoded from JSON in named MessagePack,
+                // while the guest returns compact bytes; compare compact encodings only.
+                let views_before = [
+                    state.views[0]
+                        .to_schema_messagepack(&schema.view_a)?
+                        .into_owned(),
+                    state.views[1]
+                        .to_schema_messagepack(&schema.view_b)?
+                        .into_owned(),
+                ];
                 *current = Some((next.identity.clone(), guest));
-                Ok(Ok(next))
+                Ok(Ok(Step {
+                    views_before,
+                    frame: next,
+                    observations,
+                }))
             }
             Err(code) => {
                 *current = Some((state.identity.clone(), guest));
@@ -533,6 +559,52 @@ impl GameSession {
             "checkpoint belongs to a different game build"
         );
         state.validate_replay_payloads(self.loaded_game.schema())
+    }
+}
+
+/// One accepted transition: the resulting frame and what each role perceives of it.
+///
+/// The session runtime receives this from [`GameSession::step`] and asks [`Step::notice`]
+/// what to deliver to each role. Observations belong to the transition, not to the
+/// persisted frame, so a reconnecting participant resumes from its view alone.
+pub struct Step {
+    /// The accepted state.
+    pub frame: GameFrame,
+    /// Compact encodings of both views before the transition.
+    views_before: [Vec<u8>; 2],
+    observations: [Option<ComponentValue>; 2],
+}
+
+/// What one role receives about an accepted transition.
+#[derive(Clone, Debug)]
+pub struct Notice {
+    /// The role's observation of the transition, if the game reported one.
+    pub observation: Option<ComponentValue>,
+    /// The role's view after the transition.
+    pub view: ComponentValue,
+}
+
+impl Step {
+    /// Returns what `role` receives about this transition by `actor`, or `None` when it
+    /// perceives nothing.
+    ///
+    /// This is Parlando's single notification rule, shared by live sessions and headless
+    /// runs. The actor is always notified, which is its acceptance signal. The other role
+    /// is notified exactly when the game gave it an observation or the compact encoding of
+    /// its view changed. A role that is not notified must receive nothing at all, so that
+    /// neither the content nor the timing of the transition reaches it.
+    pub fn notice(&self, actor: PlayerRole, role: PlayerRole) -> Option<Notice> {
+        let index = usize::from(role == PlayerRole::B);
+        let observation = self.observations[index].clone();
+        let view = self.frame.observation(role);
+        let view_changed = view.as_messagepack() != self.views_before[index].as_slice();
+        (role == actor || observation.is_some() || view_changed)
+            .then_some(Notice { observation, view })
+    }
+
+    /// Returns the role's observation for the research log, whether or not it was notified.
+    pub fn observation(&self, role: PlayerRole) -> Option<&ComponentValue> {
+        self.observations[usize::from(role == PlayerRole::B)].as_ref()
     }
 }
 
@@ -606,6 +678,8 @@ mod tests {
             Schema::Null,
             view_a,
             Schema::Bool,
+            Schema::Null,
+            Schema::Null,
             Schema::String,
             Schema::Null,
         );
@@ -625,5 +699,108 @@ mod tests {
         let state: GameFrame = serde_json::from_value(invalid).unwrap();
         let error = state.validate_replay_payloads(&schema).unwrap_err();
         assert!(error.to_string().contains("checkpoint role B observation"));
+    }
+
+    /// Starts the tiny counter guest with the given target and returns its session and frame.
+    fn counter_session() -> (GameSession, GameFrame) {
+        let game =
+            LoadedGame::from_bytes(include_bytes!("agent_experiment/tests/headless.wasm")).unwrap();
+        let session = game.session();
+        let config = ComponentValue::from_typed(&json!({"target": 10})).unwrap();
+        let frame = session.init(&config, 1).unwrap();
+        (session, frame)
+    }
+
+    /// Accepts one counter action and returns the resulting step.
+    fn counter_step(
+        session: &GameSession,
+        frame: &GameFrame,
+        actor: PlayerRole,
+        amount: u8,
+    ) -> Step {
+        let action = ComponentValue::from_typed(&json!({"amount": amount})).unwrap();
+        session.step(frame, &action, actor).unwrap().unwrap()
+    }
+
+    /// A public increment notifies its actor without an observation and its partner with one.
+    #[test]
+    fn notice_for_a_public_action_gives_the_partner_the_observation() {
+        let (session, frame) = counter_session();
+        let step = counter_step(&session, &frame, PlayerRole::A, 3);
+
+        let actor = step.notice(PlayerRole::A, PlayerRole::A).unwrap();
+        assert!(actor.observation.is_none());
+        assert_eq!(actor.view.decode::<Value>().unwrap()["count"], 3);
+
+        let partner = step.notice(PlayerRole::A, PlayerRole::B).unwrap();
+        assert_eq!(partner.observation.unwrap().decode::<u8>().unwrap(), 3);
+        assert_eq!(partner.view.decode::<Value>().unwrap()["role"], "B");
+    }
+
+    /// A private mark changes only the actor's view, so the partner perceives nothing.
+    #[test]
+    fn notice_for_a_private_action_reaches_only_the_actor() {
+        let (session, frame) = counter_session();
+        let step = counter_step(&session, &frame, PlayerRole::A, 100);
+
+        let actor = step.notice(PlayerRole::A, PlayerRole::A).unwrap();
+        assert!(actor.observation.is_none());
+        let view = actor.view.decode::<Value>().unwrap();
+        assert_eq!(
+            (view["count"].clone(), view["marks"].clone()),
+            (json!(0), json!(1))
+        );
+        assert!(step.observation(PlayerRole::B).is_none());
+        assert!(step.notice(PlayerRole::A, PlayerRole::B).is_none());
+
+        // The rule is symmetric: a private mark by B is invisible to A.
+        let step = counter_step(&session, &step.frame, PlayerRole::B, 100);
+        assert!(step.notice(PlayerRole::B, PlayerRole::B).is_some());
+        assert!(step.notice(PlayerRole::B, PlayerRole::A).is_none());
+    }
+
+    /// The actor is notified of its own accepted action even when nothing changed for anyone.
+    #[test]
+    fn notice_always_acknowledges_the_actor() {
+        let game =
+            LoadedGame::from_bytes(include_bytes!("../tests/fixtures/live-game/fixture.wasm"))
+                .unwrap();
+        let session = game.session();
+        let frame = session
+            .init(&ComponentValue::from_typed(&json!({})).unwrap(), 1)
+            .unwrap();
+        let action = ComponentValue::from_typed(&json!({"private": true})).unwrap();
+        let step = session
+            .step(&frame, &action, PlayerRole::A)
+            .unwrap()
+            .unwrap();
+
+        let actor = step.notice(PlayerRole::A, PlayerRole::A).unwrap();
+        assert!(actor.observation.is_none());
+        assert_eq!(
+            actor.view.as_messagepack(),
+            frame.observation(PlayerRole::A).as_messagepack()
+        );
+        assert!(step.notice(PlayerRole::A, PlayerRole::B).is_none());
+    }
+
+    /// A frame recovered through JSON still compares views in the same encoding, so a private
+    /// action produces no notice for the partner after recovery.
+    #[test]
+    fn notice_after_json_recovery_still_hides_private_actions() {
+        let (session, frame) = counter_session();
+        let step = counter_step(&session, &frame, PlayerRole::A, 3);
+        let recovered: GameFrame =
+            serde_json::from_slice(&serde_json::to_vec(&step.frame).unwrap()).unwrap();
+        let session =
+            LoadedGame::from_bytes(include_bytes!("agent_experiment/tests/headless.wasm"))
+                .unwrap()
+                .session();
+
+        let step = counter_step(&session, &recovered, PlayerRole::A, 100);
+        assert!(step.notice(PlayerRole::A, PlayerRole::A).is_some());
+        assert!(step.notice(PlayerRole::A, PlayerRole::B).is_none());
+        let step = counter_step(&session, &step.frame, PlayerRole::A, 4);
+        assert!(step.notice(PlayerRole::A, PlayerRole::B).is_some());
     }
 }

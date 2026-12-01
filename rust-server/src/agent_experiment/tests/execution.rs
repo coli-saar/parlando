@@ -225,15 +225,15 @@ async fn game_step_rejections_and_faults_have_distinct_session_effects() {
     assert_eq!(trace[0]["rejection"]["code"], "zero_increment");
     assert_eq!(
         trace[1]["input"]["observation"],
-        json!({"count": 0, "role": "B"})
+        json!({"count": 0, "role": "B", "marks": 0})
     );
     assert_eq!(
         trace[2]["input"]["observation"],
-        json!({"count": 0, "role": "A"})
+        json!({"count": 0, "role": "A", "marks": 0})
     );
     assert_eq!(
         trace[3]["input"]["observation"],
-        json!({"count": 1, "role": "B"})
+        json!({"count": 1, "role": "B", "marks": 0})
     );
     assert_eq!(trace[1]["input"]["available_actions"], Value::Null);
     assert_eq!(trace[3]["input"]["available_actions"], Value::Null);
@@ -344,18 +344,18 @@ async fn registered_agents_inherit_experiment_wasm_metering() {
 /// A combined headless response gives the two agents one delivery each.
 #[tokio::test]
 async fn combined_response_merges_chat_into_the_recipient_transition() {
-    use crate::agent::{Decision, Observation, Reason};
+    use crate::agents::{Decision, Delivery, Reason};
 
     struct CombinedAgent {
         role: PlayerRole,
         responses: u8,
-        observations: Arc<Mutex<Vec<(PlayerRole, Observation)>>>,
+        observations: Arc<Mutex<Vec<(PlayerRole, Delivery)>>>,
     }
 
     #[async_trait]
     impl Agent for CombinedAgent {
         /// Records the complete, role-specific delivery in a single call.
-        async fn observe(&mut self, observation: Observation) -> Result<()> {
+        async fn observe(&mut self, observation: Delivery) -> Result<()> {
             self.observations
                 .lock()
                 .unwrap()
@@ -385,10 +385,10 @@ async fn combined_response_merges_chat_into_the_recipient_transition() {
         }
     }
 
-    struct CombinedFactory(Arc<Mutex<Vec<(PlayerRole, Observation)>>>);
+    struct CombinedFactory(Arc<Mutex<Vec<(PlayerRole, Delivery)>>>);
 
     #[async_trait]
-    impl crate::agent::Factory for CombinedFactory {
+    impl AgentFactory for CombinedFactory {
         /// Reuses the settings-free test registration.
         fn definition(&self) -> AgentDefinition {
             AgentDefinition {
@@ -450,7 +450,6 @@ async fn combined_response_merges_chat_into_the_recipient_transition() {
     assert_eq!(observations.len(), 2);
     for (role, observation) in observations.iter() {
         let transition = observation.transition.as_ref().unwrap();
-        assert_eq!(transition.actor, PlayerRole::A);
         assert_eq!(
             transition.view.decode::<TinyObservation>().unwrap().role,
             role.as_str()
@@ -463,4 +462,125 @@ async fn combined_response_merges_chat_into_the_recipient_transition() {
             assert_eq!(message.text, "moving");
         }
     }
+}
+
+/// One delivery as an agent perceived it: role, observation amount, view, and whether the
+/// transition accepted that agent's own action.
+type Perceived = (PlayerRole, Option<u8>, Value, bool);
+
+/// Plays scripted amounts from role A and records every transition either role perceives.
+struct PerceptionAgent {
+    role: PlayerRole,
+    script: VecDeque<u8>,
+    perceived: Arc<Mutex<Vec<Perceived>>>,
+}
+
+#[async_trait]
+impl Agent for PerceptionAgent {
+    /// Records the observation, view and own-action flag of each delivered transition.
+    async fn observe(&mut self, delivery: crate::agents::Delivery) -> Result<()> {
+        let transition = delivery.transition.unwrap();
+        let observation = transition
+            .observation
+            .map(|value| value.decode::<u8>())
+            .transpose()?;
+        self.perceived.lock().unwrap().push((
+            self.role,
+            observation,
+            transition.view.decode::<Value>()?,
+            transition.own_action,
+        ));
+        Ok(())
+    }
+
+    /// Plays the next scripted amount, or yields once the script is exhausted.
+    async fn respond(&mut self) -> Result<Option<AgentResponse>> {
+        Ok(self
+            .script
+            .pop_front()
+            .map(|amount| AgentResponse::action(increment(amount))))
+    }
+}
+
+/// Creates [`PerceptionAgent`]s sharing one record.
+struct PerceptionFactory(Arc<Mutex<Vec<Perceived>>>);
+
+#[async_trait]
+impl AgentFactory for PerceptionFactory {
+    /// Reuses the settings-free tiny agent registration.
+    fn definition(&self) -> AgentDefinition {
+        AgentDefinition {
+            id: "tiny.agent".to_owned(),
+            name: "Perception fixture".to_owned(),
+            description: "Records perceived transitions.".to_owned(),
+            config_fields: Vec::new(),
+        }
+    }
+
+    /// Role A plays a private mark and then a public increment of 3.
+    async fn create(&self, context: AgentContext) -> Result<Box<dyn Agent + Send>> {
+        Ok(Box::new(PerceptionAgent {
+            role: context.role,
+            script: if context.role == PlayerRole::A {
+                VecDeque::from([100, 3])
+            } else {
+                VecDeque::new()
+            },
+            perceived: self.0.clone(),
+        }))
+    }
+
+    /// Identifies the fixture in result artifacts.
+    fn identity(&self, _settings: &Value) -> Result<AgentIdentity> {
+        Ok(AgentIdentity {
+            name: "Perception".to_owned(),
+            version: "1".to_owned(),
+        })
+    }
+}
+
+/// A private mark reaches only its actor; a public increment reaches the partner as an
+/// observation with its view; the actor perceives its own accepted actions, and no agent
+/// ever receives an action.
+#[tokio::test]
+async fn headless_agents_perceive_only_notified_transitions() {
+    let temporary = TempDir::new().unwrap();
+    let yaml_path = temporary.path().join("perception.yaml");
+    let yaml = experiment_yaml(&temporary.path().join("out"))
+        .replace("target: 1", "target: 50")
+        .replace("decisions: 4", "decisions: 8");
+    tokio::fs::write(&yaml_path, yaml).await.unwrap();
+    let perceived = Arc::new(Mutex::new(Vec::new()));
+    let report = ExperimentRunner::new(
+        GameMetadata {
+            id: "tiny".to_owned(),
+            name: "Tiny".to_owned(),
+            version: semver::Version::new(1, 0, 0),
+            build_manifest: json!({"test": true}),
+        },
+        tiny_game(),
+    )
+    .unwrap()
+    .agent(PerceptionFactory(perceived.clone()))
+    .unwrap()
+    .run_yaml(&yaml_path)
+    .await
+    .unwrap();
+    // The session ends at the two-action limit, before the target is reached.
+    assert_eq!(report.planned, 1);
+
+    let perceived = perceived.lock().unwrap();
+    let a_view = |count, marks| json!({"count": count, "role": "A", "marks": marks});
+    let b_view = |count| json!({"count": count, "role": "B", "marks": 0});
+    assert_eq!(
+        *perceived,
+        [
+            // A's private mark: acknowledged to A alone, B hears nothing.
+            (PlayerRole::A, None, a_view(0, 1), true),
+            // A's public increment: A sees only its view, B sees the amount and its view, and
+            // only A's notices are flagged as accepting its own action.
+            (PlayerRole::A, None, a_view(3, 1), true),
+            (PlayerRole::B, Some(3), b_view(3), false),
+        ]
+    );
 }

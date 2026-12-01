@@ -1,7 +1,7 @@
 //! Shared Wasm game for participant, remote-agent and recruitment contract tests.
 #![cfg(target_arch = "wasm32")]
 
-use parlando_game_sdk::{export, Game, GameValue, Rejection, Role};
+use parlando_game_sdk::{export, Game, GameValue, Observed, Rejection, Role};
 
 /// Accepted counters and the intentional rejection exercise delivery to both seats.
 #[derive(GameValue)]
@@ -48,6 +48,8 @@ impl Game for Contract {
     type Action = Action;
     type ViewA<'a> = View;
     type ViewB<'a> = View;
+    type ObservationA = ();
+    type ObservationB = ();
     type Completion<'a> = Outcome;
     type Metadata<'a> = ();
 
@@ -60,7 +62,7 @@ impl Game for Contract {
     }
 
     /// Applies one accepted mark and leaves state unchanged after rejection.
-    fn step(&mut self, _: Role, action: Action) -> Result<(), Rejection> {
+    fn step(&mut self, _: Role, action: Action) -> Result<Observed<(), ()>, Rejection> {
         let Action::Mark { finish } = action else {
             return Err(Rejection::new("fixture_rejected"));
         };
@@ -69,7 +71,7 @@ impl Game for Contract {
         }
         self.actions += 1;
         self.done = finish;
-        Ok(())
+        Ok(Observed::none())
     }
 
     /// Produces the first role's view.

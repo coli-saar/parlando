@@ -1054,3 +1054,99 @@ async fn deployment_preserves_agents_across_game_updates() {
     assert_eq!(dashboard_agents(&host).await, expected_agents);
     host.stop().await;
 }
+
+/// Verifies that a stored game this host can no longer load is disabled instead of stopping
+/// startup, and that uploading a compatible build of the same game brings it back.
+#[tokio::test]
+async fn deployment_disables_unloadable_games_at_startup() {
+    const GAME: &[u8] =
+        include_bytes!("../../../../rust-server/src/agent_experiment/tests/headless.wasm");
+    // A valid component that exports no game interface stands in for an outdated game ABI.
+    const NOT_A_GAME: &[u8] =
+        include_bytes!("../../../../rust-server/src/agent_experiment/tests/counter-policy.wasm");
+    let root = tempfile::tempdir().unwrap();
+    let address = reserve_address().await.unwrap();
+    let admin = format!("http://{address}");
+    let host = TestHost::start(address, root.path(), Some(admin.clone())).await;
+    let (cookie, session) = claim_admin(&host, &admin).await;
+    let token = pair_cli(&host, &admin, &cookie, &session).await;
+    let game = |id: &str| {
+        let manifest = format!("id: {id}\nname: Tiny {id}\nversion: 1.0.0\ncomponent: game.wasm\n");
+        crafted_zip(&[("game.yaml", manifest.as_bytes()), ("game.wasm", GAME)])
+    };
+    for id in ["broken", "healthy"] {
+        check_json(
+            host.upload(&format!("{PATH}/packages/{id}"), &token, game(id))
+                .await,
+        )
+        .await;
+    }
+    host.stop().await;
+
+    let packages = root.path().join("packages/broken");
+    let revision = std::fs::read_to_string(packages.join("current")).unwrap();
+    let stale_build = packages.join(format!(".build-{revision}"));
+    std::fs::write(stale_build.join("game.wasm"), NOT_A_GAME).unwrap();
+
+    let host = TestHost::start(address, root.path(), Some(admin.clone())).await;
+    let dashboard_url = format!("{admin}{PATH}/dashboard");
+    let dashboard = || {
+        let request = host.client.get(&dashboard_url).header(COOKIE, &cookie);
+        async move { check_json(request.send().await.unwrap()).await["games"].clone() }
+    };
+    let games = dashboard().await;
+    let disabled = &games[0]["disabled"];
+    assert_eq!(disabled["id"], "broken");
+    assert_eq!(disabled["name"], "Tiny broken");
+    assert_eq!(disabled["version"], "1.0.0");
+    assert!(
+        disabled["error"].as_str().unwrap().contains("invalid game component"),
+        "{disabled}"
+    );
+    assert_eq!(games[1]["id"], "healthy");
+    let page = host
+        .client
+        .get(format!("{admin}/broken"))
+        .header(COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let page = page.text().await.unwrap();
+    assert!(!page.contains("invalid game component"), "{page}");
+    let policy = crafted_zip(&[
+        (
+            "agent.yaml",
+            b"game: broken\nid: broken.agent\nname: Policy\nversion: 1.0.0\ncomponent: agent.wasm\n",
+        ),
+        ("agent.wasm", NOT_A_GAME),
+    ]);
+    let refused = host
+        .upload(&format!("{PATH}/packages/broken"), &token, policy)
+        .await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert!(refused.text().await.unwrap().contains("is disabled"));
+
+    // A compatible upload replaces the disabled build and prunes it once published.
+    let manifest = "id: broken\nname: Tiny broken\nversion: 1.0.1\ncomponent: game.wasm\n";
+    let replacement = crafted_zip(&[("game.yaml", manifest.as_bytes()), ("game.wasm", GAME)]);
+    check_json(
+        host.upload(&format!("{PATH}/packages/broken"), &token, replacement)
+            .await,
+    )
+    .await;
+    assert!(!stale_build.exists());
+    let games = dashboard().await;
+    assert_eq!(games[0]["id"], "broken");
+    assert_eq!(games[0]["version"], "1.0.1");
+    assert!(games[0]["disabled"].is_null());
+    host.stop().await;
+
+    let host = TestHost::start(address, root.path(), Some(admin)).await;
+    let games = {
+        let request = host.client.get(&dashboard_url).header(COOKIE, &cookie);
+        check_json(request.send().await.unwrap()).await["games"].clone()
+    };
+    assert_eq!(games[0]["version"], "1.0.1");
+    host.stop().await;
+}

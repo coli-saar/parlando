@@ -11,14 +11,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from google.protobuf.struct_pb2 import Struct
+from google.protobuf.struct_pb2 import NullValue, Struct, Value
 
 PACKAGE_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(PACKAGE_SRC) not in sys.path:
     sys.path.insert(0, str(PACKAGE_SRC))
 
 from parlando_agent_sdk import server  # noqa: E402
-from parlando_agent_sdk.generated import parlando_agent_v5_pb2, parlando_rl_v1_pb2  # noqa: E402
+from parlando_agent_sdk.generated import parlando_agent_v6_pb2, parlando_rl_v1_pb2  # noqa: E402
 
 
 class FakeMessage:
@@ -90,26 +90,21 @@ class RecordingAgent(server.Agent):
         """Creates empty observation storage."""
         self.states: list[dict[str, object]] = []
         self.messages: list[tuple[str, str]] = []
-        self.transitions: list[tuple[str, dict[str, object], dict[str, object]]] = []
+        self.transitions: list[tuple[object, dict[str, object]]] = []
         self.completions: list[dict[str, object]] = []
         self.shutdowns = 0
 
-    async def start(self, observation: dict[str, object]) -> None:
-        """Records a state observation."""
-        self.states.append(observation)
+    async def start(self, view: dict[str, object]) -> None:
+        """Records the initial view."""
+        self.states.append(view)
 
     async def observe_message(self, sender: server.PlayerRole, text: str) -> None:
         """Records a converted utterance."""
         self.messages.append((sender, text))
 
-    async def observe_transition(
-        self,
-        actor: server.PlayerRole,
-        action: dict[str, object],
-        observation: dict[str, object],
-    ) -> None:
-        """Records a role-safe accepted transition."""
-        self.transitions.append((actor, action, observation))
+    async def observe_transition(self, observation: object, view: dict[str, object]) -> None:
+        """Records a perceived transition."""
+        self.transitions.append((observation, view))
 
     async def finish(self, completion: dict[str, object]) -> None:
         """Records the shared terminal result."""
@@ -172,8 +167,8 @@ class ConversionTests(unittest.TestCase):
 
     def test_optional_checkpoint_distinguishes_absent_and_present_values(self) -> None:
         """Generated optional protobuf fields preserve checkpoint absence."""
-        absent = parlando_agent_v5_pb2.CreateAgentRequest()
-        present = parlando_agent_v5_pb2.CreateAgentRequest(checkpoint_id="checkpoint-7")
+        absent = parlando_agent_v6_pb2.CreateAgentRequest()
+        present = parlando_agent_v6_pb2.CreateAgentRequest(checkpoint_id="checkpoint-7")
         self.assertIsNone(server._optional_checkpoint(absent))
         self.assertEqual(server._optional_checkpoint(present), "checkpoint-7")
 
@@ -296,7 +291,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         observed = await service.Start(
             SimpleNamespace(
                 agent_id=created.agent_id,
-                observation=server._dict_to_struct({"turn": 1}),
+                view=server._dict_to_struct({"turn": 1}),
             ),
             FakeContext(),
         )
@@ -310,22 +305,25 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         await service.Start(
             SimpleNamespace(
                 agent_id=created.agent_id,
-                observation=server._dict_to_struct({"turn": 3}),
+                view=server._dict_to_struct({"turn": 3}),
             ),
             FakeContext(),
         )
-        await service.ObserveMessage(
-            SimpleNamespace(
-                agent_id=created.agent_id, sender="A", text="hello"
-            ),
-            FakeContext(),
-        )
-        await service.ObserveTransition(
-            SimpleNamespace(
+        pb = parlando_agent_v6_pb2
+        await service.Observe(
+            pb.ObserveRequest(
                 agent_id=created.agent_id,
-                actor="B",
-                action=server._dict_to_struct({"type": "move"}),
-                observation=server._dict_to_struct({"turn": 4}),
+                message=pb.ObserveRequest.Message(sender="A", text="hello"),
+            ),
+            FakeContext(),
+        )
+        await service.Observe(
+            pb.ObserveRequest(
+                agent_id=created.agent_id,
+                transition=pb.ObserveRequest.Transition(
+                    observation=Value(struct_value=server._dict_to_struct({"type": "move"})),
+                    view=server._dict_to_struct({"turn": 4}),
+                ),
             ),
             FakeContext(),
         )
@@ -341,7 +339,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         await service.Shutdown(request, FakeContext())
         self.assertEqual(agent.states, [{"turn": 3}])
         self.assertEqual(agent.messages, [("A", "hello")])
-        self.assertEqual(agent.transitions, [("B", {"type": "move"}, {"turn": 4.0})])
+        self.assertEqual(agent.transitions, [({"type": "move"}, {"turn": 4.0})])
         self.assertEqual(agent.completions, [{"winner": "A", "score": 7.0}])
         self.assertEqual(agent.shutdowns, 1)
 
@@ -369,7 +367,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         class SlowAgent(RecordingAgent):
             """Pauses start until shutdown has had an opportunity to run."""
 
-            async def start(self, observation: dict[str, object]) -> None:
+            async def start(self, view: dict[str, object]) -> None:
                 """Records a log after the close request has arrived."""
                 entered.set()
                 await release.wait()
@@ -384,7 +382,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         logger: server.SessionLogger
         service = self.service(factory)
         created = await service.CreateAgent(self.create_request(), FakeContext())
-        request = SimpleNamespace(agent_id=created.agent_id, observation=Struct())
+        request = SimpleNamespace(agent_id=created.agent_id, view=Struct())
         callback = asyncio.create_task(service.Start(request, FakeContext()))
         await entered.wait()
         shutdown = asyncio.create_task(service.Shutdown(request, FakeContext()))
@@ -403,7 +401,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(AbortedRpc):
             await service.Start(
                 SimpleNamespace(
-                    agent_id="missing", observation=Struct()
+                    agent_id="missing", view=Struct()
                 ),
                 FakeContext(),
             )
@@ -448,13 +446,13 @@ class UnifiedCallbackTests(unittest.IsolatedAsyncioTestCase):
         """A transition and chat share one callback, and replies can set a timer."""
         from datetime import timedelta
 
-        observations: list[server.Observation] = []
+        observations: list[server.Delivery] = []
         reasons: list[server.Reason] = []
 
         class UnifiedAgent(server.Agent):
             """Records unified callbacks without implementing any legacy callbacks."""
 
-            async def observe(self, observation: server.Observation) -> None:
+            async def observe(self, observation: server.Delivery) -> None:
                 """Records one incoming delivery."""
                 observations.append(observation)
 
@@ -463,14 +461,14 @@ class UnifiedCallbackTests(unittest.IsolatedAsyncioTestCase):
                 reasons.append(reason)
                 return server.Decision(wakeup=server.WakeupRequest.after(timedelta(milliseconds=50)))
 
-        pb = parlando_agent_v5_pb2
+        pb = parlando_agent_v6_pb2
         service = server._AgentService(lambda _: UnifiedAgent())
         created = await service.CreateAgent(pb.CreateAgentRequest(role="A"), FakeContext())
         await service.Observe(
             pb.ObserveRequest(
                 agent_id=created.agent_id,
                 transition=pb.ObserveRequest.Transition(
-                    actor="B", action={"amount": 1}, view={"count": 1}
+                    observation=Value(number_value=1), view={"count": 1}, own_action=True
                 ),
                 message=pb.ObserveRequest.Message(sender="B", text="hello"),
             ),
@@ -487,13 +485,75 @@ class UnifiedCallbackTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             observations,
-            [server.Observation(server.Transition("B", {"amount": 1}, {"count": 1}),
+            [server.Delivery(server.Transition(1.0, {"count": 1}, True),
                                 server.Message("B", "hello"))],
         )
         self.assertEqual(reasons, [server.Reason("action_rejected", "wrong_role")])
         self.assertEqual(response.response.wakeup.after.ToTimedelta(), timedelta(milliseconds=50))
         self.assertFalse(response.response.HasField("action"))
         self.assertFalse(response.response.HasField("message"))
+
+
+class TransitionDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    """Checks that transitions carry observations and views and nothing about actions."""
+
+    async def deliver(self, transition: object) -> RecordingAgent:
+        """Sends one Observe request holding the given transition to a recording agent."""
+        pb = parlando_agent_v6_pb2
+        agent = RecordingAgent()
+        service = server._AgentService(lambda _: agent)
+        created = await service.CreateAgent(pb.CreateAgentRequest(role="A"), FakeContext())
+        await service.Observe(
+            pb.ObserveRequest(agent_id=created.agent_id, transition=transition), FakeContext()
+        )
+        return agent
+
+    async def test_absent_observation_is_distinct_from_json_null(self) -> None:
+        """No observation arrives as NO_OBSERVATION and a unit observation arrives as None."""
+        pb = parlando_agent_v6_pb2
+        absent = await self.deliver(
+            pb.ObserveRequest.Transition(view=server._dict_to_struct({"n": 1}))
+        )
+        unit = await self.deliver(
+            pb.ObserveRequest.Transition(
+                observation=Value(null_value=NullValue.NULL_VALUE),
+                view=server._dict_to_struct({"n": 1}),
+            )
+        )
+        self.assertIs(absent.transitions[0][0], server.NO_OBSERVATION)
+        self.assertIsNone(unit.transitions[0][0])
+        self.assertIsNot(unit.transitions[0][0], server.NO_OBSERVATION)
+        self.assertEqual(absent.transitions[0][1], {"n": 1.0})
+
+    async def test_transition_never_carries_actor_or_action(self) -> None:
+        """The wire message and the delivered value expose observation, view and own_action only."""
+        pb = parlando_agent_v6_pb2
+        fields = [f.name for f in pb.ObserveRequest.Transition.DESCRIPTOR.fields]
+        self.assertEqual(fields, ["observation", "view", "own_action"])
+        self.assertEqual(
+            [f.name for f in dataclasses.fields(server.Transition)],
+            ["observation", "view", "own_action"],
+        )
+        self.assertEqual(
+            list(inspect.signature(server.Agent.observe_transition).parameters),
+            ["self", "observation", "view"],
+        )
+
+    async def test_message_alone_reaches_only_observe_message(self) -> None:
+        """A chat-only delivery never invokes observe_transition."""
+        pb = parlando_agent_v6_pb2
+        agent = RecordingAgent()
+        service = server._AgentService(lambda _: agent)
+        created = await service.CreateAgent(pb.CreateAgentRequest(role="A"), FakeContext())
+        await service.Observe(
+            pb.ObserveRequest(
+                agent_id=created.agent_id,
+                message=pb.ObserveRequest.Message(sender="B", text="hi"),
+            ),
+            FakeContext(),
+        )
+        self.assertEqual(agent.messages, [("B", "hi")])
+        self.assertEqual(agent.transitions, [])
 
 
 class ServerValidationTests(unittest.IsolatedAsyncioTestCase):
@@ -527,16 +587,16 @@ class ProtocolSourceTests(unittest.TestCase):
 
     def test_shared_agent_proto_exists(self) -> None:
         """The repository-level agent protocol remains available to the generator."""
-        shared_proto = Path(__file__).resolve().parents[2] / "rust-server/proto/parlando_agent_v5.proto"
+        shared_proto = Path(__file__).resolve().parents[2] / "rust-server/proto/parlando_agent_v6.proto"
         self.assertTrue(shared_proto.is_file())
 
     def test_generated_agent_descriptor_matches_public_contract(self) -> None:
         """Generated agent bindings retain package, methods, fields, and optional presence."""
-        descriptor = parlando_agent_v5_pb2.DESCRIPTOR
-        self.assertEqual(descriptor.package, "parlando.agent.v5")
+        descriptor = parlando_agent_v6_pb2.DESCRIPTOR
+        self.assertEqual(descriptor.package, "parlando.agent.v6")
         self.assertEqual(
             list(descriptor.services_by_name["AgentService"].methods_by_name),
-            ["CreateAgent", "Start", "Observe", "ObserveTransition", "ObserveMessage", "Finish", "Respond", "Shutdown"],
+            ["CreateAgent", "Start", "Observe", "Finish", "Respond", "Shutdown"],
         )
         request = descriptor.message_types_by_name["CreateAgentRequest"]
         self.assertEqual(

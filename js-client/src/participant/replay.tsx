@@ -28,23 +28,23 @@ export function replayRequestUrl(): string | null {
 }
 
 /** Loads an administrator replay without entering any participant lifecycle. */
-export function ReplayApp<TObservation, TAction, TCompletion>({
+export function ReplayApp<TView, TAction, TCompletion, TObservation = unknown>({
   replayUrl,
   renderGame,
   communicationPlacement
 }: {
   replayUrl: string;
   communicationPlacement?: CommunicationPlacement;
-  renderGame(snapshot: GameSnapshot<TObservation, TAction>): ReactNode;
+  renderGame(snapshot: GameSnapshot<TView, TAction, TObservation>): ReactNode;
 }) {
-  const [replay, setReplay] = useState<SessionReplay<TObservation, TAction, TCompletion> | null>(null);
+  const [replay, setReplay] = useState<SessionReplay<TView, TAction, TCompletion, TObservation> | null>(null);
   const [error, setReplayError] = useState("");
   useEffect(() => {
     let active = true;
     void fetch(replayUrl)
       .then(async (response) => {
         if (!response.ok) throw new Error(await response.text());
-        const value = await response.json() as SessionReplay<TObservation, TAction, TCompletion>;
+        const value = await response.json() as SessionReplay<TView, TAction, TCompletion, TObservation>;
         const communication = decodeCommunication(value?.communication, "Replay");
         return { ...value, communication };
       })
@@ -58,14 +58,14 @@ export function ReplayApp<TObservation, TAction, TCompletion>({
 }
 
 /** Renders one recorded session through the same game surface used during live play. */
-export function ReplayPlayer<TObservation, TAction, TCompletion = Record<string, unknown>>({
+export function ReplayPlayer<TView, TAction, TCompletion = Record<string, unknown>, TObservation = unknown>({
   replay,
   renderGame,
   communicationPlacement = "default"
 }: {
-  replay: SessionReplay<TObservation, TAction, TCompletion>;
+  replay: SessionReplay<TView, TAction, TCompletion, TObservation>;
   communicationPlacement?: CommunicationPlacement;
-  renderGame(snapshot: GameSnapshot<TObservation, TAction>): ReactNode;
+  renderGame(snapshot: GameSnapshot<TView, TAction, TObservation>): ReactNode;
 }) {
   const [role, setRole] = useState<PlayerRole>("A");
   const [position, setPosition] = useState(0);
@@ -83,15 +83,15 @@ export function ReplayPlayer<TObservation, TAction, TCompletion = Record<string,
     return () => window.clearTimeout(timer);
   }, [frame, frames, playing, safePosition]);
   if (!frame) return <section className="parlando-replay-error" role="alert">This replay has no frames.</section>;
-  const snapshot: GameSnapshot<TObservation, TAction> = {
+  const snapshot: GameSnapshot<TView, TAction, TObservation> = {
     sessionId: replay.public_session_id,
     role,
     recruitmentSource: null,
-    observation: frame.observation,
-    transition: frame.transition,
+    view: frame.view,
+    transition: frame.transition && { ...frame.transition, id: frame.event_index },
     availableActions: frame.available_actions,
     interactionEnabled: false,
-    act: () => undefined
+    act: () => Promise.resolve({ status: "superseded" })
   };
   return (
     <div className="parlando-replay">

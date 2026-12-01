@@ -14,7 +14,7 @@ use super::session::{
 use super::spec::TraceLevel;
 use super::training::TrajectoryStep;
 use crate::agents::with_callback_timeout;
-use crate::agents::{Agent, AgentResponse, Message, Observation, Reason, Transition};
+use crate::agents::{Agent, AgentResponse, Delivery, Message, Reason, Transition};
 use crate::component::{ComponentValue, GameFrame, GameSession};
 use crate::game::{ActionRejection, PlayerRole};
 use anyhow::anyhow;
@@ -222,28 +222,35 @@ impl DecisionExecution<'_> {
             }
         };
         self.result.accepted_actions += 1;
-        let completion = next.completion();
+        let completion = next.frame.completion();
         let message = message.filter(|_| completion.is_none());
         for role in [PlayerRole::A, PlayerRole::B] {
-            let observation = next.observation(role);
+            // The live runtime applies the same rule: a role hears of the transition only
+            // through Step::notice, and the action itself is never delivered.
+            let transition = next.notice(actor, role).map(|notice| Transition {
+                observation: notice.observation,
+                view: notice.view,
+                own_action: role == actor,
+            });
+            let message = message.filter(|_| role != actor).map(|text| Message {
+                sender: actor,
+                text: text.to_owned(),
+            });
+            if transition.is_none() && message.is_none() {
+                continue;
+            }
             with_callback_timeout(
                 self.plan.limits.callback_timeout(),
-                self.agents[role_index(role)].observe(Observation {
-                    transition: Some(Transition {
-                        actor,
-                        action: action.clone(),
-                        view: observation,
-                    }),
-                    message: message.filter(|_| role != actor).map(|text| Message {
-                        sender: actor,
-                        text: text.to_owned(),
-                    }),
+                self.agents[role_index(role)].observe(Delivery {
+                    transition,
+                    message,
                 }),
             )
             .await
             .map_err(|_| callback_timeout_failure("observe_transition", role))?
             .map_err(|error| callback_failure("observe_transition", role, error))?;
         }
+        let next = next.frame;
         self.record_trajectory(
             &next,
             actor,

@@ -170,29 +170,35 @@ async function welcomeWaitingLeave(origin) {
 /** Verifies role projections, rejection, chat, accepted transitions, and game completion. */
 async function pairedGame(origin) {
   const pair = await setupPair(origin);
-  assert.equal(pair.activeA.observation.role, "A");
-  assert.equal(pair.activeB.observation.role, "B");
+  assert.equal(pair.activeA.view.role, "A");
+  assert.equal(pair.activeB.view.role, "B");
   assert.equal(pair.activeA.available_actions == null, true);
 
-  pair.a.sendAction(pair.peerA.socket, { type: "reject" });
+  pair.a.sendAction(pair.peerA.socket, { type: "reject" }, 0);
   const rejection = await pair.peerA.nextType("action_rejected");
   assert.equal(rejection.code, "fixture_rejected");
-  assert.equal((await pair.a.getParticipantState()).observation.actions, 0);
+  assert.equal(rejection.submission_id, 0);
+  assert.equal((await pair.a.getParticipantState()).view.actions, 0);
 
   pair.a.sendMessage(pair.peerA.socket, "contract message");
   const message = await pair.peerB.nextType("message");
   assert.equal(message.message.sender, "A");
   assert.equal(message.message.text, "contract message");
 
-  pair.a.sendAction(pair.peerA.socket, { type: "mark", finish: false });
+  pair.a.sendAction(pair.peerA.socket, { type: "mark", finish: false }, 1);
   const transitionA = await pair.peerA.nextType("transition");
   const transitionB = await pair.peerB.nextType("transition");
-  assert.equal(transitionA.actor, "A");
-  assert.equal(transitionA.observation.role, "A");
-  assert.equal(transitionB.observation.role, "B");
-  assert.equal(transitionA.observation.actions, 1);
+  assert.equal(transitionA.submission_id, 1);
+  assert.equal(transitionB.submission_id, null);
+  for (const transition of [transitionA, transitionB]) {
+    assert.equal("action" in transition, false);
+    assert.equal("actor" in transition, false);
+  }
+  assert.equal(transitionA.view.role, "A");
+  assert.equal(transitionB.view.role, "B");
+  assert.equal(transitionA.view.actions, 1);
 
-  pair.b.sendAction(pair.peerB.socket, { type: "mark", finish: true });
+  pair.b.sendAction(pair.peerB.socket, { type: "mark", finish: true }, 0);
   const endedA = await pair.peerA.nextState("ended");
   const endedB = await pair.peerB.nextState("ended");
   for (const ended of [endedA, endedB]) {

@@ -11,7 +11,7 @@ import { replayRequestUrl, ReplayApp } from "./participant/replay.js";
 import { createDefaultAudioController } from "./participant/microphone.js";
 import { ParticipantAppRuntime } from "./participant/runtime.js";
 
-export { type CommunicationPlacement, type GameSnapshot, type GameTransition, type ParticipantAppProps, type ReplayFrame, type SessionReplay } from "./participant/types.js";
+export { type ActResult, type CommunicationPlacement, type GameSnapshot, type GameTransition, type ParticipantAppProps, type ReplayFrame, type SessionReplay } from "./participant/types.js";
 export { ReplayPlayer } from "./participant/replay.js";
 export { PartnerReconnectNotice } from "./participant/deadlines.js";
 export { ProlificHandoff } from "./participant/outcome.js";
@@ -20,10 +20,11 @@ export { ProlificHandoff } from "./participant/outcome.js";
  * Each replay URL owns its loading, playback and error state. Switching URLs
  * releases the previous view and ignores any response still in flight. */
 export function ParticipantApp<
-  TObservation,
+  TView,
   TAction = unknown,
-  TCompletion = Record<string, unknown>
->({ renderGame, renderCompletion, baseUrl, communicationPlacement }: ParticipantAppProps<TObservation, TAction, TCompletion>) {
+  TCompletion = Record<string, unknown>,
+  TObservation = unknown
+>({ renderGame, renderCompletion, baseUrl, communicationPlacement }: ParticipantAppProps<TView, TAction, TCompletion, TObservation>) {
   const apiClient = useMemo(() => new ParticipantClient({ baseUrl }), [baseUrl]);
   const replayUrl = replayRequestUrl();
   if (replayUrl) {

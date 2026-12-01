@@ -9,7 +9,7 @@ use parlando_game_sdk::{decode_declared, encode_compact, DecodeGameValue, GameVa
 use serde_json::Value;
 
 use crate::{
-    agents::{Agent, AgentContext, AgentFactory, AgentIdentity, Decision, Observation, Reason},
+    agents::{Agent, AgentContext, AgentFactory, AgentIdentity, Decision, Delivery, Reason},
     component::{ComponentValue, LoadedGame, Schema},
     game::AgentDefinition,
     PlayerRole,
@@ -19,16 +19,28 @@ use crate::{
 #[derive(Clone)]
 pub(crate) struct PolicyLayouts {
     pub(crate) action: Arc<Schema>,
-    view: [Option<Arc<Schema>>; 2],
+    seats: [Option<SeatLayouts>; 2],
     pub(crate) completion: Arc<Schema>,
+}
+
+/// The game's view and observation layouts for one seat the policy can play.
+#[derive(Clone)]
+pub(crate) struct SeatLayouts {
+    /// The seat's view layout.
+    pub(crate) view: Arc<Schema>,
+    /// The seat's per-transition observation layout.
+    pub(crate) observation: Arc<Schema>,
 }
 
 impl PolicyLayouts {
     /// Checks the policy layouts and reuses the game's schema pointers for hot-path borrowing.
+    /// A policy can play a seat when both its view and its observation layout match that
+    /// seat's declarations.
     pub(crate) fn for_game(
         game: &LoadedGame,
         action: &Schema,
         view: &Schema,
+        observation: &Schema,
         completion: &Schema,
     ) -> Result<Self> {
         let game = game.schema();
@@ -40,28 +52,39 @@ impl PolicyLayouts {
             game.completion.as_ref() == completion,
             "agent completion layout differs from the game"
         );
-        let view = [&game.view_a, &game.view_b]
-            .map(|layout| (layout.as_ref() == view).then(|| Arc::clone(layout)));
+        let seats = [
+            (&game.view_a, &game.observation_a),
+            (&game.view_b, &game.observation_b),
+        ]
+        .map(|(seat_view, seat_observation)| {
+            (seat_view.as_ref() == view && seat_observation.as_ref() == observation).then(|| {
+                SeatLayouts {
+                    view: Arc::clone(seat_view),
+                    observation: Arc::clone(seat_observation),
+                }
+            })
+        });
         ensure!(
-            view.iter().any(Option::is_some),
-            "agent view layout differs from both game roles"
+            seats.iter().any(Option::is_some),
+            "agent view and observation layouts differ from both game roles"
         );
         Ok(Self {
             action: Arc::clone(&game.action),
-            view,
+            seats,
             completion: Arc::clone(&game.completion),
         })
     }
 
-    /// Returns the supported layout for this seat or explains the incompatibility.
-    pub(crate) fn view(&self, role: PlayerRole) -> Result<&Arc<Schema>> {
-        let index = match role {
-            PlayerRole::A => 0,
-            PlayerRole::B => 1,
-        };
-        self.view[index]
+    /// Returns the supported layouts for this seat or explains the incompatibility.
+    pub(crate) fn seat(&self, role: PlayerRole) -> Result<&SeatLayouts> {
+        self.seats[usize::from(role == PlayerRole::B)]
             .as_ref()
-            .with_context(|| format!("agent view layout differs from game role {}", role.as_str()))
+            .with_context(|| {
+                format!(
+                    "agent view or observation layout differs from game role {}",
+                    role.as_str()
+                )
+            })
     }
 }
 
@@ -81,10 +104,13 @@ pub struct TypedAgentFactory<A> {
 impl<A: sdk::Agent> TypedAgentFactory<A> {
     /// Uses the policy's declared wire layouts when registration has no game handle.
     pub fn new() -> Result<Self> {
-        let view = Arc::new(A::View::view_schema());
+        let seat = SeatLayouts {
+            view: Arc::new(A::View::view_schema()),
+            observation: Arc::new(A::Observation::schema()),
+        };
         Self::with_layouts(PolicyLayouts {
             action: Arc::new(A::Action::schema()),
-            view: [Some(view.clone()), Some(view)],
+            seats: [Some(seat.clone()), Some(seat)],
             completion: Arc::new(A::Completion::schema()),
         })
     }
@@ -95,6 +121,7 @@ impl<A: sdk::Agent> TypedAgentFactory<A> {
             game,
             &A::Action::schema(),
             &A::View::view_schema(),
+            &A::Observation::schema(),
             &A::Completion::schema(),
         )?)
     }
@@ -137,7 +164,7 @@ impl<A: sdk::Agent> AgentFactory for TypedAgentFactory<A> {
             context.factory_secrets.is_empty() && context.agent_instance_secrets.is_empty(),
             "typed agents do not receive secrets"
         );
-        let view = Arc::clone(self.layouts.view(context.role)?);
+        let seat = self.layouts.seat(context.role)?.clone();
         let policy = A::init(sdk::InitContext {
             config: serde_json::from_value(context.settings)?,
             role: context.role,
@@ -147,7 +174,7 @@ impl<A: sdk::Agent> AgentFactory for TypedAgentFactory<A> {
         Ok(Box::new(TypedAgent {
             policy,
             action: Arc::clone(&self.layouts.action),
-            view,
+            seat,
             completion: Arc::clone(&self.layouts.completion),
         }))
     }
@@ -162,7 +189,7 @@ impl<A: sdk::Agent> AgentFactory for TypedAgentFactory<A> {
 struct TypedAgent<A> {
     policy: A,
     action: Arc<Schema>,
-    view: Arc<Schema>,
+    seat: SeatLayouts,
     completion: Arc<Schema>,
 }
 
@@ -170,29 +197,32 @@ struct TypedAgent<A> {
 impl<A: sdk::Agent> Agent for TypedAgent<A> {
     /// Decodes and delivers the first complete view.
     async fn start(&mut self, view: ComponentValue) -> Result<()> {
-        let view = A::View::receive(ViewSource::from_component(view, &self.view)?)?;
+        let view = A::View::receive(ViewSource::from_component(view, &self.seat.view)?)?;
         self.policy.start(view).await
     }
 
-    /// Delivers the game transition and optional player message in typed form.
-    async fn observe(&mut self, observation: Observation) -> Result<()> {
-        let transition = observation
+    /// Delivers the perceived transition and optional player message in typed form.
+    async fn observe(&mut self, delivery: Delivery) -> Result<()> {
+        let transition = delivery
             .transition
             .map(|transition| {
                 Ok::<_, anyhow::Error>(sdk::Transition {
-                    actor: transition.actor,
-                    action: decode(&transition.action, &self.action)?,
+                    observation: transition
+                        .observation
+                        .map(|value| decode(&value, &self.seat.observation))
+                        .transpose()?,
                     view: A::View::receive(ViewSource::from_component(
                         transition.view,
-                        &self.view,
+                        &self.seat.view,
                     )?)?,
+                    own_action: transition.own_action,
                 })
             })
             .transpose()?;
         self.policy
-            .observe(sdk::Observation {
+            .observe(sdk::Delivery {
                 transition,
-                message: observation.message,
+                message: delivery.message,
             })
             .await
     }
@@ -249,6 +279,7 @@ mod tests {
         type Config = Settings;
         type Action = u8;
         type View = u8;
+        type Observation = u8;
         type Completion = u8;
 
         /// Supplies test metadata without affecting the policy's behavior.
@@ -303,5 +334,61 @@ mod tests {
         let decision = agent.decide(Reason::SessionStarted).await?;
         assert_eq!(decision.action.unwrap().decode::<u8>()?, 5);
         Ok(())
+    }
+
+    /// Loads the counter game whose two seats both observe a `u8` and view a three-field struct.
+    fn counter_game() -> LoadedGame {
+        LoadedGame::from_bytes(include_bytes!("agent_experiment/tests/headless.wasm")).unwrap()
+    }
+
+    /// A policy may play every seat whose view and observation layouts both match.
+    #[test]
+    fn layouts_accept_policies_matching_a_seat_view_and_observation() {
+        let game = counter_game();
+        let schema = game.schema();
+        let layouts = PolicyLayouts::for_game(
+            &game,
+            &schema.action,
+            &schema.view_a,
+            &schema.observation_a,
+            &schema.completion,
+        )
+        .unwrap();
+        assert!(layouts.seat(PlayerRole::A).is_ok());
+        assert!(layouts.seat(PlayerRole::B).is_ok());
+    }
+
+    /// A policy whose observation layout differs from every seat's is rejected at registration.
+    #[test]
+    fn layouts_reject_policies_with_a_different_observation_schema() {
+        let game = counter_game();
+        let schema = game.schema();
+        let error = PolicyLayouts::for_game(
+            &game,
+            &schema.action,
+            &schema.view_a,
+            &Schema::String,
+            &schema.completion,
+        )
+        .err()
+        .expect("a string observation must not fit the counter game");
+        assert!(error.to_string().contains("observation layouts differ"));
+    }
+
+    /// A seat whose layouts the policy does not match cannot be assigned to it.
+    #[test]
+    fn unsupported_seat_is_refused_when_the_policy_is_created() {
+        let seat = SeatLayouts {
+            view: Arc::new(Schema::U64),
+            observation: Arc::new(Schema::U64),
+        };
+        let layouts = PolicyLayouts {
+            action: Arc::new(Schema::U64),
+            seats: [Some(seat), None],
+            completion: Arc::new(Schema::U64),
+        };
+        assert!(layouts.seat(PlayerRole::A).is_ok());
+        let error = layouts.seat(PlayerRole::B).err().unwrap();
+        assert!(error.to_string().contains("game role B"));
     }
 }

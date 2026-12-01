@@ -21,8 +21,8 @@ macro_rules! export {
         mod __parlando_game_component {
             use super::__ParlandoGame as Game;
 
-            use $crate::__bindings::exports::parlando::game::mechanics::{Frame, Guest, Role};
-            use $crate::__session::{Frame as SessionFrame, Session};
+            use $crate::__bindings::exports::parlando::game::mechanics::{Frame, Guest, Role, Transition};
+            use $crate::__session::{Frame as SessionFrame, Session, Transition as SessionTransition};
 
             ::std::thread_local! {
                 /// Owns the game instance from initialization through the last action.
@@ -34,7 +34,7 @@ macro_rules! export {
             struct Component;
 
             impl Guest for Component {
-                /// Describes the game's six payload types without constructing a session.
+                /// Describes the game's eight payload types without constructing a session.
                 fn describe() -> String {
                     Session::<Game>::describe()
                 }
@@ -50,12 +50,14 @@ macro_rules! export {
                 }
 
                 /// Translates the participant role and forwards the compact action.
-                fn step(actor: Role, action: Vec<u8>) -> Result<Frame, String> {
+                fn step(actor: Role, action: Vec<u8>) -> Result<Transition, String> {
                     let actor = match actor {
                         Role::A => $crate::Role::A,
                         Role::B => $crate::Role::B,
                     };
-                    SESSION.with_borrow_mut(|session| session.step(actor, &action).map(lower))
+                    SESSION.with_borrow_mut(|session| {
+                        session.step(actor, &action).map(lower_transition)
+                    })
                 }
             }
 
@@ -67,6 +69,15 @@ macro_rules! export {
                     view_b: frame.view_b,
                     completion: frame.completion,
                     metadata: frame.metadata,
+                }
+            }
+
+            /// Lowers the accepted frame together with both participants' observations.
+            fn lower_transition(transition: SessionTransition) -> Transition {
+                Transition {
+                    frame: lower(transition.frame),
+                    observation_a: transition.observation_a,
+                    observation_b: transition.observation_b,
                 }
             }
 

@@ -161,7 +161,7 @@ async fn already_ended_storage_never_publishes_an_accepted_action() {
         .unwrap();
     send_ws_json(
         &mut first,
-        json!({"type":"action","action":{"finish":true}}),
+        json!({"type":"action","action":{"finish":true}, "submission_id": 1}),
     )
     .await;
     assert_eq!(
@@ -205,8 +205,14 @@ async fn simultaneous_actions_publish_role_private_snapshots_in_replay_order() {
     read_participant_state(&mut second, "active").await;
     for i in 1..=12 {
         tokio::join!(
-            send_ws_json(&mut first, json!({"type":"action","action":i})),
-            send_ws_json(&mut second, json!({"type":"action","action":i+20}))
+            send_ws_json(
+                &mut first,
+                json!({"type":"action","action":i,"submission_id":i})
+            ),
+            send_ws_json(
+                &mut second,
+                json!({"type":"action","action":i+20,"submission_id":i})
+            )
         );
     }
     let mut packets = vec![];
@@ -236,10 +242,12 @@ async fn simultaneous_actions_publish_role_private_snapshots_in_replay_order() {
     for (i, (a, b)) in packets.iter().enumerate() {
         for (role, packet) in [("A", a), ("B", b)] {
             let frame = &replay["roles"][role][i + 1];
-            assert_eq!(packet["observation"], frame["observation"]);
+            assert_eq!(packet["view"], frame["view"]);
             assert_eq!(packet["available_actions"], frame["available_actions"]);
-            assert_eq!(packet["actor"], frame["transition"]["actor"]);
-            assert_eq!(packet["action"], frame["transition"]["action"]);
+            // Counter games report no observations and never deliver actions or actors.
+            assert!(packet["observation"].is_null());
+            assert!(frame["transition"].get("observation").is_none());
+            assert!(packet.get("action").is_none() && packet.get("actor").is_none());
         }
     }
     server.abort();
@@ -275,7 +283,11 @@ async fn failed_action_write_keeps_the_committed_checkpoint_for_reconnect_and_re
     .await
     .unwrap();
 
-    send_ws_json(&mut first, json!({"type":"action","action":9})).await;
+    send_ws_json(
+        &mut first,
+        json!({"type":"action","action":9,"submission_id":1}),
+    )
+    .await;
     assert_eq!(
         read_ws_type(&mut first, "error").await["code"],
         "internal_error"
@@ -292,20 +304,24 @@ async fn failed_action_write_keeps_the_committed_checkpoint_for_reconnect_and_re
         .await
         .unwrap();
     let snapshot = read_participant_state(&mut replacement, "active").await;
-    assert_eq!(snapshot["observation"]["total"], 0);
+    assert_eq!(snapshot["view"]["total"], 0);
     assert!(snapshot["available_actions"].is_null());
 
     sqlx::query("drop trigger refuse_action")
         .execute(&pool)
         .await
         .unwrap();
-    send_ws_json(&mut replacement, json!({"type":"action","action":4})).await;
+    send_ws_json(
+        &mut replacement,
+        json!({"type":"action","action":4,"submission_id":2}),
+    )
+    .await;
     let (first_transition, second_transition) = tokio::join!(
         read_ws_type(&mut replacement, "transition"),
         read_ws_type(&mut second, "transition"),
     );
     for transition in [first_transition, second_transition] {
-        assert_eq!(transition["observation"]["total"], 4);
+        assert_eq!(transition["view"]["total"], 4);
         assert!(transition["available_actions"].is_null());
     }
     server.abort();
@@ -333,9 +349,13 @@ async fn checkpointed_turn_replays_without_reexecution_or_corpus_disclosure() {
         .unwrap();
     read_participant_state(&mut first, "active").await;
     read_participant_state(&mut second, "active").await;
-    send_ws_json(&mut first, json!({"type":"action","action":4})).await;
+    send_ws_json(
+        &mut first,
+        json!({"type":"action","action":4,"submission_id":1}),
+    )
+    .await;
     let transition = read_ws_type(&mut first, "transition").await;
-    assert_eq!(transition["observation"]["total"], 4);
+    assert_eq!(transition["view"]["total"], 4);
 
     let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
     let (session_id, checkpoint, required): (i64, String, bool) = sqlx::query_as(
@@ -376,8 +396,8 @@ async fn checkpointed_turn_replays_without_reexecution_or_corpus_disclosure() {
     assert_eq!(status, StatusCode::OK);
     for role in ["A", "B"] {
         let frame = &replay["roles"][role][1];
-        assert_eq!(frame["observation"]["total"], 4);
-        assert_eq!(frame["observation"]["role"], role);
+        assert_eq!(frame["view"]["total"], 4);
+        assert_eq!(frame["view"]["role"], role);
         assert!(frame["available_actions"].is_null());
     }
 
@@ -446,6 +466,7 @@ async fn ambiguous_commit_survives_cancellation_and_publishes_once() {
                 &a,
                 PlayerRole::A,
                 ComponentValue::from_typed(&4u32).unwrap(),
+                None,
             )
             .await
         }
@@ -474,6 +495,7 @@ async fn ambiguous_commit_survives_cancellation_and_publishes_once() {
                 &b,
                 PlayerRole::B,
                 ComponentValue::from_typed(&9u32).unwrap(),
+                None,
             )
             .await
         }
@@ -506,7 +528,7 @@ async fn ambiguous_commit_survives_cancellation_and_publishes_once() {
         .await
         .unwrap();
     for transition in [first_transition, second_transition] {
-        assert_eq!(transition["observation"]["total"], 4);
+        assert_eq!(transition["view"]["total"], 4);
     }
     assert_no_ws_type(&mut second, "transition").await;
     assert_eq!(
@@ -584,8 +606,7 @@ impl Agent for BlockedDecision {
     /// Reports each accepted transition delivered after the held callback returns.
     async fn observe_transition(
         &mut self,
-        _: PlayerRole,
-        _: ComponentValue,
+        _: Option<ComponentValue>,
         _: ComponentValue,
     ) -> Result<()> {
         self.events.send("observed")?;
@@ -639,12 +660,16 @@ async fn slow_agent_never_blocks_another_room_or_loses_an_accepted_action() {
     for _ in 0..64 {
         send_ws_json(
             &mut slow,
-            json!({"type":"action","action":{"finish":false}}),
+            json!({"type":"action","action":{"signal":"tick"}, "submission_id": 1}),
         )
         .await;
         read_ws_type(&mut slow, "transition").await;
     }
-    send_ws_json(&mut slow, json!({"type":"action","action":{"finish":true}})).await;
+    send_ws_json(
+        &mut slow,
+        json!({"type":"action","action":{"finish":true}, "submission_id": 1}),
+    )
+    .await;
     let end = read_participant_state(&mut slow, "ended").await;
     assert_eq!(end["result"]["outcome"], "technical_failure");
     let (human, room) = create_human_vs_agent_room(router.clone(), "healthy").await;
@@ -654,7 +679,7 @@ async fn slow_agent_never_blocks_another_room_or_loses_an_accepted_action() {
     read_participant_state(&mut healthy, "active").await;
     send_ws_json(
         &mut healthy,
-        json!({"type":"action","action":{"finish":true}}),
+        json!({"type":"action","action":{"finish":true}, "submission_id": 1}),
     )
     .await;
     assert_eq!(
@@ -763,7 +788,7 @@ async fn terminal_agent_room_retains_only_human_game_connections_and_grace() {
     read_participant_state(&mut socket, "active").await;
     send_ws_json(
         &mut socket,
-        json!({"type":"action","action":{"finish":true}}),
+        json!({"type":"action","action":{"finish":true}, "submission_id": 1}),
     )
     .await;
     let ended = read_participant_state(&mut socket, "ended").await;
@@ -878,4 +903,51 @@ async fn reconnect_within_grace_after_idle_deadline_returns_ended_room() {
     assert_eq!(ended["result"]["reason"], "idle_timeout");
     assert_eq!(ended["result"]["outcome"], "idle_limit_reached");
     server.abort();
+}
+
+/// Ends unfinished sessions as a deployment does before it replaces the component, recording why,
+/// so that abandoned test sessions never block a deployment.
+#[tokio::test]
+async fn unfinished_sessions_are_ended_for_a_replacement() {
+    let (config, _directory) = sqlite_config();
+    let database_url = config.database.url.clone();
+    let (service, state) = super::super::routing::build_router_with_state(
+        live_game(),
+        counter_config(config, false),
+    )
+    .await
+    .unwrap();
+    let router = TestRouter::new(service);
+    authenticate_test_admin(router.clone()).await.unwrap();
+    let (status, _) = admin_json_request(
+        router.clone(),
+        http::Method::POST,
+        "/api/admin/experiment/status",
+        json!({"status": "active"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let _room = create_joined_room(router.clone()).await;
+
+    let store = &state.context.installation.store;
+    assert_eq!(store.interrupted_experiment_ids().await.unwrap().len(), 1);
+    super::super::maintenance::finalize_interrupted_experiment(
+        store,
+        &state.experiment_id,
+        &state.context.config,
+        "game_replaced",
+    )
+    .await
+    .unwrap();
+
+    assert!(store.interrupted_experiment_ids().await.unwrap().is_empty());
+    let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
+    let recorded: i64 = sqlx::query_scalar(
+        "select count(*) from session_events
+         where event_type = 'session_ended' and payload_json like '%game_replaced%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, 1, "the end of the session records why it was ended");
 }

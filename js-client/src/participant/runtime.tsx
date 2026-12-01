@@ -2,7 +2,7 @@
  * ParticipantAppRuntime coordinates live registration, consent, room entry, and terminal views
  * for ParticipantApp. ParticipantClient handles HTTP, ParticipantConnection reconciles the
  * role-specific game state, and useParticipantVoice manages audio. The game renderer receives
- * the current observation and actions through GameSnapshot.
+ * the current view, the last perceived transition and actions through GameSnapshot.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -13,8 +13,6 @@ import { TranscriptionProgress } from "../voiceComponents.js";
 import { ParticipantClient, type ExperimentInfo } from "../protocol.js";
 import { type CommunicationPlacement, type GameSnapshot } from "./types.js";
 import { CommunicationContext, CommunicationWidget } from "./communicationWidget.js";
-import { ParticipantConsentForm } from "./consent.js";
-import { StudyFooter } from "./studyFooter.js";
 import { SessionTools } from "./sessionControls.js";
 import { WaitingRoomNotice, PartnerReconnectNotice, IdleDeadlineNotice } from "./deadlines.js";
 import { SessionOutcomePanel, FarewellVoiceNotice } from "./outcome.js";
@@ -22,41 +20,23 @@ import { StartupShell, ReadinessBoard, normalizePresence } from "./lobby.js";
 import { VoicePreparationControls, isVoiceEnabled, voiceStatusUpdate } from "./microphone.js";
 import { farewellVoiceIsOpen, useParticipantVoice } from "./useParticipantVoice.js";
 
-interface ParticipantAppRuntimeProps<TObservation, TAction, TCompletion = Record<string, unknown>> {
-  renderGame(snapshot: GameSnapshot<TObservation, TAction>): ReactNode;
+interface ParticipantAppRuntimeProps<TView, TAction, TCompletion = Record<string, unknown>, TObservation = unknown> {
+  renderGame(snapshot: GameSnapshot<TView, TAction, TObservation>): ReactNode;
   renderCompletion?(completion: TCompletion): ReactNode;
   communicationPlacement?: CommunicationPlacement;
   apiClient: ParticipantClient;
   createAudioController: () => AudioSessionController;
 }
 
-/** Keeps public privacy and operator links available throughout the live participant flow.
- * The shared footer remains mounted across loading, consent, waiting, play, and outcome views.
- * A single column container isolates its placement from the host page’s flex/grid layout.
- * Games set --parlando-participant-max-width to size the session and footer together. */
-export function ParticipantAppRuntime<TObservation, TAction = unknown, TCompletion = Record<string, unknown>>(
-  props: ParticipantAppRuntimeProps<TObservation, TAction, TCompletion>
-) {
-  return (
-    <div className="parlando-participant-app" style={{ display: "flex", flexDirection: "column", width: "100%", maxWidth: "var(--parlando-participant-max-width, 100%)", minWidth: 0, marginInline: "auto", boxSizing: "border-box" }}>
-      <ParticipantSession {...props} />
-      <StudyFooter
-        participantInformationUrl={props.apiClient.informationPageUrl("participants")}
-        privacyNoticeUrl={props.apiClient.informationPageUrl("privacy")}
-        imprintUrl={props.apiClient.informationPageUrl("imprint")}
-      />
-    </div>
-  );
-}
-
 /** Renders the server's participant state using the supplied game and audio transports.
  * A pending admission or leave keeps its current view until the server responds.
  * Reconnecting and paused sessions disable game interaction. */
-function ParticipantSession<
-  TObservation,
+export function ParticipantAppRuntime<
+  TView,
   TAction = unknown,
-  TCompletion = Record<string, unknown>
->({ renderGame, renderCompletion, apiClient, createAudioController, communicationPlacement = "default" }: ParticipantAppRuntimeProps<TObservation, TAction, TCompletion>) {
+  TCompletion = Record<string, unknown>,
+  TObservation = unknown
+>({ renderGame, renderCompletion, apiClient, createAudioController, communicationPlacement = "default" }: ParticipantAppRuntimeProps<TView, TAction, TCompletion, TObservation>) {
   const audioControllerRef = useRef<AudioSessionController | null>(null);
   if (!audioControllerRef.current) audioControllerRef.current = createAudioController();
   const audioController = audioControllerRef.current;
@@ -65,12 +45,12 @@ function ParticipantSession<
   const [configLoading, setConfigLoading] = useState(true);
   const [consentDecisions, setConsentDecisions] = useState<Record<string, boolean>>({});
   const [consentDeclined, setConsentDeclined] = useState(false);
-  const [session, setSession] = useState<LiveSession<TObservation, TAction, TCompletion> | null>(null);
+  const [session, setSession] = useState<LiveSession<TView, TAction, TCompletion, TObservation> | null>(null);
   const [error, setError] = useState("");
 
   const [entering, setEntering] = useState(false);
   const enteringRef = useRef(false);
-  const connection = useMemo(() => new ParticipantConnection<TObservation, TAction, TCompletion>(apiClient, {
+  const connection = useMemo(() => new ParticipantConnection<TView, TAction, TCompletion, TObservation>(apiClient, {
     change: setSession,
     error: setError,
     terminal: (snapshot) => { if (!farewellVoiceIsOpen(snapshot)) void audioController.disconnect(true); },
@@ -237,11 +217,11 @@ function ParticipantSession<
 
   if (session?.participantState.state === "active" || session?.participantState.state === "paused") {
     const participantState = session.participantState;
-    const gameSnapshot: GameSnapshot<TObservation, TAction> = {
+    const gameSnapshot: GameSnapshot<TView, TAction, TObservation> = {
       sessionId: participantState.public_session_id,
       role: participantState.role,
       recruitmentSource: participantState.recruitment_source ?? null,
-      observation: participantState.observation,
+      view: participantState.view,
       transition: session.transition,
       availableActions: participantState.available_actions,
       interactionEnabled: participantState.state === "active" && session.synchronization === "connected",
@@ -348,11 +328,20 @@ function ParticipantSession<
             </p>
           )}
           {publicConfig.consents.map((consent) => (
-            <ParticipantConsentForm
-              key={`${consent.id}:${consent.body}`}
-              consent={consent}
-              onChange={(accepted) => setConsentDecisions((current) => ({ ...current, [consent.id]: accepted }))}
-            />
+            <label className="consent-row" key={consent.id}>
+              <input
+                checked={Boolean(consentDecisions[consent.id])}
+                onChange={(event) => setConsentDecisions((current) => ({ ...current, [consent.id]: event.target.checked }))}
+                type="checkbox"
+              />
+              <span>
+                <strong>
+                  {consent.title}
+                  {consent.required && " (required)"}
+                </strong>
+                <span>{consent.body}</span>
+              </span>
+            </label>
           ))}
         </div>
       )}

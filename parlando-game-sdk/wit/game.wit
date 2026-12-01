@@ -1,5 +1,5 @@
 // One isolated component instance owns one game's mutable session state.
-package parlando:game@4.0.0;
+package parlando:game@5.0.0;
 
 interface mechanics {
     enum role { a, b }
@@ -17,7 +17,16 @@ interface mechanics {
         metadata: option<list<u8>>,
     }
 
-    // Describe configuration, actions, and frame payloads as a JSON game schema.
+    // One accepted action: the resulting frame and what each role perceives of it.
+    // The host never shows the action itself to either role. The actor is always
+    // notified; the other role only when it has an observation or its view changed.
+    record transition {
+        frame: frame,
+        observation-a: option<list<u8>>,
+        observation-b: option<list<u8>>,
+    }
+
+    // Describe configuration, actions, and the other payloads as a JSON game schema.
     // The host calls this on a separate instance before creating sessions.
     describe: func() -> string;
 
@@ -26,7 +35,7 @@ interface mechanics {
     // Recover in a fresh instance. An error means this checkpoint is incompatible.
     restore: func(checkpoint: list<u8>) -> result<_, string>;
     // Attempt one schema-encoded action. A rejection must leave session state unchanged.
-    step: func(actor: role, action: list<u8>) -> result<frame, string>;
+    step: func(actor: role, action: list<u8>) -> result<transition, string>;
 }
 
 world game {

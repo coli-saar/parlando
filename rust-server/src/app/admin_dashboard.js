@@ -2374,23 +2374,14 @@ function renderEventBundle(bundle) {
     const speaker = bundle.role === 'A' ? 'a' : bundle.role === 'B' ? 'b' : 'system';
     return `<article class="timeline-log speaker-${speaker}${bundle.problem ? ' problem' : ''}" title="#${bundle.first_index}">${escapeHtml(bundle.text || '')}${problem}${reason}</article>`;
   }
-  const summary = bundle.action ? prettyAction(bundle.action, bundle.role) : `<strong>${escapeHtml(bundle.title)}</strong>${bundle.text ? ` · ${escapeHtml(bundle.text)}` : ''}`;
+  const summary = bundle.action_label ? actionLabel(bundle.action_label) : `<strong>${escapeHtml(bundle.title)}</strong>${bundle.text ? ` · ${escapeHtml(bundle.text)}` : ''}`;
   return `<article class="event ${eventClass(bundle)}" title="#${bundle.first_index}">${summary}${problem}${reason}</article>`;
 }
 
-// Formats action fields inline while omitting an actor already visible in the gutter.
-function prettyAction(action, role) {
-  if (!action || typeof action !== 'object') return escapeHtml(String(action ?? ''));
-  const fields = Object.entries(action).filter(([key, value]) => key !== 'type' && !(key === 'player' && role && value === role))
-    .map(([key, value]) => `${escapeHtml(key)}: ${escapeHtml(formatActionValue(value))}`).join(', ');
-  return `${action.type ? `<strong>${escapeHtml(action.type)}</strong>` : ''}${fields ? ` ${fields}` : ''}`;
-}
-
-// Serializes one structured action value for compact inline display.
-function formatActionValue(value) {
-  if (value === null) return 'null';
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return JSON.stringify(value);
+// Shows the server's schema-typed action label: the variant chain in bold, then its fields.
+// The actor is already omitted by the server because the gutter shows it.
+function actionLabel(label) {
+  return `${label.name ? `<strong>${escapeHtml(label.name)}</strong>` : ''}${label.fields ? ` ${escapeHtml(label.fields)}` : ''}`;
 }
 
 // Loads one historical window or follows the newest events. Only the current request

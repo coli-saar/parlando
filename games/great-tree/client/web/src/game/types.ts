@@ -20,8 +20,8 @@ export interface RootView {
   running: boolean;
 }
 
-/** Mirrors Rust `GreatTreeObservation`, tagged on `role`. */
-export type GreatTreeObservation =
+/** Mirrors Rust `GreatTreeView`, tagged on `role`. */
+export type GreatTreeView =
   | { role: "crown"; limbs: LimbView[] }
   | { role: "root"; roots: RootView[] };
 

@@ -1,0 +1,80 @@
+# Seed 1 deals fork as the lit, watered limb and pairs spire with knot, fork with tip.
+# No action is ever observed by either seat (observations are empty), so a seat is sent a
+# notice exactly when its own view changed; the actor is always sent one.
+- name: partner effects arrive only as view changes
+  seed: 1
+  config: {}
+  initial:
+    a: {role: crown, limbs: [{id: spire, sun: false, water: false}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+    b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: false, running: false}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+  steps:
+    - actor: A
+      action: {type: setSun, limb: spire, lit: true}
+      expect:
+        a: {role: crown, limbs: [{id: spire, sun: true, water: false}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+        b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: false}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+      notices: { a: {}, b: {} }
+    - actor: B
+      action: {type: setFlow, root: knot, open: true}
+      expect:
+        a: {role: crown, limbs: [{id: spire, sun: true, water: true}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+        b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: true}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+      notices: { a: {}, b: {} }
+    - actor: A
+      action: {type: setSun, limb: spire, lit: true}
+      expect:
+        a: {role: crown, limbs: [{id: spire, sun: true, water: true}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+        b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: true}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+      notices: { a: {}, b: null }
+    - actor: B
+      action: {type: setFlow, root: knot, open: true}
+      expect:
+        a: {role: crown, limbs: [{id: spire, sun: true, water: true}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+        b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: true}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+      notices: { a: null, b: {} }
+    - actor: B
+      action: {type: setFlow, root: hand, open: true}
+      reject: root_frozen
+      expect:
+        a: {role: crown, limbs: [{id: spire, sun: true, water: true}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+        b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: true}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+    - actor: A
+      action: {type: setSun, limb: spire, lit: false}
+      expect:
+        a: {role: crown, limbs: [{id: spire, sun: false, water: false}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+        b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: false, running: false}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+      notices: { a: {}, b: {} }
+    - actor: B
+      action: {type: setFlow, root: tip, open: false}
+      expect:
+        a: {role: crown, limbs: [{id: spire, sun: false, water: false}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: false}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+        b: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: false, running: false}, {id: tip, thawed: true, running: false}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+      notices: { a: {}, b: {} }
+
+# With crownSeat b the same rules apply with the seats exchanged: seat B lights limbs and
+# seat A, now Root, sees only the resulting thaw.
+- name: visibility follows the crown seat
+  seed: 1
+  config: {crownSeat: b}
+  initial:
+    a: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: false, running: false}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+    b: {role: crown, limbs: [{id: spire, sun: false, water: false}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+  steps:
+    - actor: B
+      action: {type: setSun, limb: spire, lit: true}
+      expect:
+        a: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: false}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+        b: {role: crown, limbs: [{id: spire, sun: true, water: false}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+      notices: { a: {}, b: {} }
+    - actor: B
+      action: {type: setSun, limb: spire, lit: true}
+      expect:
+        a: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: false}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+        b: {role: crown, limbs: [{id: spire, sun: true, water: false}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+      notices: { a: null, b: {} }
+    - actor: A
+      action: {type: setFlow, root: knot, open: true}
+      expect:
+        a: {role: root, roots: [{id: hand, thawed: false, running: false}, {id: knot, thawed: true, running: true}, {id: tip, thawed: true, running: true}, {id: swollen, thawed: false, running: false}, {id: deep, thawed: false, running: false}]}
+        b: {role: crown, limbs: [{id: spire, sun: true, water: true}, {id: hook, sun: false, water: false}, {id: fork, sun: true, water: true}, {id: cradle, sun: false, water: false}, {id: nub, sun: false, water: false}]}
+      notices: { a: {}, b: {} }

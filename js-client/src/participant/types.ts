@@ -7,32 +7,50 @@
 import { type ReactNode } from "react";
 import { type CommunicationMode, type PlayerMessage, type PlayerRole } from "../protocol.js";
 
-/** A role-specific view of the live game and its available interactions. */
-export interface GameSnapshot<TObservation, TAction> {
+/** The latest transition this role perceived, as delivered with its view. */
+export interface GameTransition<TObservation> {
+  /** Client-local sequence number, distinct for every delivered transition. */
+  id: number;
+  /** Present exactly when the game reported an observation for this role. */
+  observation?: TObservation;
+}
+
+/**
+ * The result of one `act` call. `superseded` means the action was not sent or its
+ * connection was replaced before an answer arrived; the next view is authoritative.
+ */
+export type ActResult<TObservation> =
+  | { status: "accepted"; observation?: TObservation }
+  | { status: "rejected"; code: string }
+  | { status: "superseded" };
+
+/**
+ * A role-specific view of the live game and its available interactions.
+ *
+ * `view` is what the role is entitled to know now. `transition` describes the last
+ * transition this role perceived: a game reports what the role noticed through its
+ * observation, and never shows the submitted action itself.
+ */
+export interface GameSnapshot<TView, TAction, TObservation = unknown> {
   sessionId: string;
   role: PlayerRole;
   /** Server-reported admission source for this seat, or null during replay or when unavailable. */
   recruitmentSource: "direct" | "local_preview" | "prolific" | null;
-  observation: TObservation;
-  /** Most recent accepted action, or null for an initial or resynchronized observation. */
-  transition: GameTransition<TAction> | null;
+  view: TView;
+  /** Most recent perceived transition, or null for an initial or resynchronized view. */
+  transition: GameTransition<TObservation> | null;
   availableActions: TAction[] | null;
   interactionEnabled: boolean;
-  act(action: TAction): void;
-}
-
-/** One accepted action made observable to both player roles. */
-export interface GameTransition<TAction> {
-  actor: PlayerRole;
-  action: TAction;
+  /** Submits an action and resolves once the server accepts or rejects it. */
+  act(action: TAction): Promise<ActResult<TObservation>>;
 }
 
 /** Places the communication widget in the standard layout or inside the game renderer. */
 export type CommunicationPlacement = "default" | "game";
 
 /** Supplies game rendering and optional experiment server location. */
-export interface ParticipantAppProps<TObservation, TAction, TCompletion = Record<string, unknown>> {
-  renderGame(snapshot: GameSnapshot<TObservation, TAction>): ReactNode;
+export interface ParticipantAppProps<TView, TAction, TCompletion = Record<string, unknown>, TObservation = unknown> {
+  renderGame(snapshot: GameSnapshot<TView, TAction, TObservation>): ReactNode;
   /** Renders game-specific public success content inside the standard terminal shell. */
   renderCompletion?(completion: TCompletion): ReactNode;
   /** Choose "game" to render CommunicationWidget inside renderGame. Defaults to "default". */
@@ -40,23 +58,26 @@ export interface ParticipantAppProps<TObservation, TAction, TCompletion = Record
   baseUrl?: string;
 }
 
-/** One authoritative point on a reconstructed session timeline. */
-export interface ReplayFrame<TObservation, TAction, TCompletion = Record<string, unknown>> {
+/**
+ * One authoritative point on a reconstructed session timeline. A role's frames include only
+ * the transitions that role was notified of, with the observation it received.
+ */
+export interface ReplayFrame<TView, TAction, TCompletion = Record<string, unknown>, TObservation = unknown> {
   event_index: number;
   game_time_ms: number;
-  observation: TObservation;
+  view: TView;
   available_actions: TAction[] | null;
-  transition: GameTransition<TAction> | null;
+  transition: { observation?: TObservation } | null;
   conversation: PlayerMessage[];
   completion: TCompletion | null;
 }
 
 /** Complete administrator replay payload containing both role-specific views. */
-export interface SessionReplay<TObservation, TAction, TCompletion = Record<string, unknown>> {
+export interface SessionReplay<TView, TAction, TCompletion = Record<string, unknown>, TObservation = unknown> {
   experiment_id: string;
   session_id: number;
   public_session_id: string;
   communication: { mode: CommunicationMode };
   compatibility: { state: string; action: string; rules: string };
-  roles: Record<PlayerRole, ReplayFrame<TObservation, TAction, TCompletion>[]>;
+  roles: Record<PlayerRole, ReplayFrame<TView, TAction, TCompletion, TObservation>[]>;
 }

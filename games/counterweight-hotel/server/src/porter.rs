@@ -2,16 +2,16 @@
 
 #[cfg(test)]
 use crate::Hotel;
-use crate::{Action, BridgePose, Completion, FreightStatus, Seal, CABIN_CAPACITY};
+use crate::{Action, BridgePose, Completion, FreightStatus, Observation, Seal, CABIN_CAPACITY};
 use parlando_game_sdk::agent::{
-    Agent, Definition, InitContext, Observation, RespondReason, Response, Result,
+    Agent, Definition, Delivery, InitContext, RespondReason, Response, Result,
 };
 use parlando_game_sdk::agent::{LazyView, WakeupRequest};
 use parlando_game_sdk::Role as PlayerRole;
 use serde::Deserialize;
 use std::{sync::LazyLock, time::Duration};
 
-type View = crate::Observation<String>;
+type View = crate::View<String>;
 
 /// Controls whether mechanics and crossing animations wait for live presentation.
 #[derive(Default, Deserialize)]
@@ -554,61 +554,72 @@ impl Porter {
         self.update(v);
         Ok(())
     }
-    /// Feeds an already decoded observation to the same update path in policy tests.
+    /// Feeds an already decoded transition to the same update path in policy tests.
     #[cfg(test)]
-    fn observe_transition(&mut self, actor: PlayerRole, action: Action, v: View) -> Result<()> {
-        self.observe_transition_with(actor, action, || Ok(v))
+    fn observe_transition(&mut self, observation: Option<Observation>, v: View) -> Result<()> {
+        self.observe_transition_with(observation, || Ok(v))
     }
 
-    /// Registers accepted mechanics and decodes views only when the transition uses them.
+    /// Registers one perceived transition from its observation and resulting view alone.
+    ///
+    /// The porter never learns which operation was accepted. Walking reports are
+    /// recognised by their observations, and the view is not decoded for them. Every other
+    /// transition is classified by comparing the new view with the previous one: this
+    /// porter's cargo changes only when it moved a suitcase, its lock trips only when it
+    /// tried a wrong seal, and the cars or the key move only when the brake or hatch
+    /// operated, which both wings observe.
     fn observe_transition_with(
         &mut self,
-        actor: PlayerRole,
-        action: Action,
+        observation: Option<Observation>,
         view: impl FnOnce() -> Result<View>,
     ) -> Result<()> {
         self.ignore_pose_response = false;
-        if let Action::BridgePose { pose } = action {
-            if actor == self.role
-                && pose.is_some()
-                && pose.as_ref() == crossing_for(self.role).get(self.crossing_sample)
-            {
+        match observation {
+            Some(Observation::PoseRecorded) => {
                 self.crossing_sample += 1;
                 self.pace_after(self.pacing.walking_step);
-            } else {
+                return Ok(());
+            }
+            Some(Observation::PartnerMoved) => {
                 // A peer's footsteps must neither wake an idle porter nor stall its own crossing.
                 self.ignore_pose_response =
                     !self.view.as_ref().is_some_and(|v| v.gate_open && !v.exited);
+                return Ok(());
             }
-            return Ok(());
+            _ => {}
         }
-        let own_transfer = actor == self.role
-            && matches!(
-                action,
-                Action::Load | Action::Unload | Action::CollectRescueCase
-            );
-        let transfer_motive = self
-            .view
-            .as_ref()
+        let view = view()?;
+        let previous = self.view.as_ref();
+        let own_transfer = previous.is_some_and(|old| old.cargo != view.cargo);
+        let transfer_motive = previous
             .filter(|_| own_transfer)
-            .and_then(|previous| self.choose(previous))
-            .filter(|(planned, _)| *planned == action)
+            .and_then(|old| self.choose(old))
+            .filter(|(planned, _)| match planned {
+                Action::Load | Action::CollectRescueCase => view.cargo > previous.unwrap().cargo,
+                Action::Unload => view.cargo < previous.unwrap().cargo,
+                _ => false,
+            })
             .and_then(|(_, motive)| motive);
-        self.update(view()?);
+        let own_trip = previous.is_some_and(|old| !old.lock_tripped && view.lock_tripped);
+        let gate_attempt = previous.is_some_and(|old| {
+            (!old.gate_open && view.gate_open)
+                || (!old.partner_gate_open && view.partner_gate_open)
+                || (!old.lock_tripped && view.lock_tripped)
+                || (!old.partner_lock_tripped && view.partner_lock_tripped)
+        });
+        self.update(view);
         if own_transfer {
             self.last_transfer_motive = transfer_motive;
         }
-        let own_gate = actor == self.role && matches!(action, Action::Exit { .. });
-        if own_gate && !self.view.as_ref().unwrap().gate_open {
+        if own_trip {
             self.rejected_entry = self.entry.take();
             self.report.seal = None;
             self.reply = Some("That seal tripped my gate lock. I’ll reset it at the brake pedestal. I’m missing the correct seal.".into());
         }
-        let delay = match action {
-            Action::Pass => self.pacing.key_transfer,
-            Action::Release => self.pacing.brake_stroke,
-            Action::Exit { .. } => self.pacing.ordinary,
-            _ if own_transfer => self.pacing.ordinary,
+        let delay = match observation {
+            Some(Observation::KeyPassed) => self.pacing.key_transfer,
+            Some(Observation::LiftsMoved) => self.pacing.brake_stroke,
+            _ if gate_attempt || own_transfer => self.pacing.ordinary,
             _ => Duration::ZERO,
         };
         self.pace_after(delay);
@@ -770,6 +781,7 @@ impl Agent for Porter {
     type Config = PorterConfig;
     type Action = Action;
     type View = LazyView<View>;
+    type Observation = Observation;
     type Completion = Completion;
 
     /// Declares compatible settings and the stable identity shared by both builds.
@@ -797,14 +809,12 @@ impl Agent for Porter {
         Self::start(self, view.decode()?)
     }
 
-    /// Updates the policy from the accepted action first and then any accompanying chat.
-    async fn observe(&mut self, observation: Observation<Action, Self::View>) -> Result<()> {
-        if let Some(transition) = observation.transition {
-            self.observe_transition_with(transition.actor, transition.action, || {
-                transition.view.decode()
-            })?;
+    /// Updates the policy from the perceived transition first and then any accompanying chat.
+    async fn observe(&mut self, delivery: Delivery<Observation, Self::View>) -> Result<()> {
+        if let Some(transition) = delivery.transition {
+            self.observe_transition_with(transition.observation, || transition.view.decode())?;
         }
-        if let Some(message) = observation.message {
+        if let Some(message) = delivery.message {
             self.observe_message(message.sender, message.text)?;
         }
         Ok(())
@@ -820,6 +830,26 @@ impl Agent for Porter {
 mod tests {
     use super::*;
     use crate::{Route, State};
+
+    /// Performs one accepted operation and delivers its notices as the host would: the
+    /// actor always, and the other role only if it has an observation or a changed view.
+    /// Only the listed porters receive deliveries.
+    fn deliver(
+        state: &State,
+        action: Action,
+        actor: PlayerRole,
+        porters: &mut [&mut Porter],
+    ) -> State {
+        let (next, notices) = Hotel::transition::<String>(state, action, actor).unwrap();
+        for porter in porters {
+            if let Some((observation, view)) =
+                notices[usize::from(porter.role == PlayerRole::B)].clone()
+            {
+                porter.observe_transition(observation, view).unwrap();
+            }
+        }
+        next
+    }
 
     /// A human footstep queued behind every porter observation cannot stall or accelerate the walk.
     #[test]
@@ -847,23 +877,17 @@ mod tests {
             let peer = Action::BridgePose {
                 pose: Some(peer_sample),
             };
-            state = Hotel::apply_action(&state, &peer, PlayerRole::A).unwrap();
-            porter
-                .observe_transition(PlayerRole::A, peer, Hotel::project(&state, PlayerRole::B))
-                .unwrap();
+            state = deliver(&state, peer, PlayerRole::A, &mut [&mut porter]);
             let response = porter.respond(RespondReason::AfterObservation).unwrap();
             let action = response
                 .action
                 .expect("human pose interrupted the crossing");
             assert_eq!(action, Action::BridgePose { pose: Some(sample) });
-            state = Hotel::apply_action(&state, &action, PlayerRole::B).unwrap();
+            state = deliver(&state, action, PlayerRole::B, &mut [&mut porter]);
             assert_eq!(
-                Hotel::observation(&state, PlayerRole::A).partner_bridge_pose,
+                Hotel::view(&state, PlayerRole::A).partner_bridge_pose,
                 Some(sample)
             );
-            porter
-                .observe_transition(PlayerRole::B, action, Hotel::project(&state, PlayerRole::B))
-                .unwrap();
         }
         assert!(matches!(
             porter.respond(RespondReason::AfterObservation).unwrap(),
@@ -873,6 +897,48 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// Observations alone select the porter's response: a partner's footstep before the
+    /// crossing is ignored, an own walking report advances the crossing, and the key
+    /// hatch holds the next move for the live key animation.
+    #[test]
+    fn observations_drive_pacing_and_footstep_handling() {
+        let state = State::deal(17, Route::Escape);
+        let view = Hotel::project(&state, PlayerRole::A);
+        let mut porter = Porter::new(PlayerRole::A, Pacing::LIVE);
+        porter.start(view.clone()).unwrap();
+        porter.respond(RespondReason::SessionStarted).unwrap();
+
+        porter
+            .observe_transition(Some(Observation::PartnerMoved), view.clone())
+            .unwrap();
+        assert!(porter
+            .respond(RespondReason::AfterObservation)
+            .is_ok_and(|r| r.action.is_none() && r.message.is_none() && r.wakeup.is_none()));
+
+        porter
+            .observe_transition(Some(Observation::PoseRecorded), view.clone())
+            .unwrap();
+        assert_eq!(porter.crossing_sample, 1);
+        assert_eq!(
+            porter
+                .respond(RespondReason::AfterObservation)
+                .unwrap()
+                .wakeup,
+            Some(WakeupRequest::After(Pacing::LIVE.walking_step))
+        );
+
+        porter
+            .observe_transition(Some(Observation::KeyPassed), view)
+            .unwrap();
+        assert_eq!(
+            porter
+                .respond(RespondReason::AfterObservation)
+                .unwrap()
+                .wakeup,
+            Some(WakeupRequest::After(Pacing::LIVE.key_transfer))
+        );
     }
 
     /// The porter shares its ledger, then waits silently for an exploring guest.
@@ -911,11 +977,12 @@ mod tests {
                 && response.message.is_none()
                 && response.wakeup.is_none()));
 
-        let board = Action::BoardLift;
-        let aboard = Hotel::apply_action(&outside, &board, PlayerRole::B).unwrap();
-        porter
-            .observe_transition(PlayerRole::B, board, Hotel::project(&aboard, PlayerRole::A))
-            .unwrap();
+        deliver(
+            &outside,
+            Action::BoardLift,
+            PlayerRole::B,
+            &mut [&mut porter],
+        );
         let Response {
             action: Some(Action::Release),
             message: Some(message),
@@ -936,8 +1003,7 @@ mod tests {
         porter.start(Hotel::project(&state, PlayerRole::A)).unwrap();
         porter
             .observe_transition(
-                PlayerRole::B,
-                Action::Release,
+                Some(Observation::LiftsMoved),
                 Hotel::project(&state, PlayerRole::A),
             )
             .unwrap();
@@ -999,14 +1065,7 @@ mod tests {
         else {
             panic!("expected exit attempt")
         };
-        state = Hotel::apply_action(&state, &wrong_exit, PlayerRole::A).unwrap();
-        porter
-            .observe_transition(
-                PlayerRole::A,
-                wrong_exit,
-                Hotel::project(&state, PlayerRole::A),
-            )
-            .unwrap();
+        state = deliver(&state, wrong_exit, PlayerRole::A, &mut [&mut porter]);
         let Response {
             action: Some(Action::ResetLock),
             message: Some(message),
@@ -1016,14 +1075,7 @@ mod tests {
             panic!("expected the porter to rearm the lock");
         };
         assert!(message.contains("reset it at the brake pedestal"));
-        state = Hotel::apply_action(&state, &Action::ResetLock, PlayerRole::A).unwrap();
-        porter
-            .observe_transition(
-                PlayerRole::A,
-                Action::ResetLock,
-                Hotel::project(&state, PlayerRole::A),
-            )
-            .unwrap();
+        state = deliver(&state, Action::ResetLock, PlayerRole::A, &mut [&mut porter]);
         assert!(porter
             .respond(RespondReason::AfterObservation)
             .is_ok_and(|response| response.action.is_none()
@@ -1048,10 +1100,7 @@ mod tests {
         else {
             panic!("expected corrected exit")
         };
-        let next = Hotel::apply_action(&state, &retry, PlayerRole::A).unwrap();
-        porter
-            .observe_transition(PlayerRole::A, retry, Hotel::project(&next, PlayerRole::A))
-            .unwrap();
+        let next = deliver(&state, retry, PlayerRole::A, &mut [&mut porter]);
         assert!(matches!(
             porter.respond(RespondReason::AfterObservation).unwrap(),
             Response {
@@ -1060,14 +1109,12 @@ mod tests {
                 ..
             }
         ));
-        let crossed = Hotel::apply_action(&next, &Action::ReachRefuge, PlayerRole::A).unwrap();
-        porter
-            .observe_transition(
-                PlayerRole::A,
-                Action::ReachRefuge,
-                Hotel::project(&crossed, PlayerRole::A),
-            )
-            .unwrap();
+        deliver(
+            &next,
+            Action::ReachRefuge,
+            PlayerRole::A,
+            &mut [&mut porter],
+        );
         assert!(porter
             .respond(RespondReason::AfterObservation)
             .is_ok_and(|response| response.action.is_none()
@@ -1317,7 +1364,7 @@ mod tests {
             // Restore the received view before delivering the confirmed transfer.
             porter.view = Some(Hotel::project(&state, role));
             porter
-                .observe_transition(role, action, Hotel::project(&after, role))
+                .observe_transition(None, Hotel::project(&after, role))
                 .unwrap();
             porter.view.as_mut().unwrap().actions.clear();
             for prompt in [
@@ -1464,12 +1511,7 @@ mod tests {
                         }
                     }
                     if let Some(action) = action {
-                        state = Hotel::apply_action(&state, &action, role).unwrap();
-                        actor
-                            .observe_transition(role, action, Hotel::project(&state, role))
-                            .unwrap();
-                        peer.observe_transition(role, action, Hotel::project(&state, peer.role))
-                            .unwrap();
+                        state = deliver(&state, action, role, &mut [&mut *actor, &mut *peer]);
                         if Hotel::outcome(&state).is_some() {
                             break;
                         }

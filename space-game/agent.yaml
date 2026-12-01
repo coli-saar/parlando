@@ -8,4 +8,4 @@ features:
 dependency:
   source: dist/space-game-0.1.0.zip
   version: 0.1.0
-  sha256: 257e8a8e986c3badea93b955c60d3e7693c6cc7ad3257ad04967247794e25dcd
+  sha256: c8964e837205e1f2675818e6b09b8b0c86d10688a14687c382d601c246d9813b

@@ -1,13 +1,17 @@
-package parlando:agent@1.0.0;
+package parlando:agent@2.0.0;
 
 /// An isolated policy controlling one player in one game.
 interface policy {
     enum role { a, b }
 
+    /// What this role perceives of one accepted transition. The action itself is never
+    /// delivered. The actor is always notified; the other role only when the game gave it
+    /// an observation or its view changed.
     record transition {
-        actor: role,
-        action: list<u8>,
+        observation: option<list<u8>>,
         view: list<u8>,
+        /// True when this transition accepts this policy's own action.
+        own-action: bool,
     }
 
     record message {
@@ -15,7 +19,7 @@ interface policy {
         text: string,
     }
 
-    record observation {
+    record delivery {
         transition: option<transition>,
         message: option<message>,
     }
@@ -50,8 +54,8 @@ interface policy {
     init: func(config: list<u8>, role: role, seed: u64) -> result<_, string>;
     /// Delivers the first compact role-private view.
     start: func(view: list<u8>) -> result<_, string>;
-    /// Delivers accepted game and message events in one ordered observation.
-    observe: func(event: observation) -> result<_, string>;
+    /// Delivers a perceived transition and a player message in one ordered delivery.
+    observe: func(event: delivery) -> result<_, string>;
     /// Requests one discrete policy decision.
     respond: func(reason: respond-reason) -> result<response, string>;
     /// Delivers the game's compact completion value.

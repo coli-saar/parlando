@@ -43,15 +43,23 @@ pub struct Definition {
     pub config_fields: &'static str,
 }
 
-/// An accepted action and the resulting complete role-private view.
+/// What this policy's role perceives of one accepted transition.
+///
+/// The submitted action is never delivered, not even the policy's own. The policy learns
+/// how the state changed only through the game's observation and its resulting view.
+/// A transition the game reports to nobody, and that leaves this role's view unchanged,
+/// is not delivered at all, unless this policy submitted it: then the delivery is the
+/// policy's acceptance signal.
 #[derive(Clone, Debug)]
-pub struct Transition<A, V> {
-    /// Seat that submitted the action.
-    pub actor: Role,
-    /// Action accepted by the game.
-    pub action: A,
-    /// Complete view available to the agent after the action.
+pub struct Transition<O, V> {
+    /// The game's observation for this role, if it reported one.
+    pub observation: Option<O>,
+    /// Complete view available to the agent after the transition.
     pub view: V,
+    /// Whether this transition accepts the policy's own action. Partner transitions
+    /// arrive only when the game made them perceivable, so the flag reveals nothing the
+    /// policy could not already know.
+    pub own_action: bool,
 }
 
 /// A player message delivered to the policy.
@@ -67,15 +75,15 @@ pub struct Message {
 ///
 /// If both fields are present, the game transition precedes the message.
 #[derive(Clone, Debug)]
-pub struct Observation<A, V> {
-    /// Accepted game transition, if any.
-    pub transition: Option<Transition<A, V>>,
+pub struct Delivery<O, V> {
+    /// Accepted game transition perceived by this role, if any.
+    pub transition: Option<Transition<O, V>>,
     /// Player message, if any.
     pub message: Option<Message>,
 }
 
-impl<A, V> Default for Observation<A, V> {
-    /// Creates an observation with no game transition or player message.
+impl<O, V> Default for Delivery<O, V> {
+    /// Creates a delivery with no game transition or player message.
     fn default() -> Self {
         Self {
             transition: None,
@@ -90,7 +98,7 @@ impl<A, V> Default for Observation<A, V> {
 pub enum RespondReason {
     /// The initial view has been delivered.
     SessionStarted,
-    /// An updated view or player message has been delivered.
+    /// A perceived transition or player message has been delivered.
     AfterObservation,
     /// The headless schedule selected this role.
     Scheduled,
@@ -177,7 +185,7 @@ pub struct InitContext<C> {
 
 /// State and callbacks of a policy for one player in one session.
 ///
-/// Match the action, view, and completion types to the game's declared
+/// Match the action, view, observation, and completion types to the game's declared
 /// compact layouts. Use the game SDK's built-in types or types implementing
 /// its `GameValue` derive. Settings use their normal Serde representation.
 /// Pass the implementation to [`export_agent!`] at the crate root.
@@ -194,8 +202,10 @@ pub trait Agent: Send + Sized + 'static {
     type Config: DeserializeOwned + Send;
     /// Game action exchanged in the game's compact representation.
     type Action: for<'de> DecodeGameValue<'de> + Send;
-    /// Complete role-private observation from the game, optionally decoded on demand.
+    /// Complete role-private view from the game, optionally decoded on demand.
     type View: AgentView;
+    /// The game's per-transition observation for this policy's role.
+    type Observation: for<'de> DecodeGameValue<'de> + Send;
     /// Terminal result shared by both players.
     type Completion: for<'de> DecodeGameValue<'de> + Send;
 
@@ -210,8 +220,8 @@ pub trait Agent: Send + Sized + 'static {
         Ok(())
     }
 
-    /// Receives accepted actions and player messages after the initial view.
-    async fn observe(&mut self, _event: Observation<Self::Action, Self::View>) -> Result<()> {
+    /// Receives perceived transitions and player messages after the initial view.
+    async fn observe(&mut self, _event: Delivery<Self::Observation, Self::View>) -> Result<()> {
         Ok(())
     }
 
@@ -249,7 +259,7 @@ macro_rules! export_agent {
         mod __parlando_agent_component {
             use super::__ParlandoAgent as Agent;
             use $crate::agent::__bindings::exports::parlando::agent::policy::{
-                Guest, Observation, RespondReason, Response, Role,
+                Delivery, Guest, RespondReason, Response, Role,
             };
             use $crate::agent::component::Session;
 
@@ -276,8 +286,8 @@ macro_rules! export_agent {
                     SESSION.with_borrow_mut(|session| session.start(view))
                 }
 
-                /// Delivers the game's accepted events.
-                fn observe(event: Observation) -> Result<(), String> {
+                /// Delivers perceived transitions and player messages.
+                fn observe(event: Delivery) -> Result<(), String> {
                     SESSION.with_borrow_mut(|session| session.observe(event))
                 }
 
