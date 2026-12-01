@@ -882,9 +882,21 @@ pub fn read_package_bytes(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Validates a ZIP and identifies whether it contains an independent agent.
-pub fn is_agent_package(archive: &Path) -> Result<bool> {
-    Ok(Package::read_archive(archive)?.0.agent_id().is_some())
+/// Names what a package archive contains, read from its manifest alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageIdentity {
+    /// The game the archive contains or, for an agent, the game it plays.
+    pub game: String,
+    /// The policy ID when the archive contains an independent agent.
+    pub agent: Option<String>,
+}
+
+/// Reads an archive's identity after checking only its ZIP structure and manifest.
+/// The component is not compiled, so archives built for an older ABI still identify
+/// themselves; the build commands rely on this to replace their own outdated outputs.
+pub fn package_identity(archive: &Path) -> Result<PackageIdentity> {
+    let package = Package::read_archive(archive)?.0;
+    Ok(PackageIdentity { game: package.game().to_owned(), agent: package.agent_id().map(str::to_owned) })
 }
 
 /// Checks either ZIP package kind and reports its validated revision and executable identity.

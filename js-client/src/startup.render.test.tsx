@@ -782,17 +782,17 @@ it("keeps one privacy footer throughout the participant lifecycle", async () => 
   const socket = FakeWebSocket.instances[0];
   act(() => {
     socket.open();
-    socket.message({ protocol_version: 2, type: "participant_state", participant_state: active });
+    socket.message({ protocol_version: 3, type: "participant_state", participant_state: active });
   });
   expect(await screen.findByText("live")).toBeInTheDocument();
   checkLinks();
-  act(() => socket.message({ protocol_version: 2, type: "participant_state", participant_state: {
+  act(() => socket.message({ protocol_version: 3, type: "participant_state", participant_state: {
     ...active, state: "paused", reason: { type: "partner_reconnecting", deadline_at: "2099-01-01T00:00:00Z" }
   } }));
   checkLinks();
-  act(() => socket.message({ protocol_version: 2, type: "participant_state", participant_state: {
+  act(() => socket.message({ protocol_version: 3, type: "participant_state", participant_state: {
     state: "ended", public_session_id: "ROOM1", role: "A",
-    result: { outcome: "completed", reason: "game_completed", completion: null, final_observation: { view: "final" }, handoff: null }
+    result: { outcome: "completed", reason: "game_completed", completion: null, final_view: { view: "final" }, handoff: null }
   } }));
   expect(await screen.findByText(/responses have been recorded/i)).toBeInTheDocument();
   checkLinks();

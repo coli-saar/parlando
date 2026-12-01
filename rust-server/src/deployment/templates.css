@@ -1,17 +1,21 @@
 /* Scoped document-library layout leaves game, account and public-document pages unchanged. */
-#templates .template-toolbar { display: flex; align-items: end; gap: 1rem; margin-bottom: 1rem; }
+#templates .template-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; margin-bottom: 1rem; }
+#templates .template-toolbar .template-choice, #templates .template-toolbar .template-name { flex: 0 1 18rem; min-width: 12rem; }
 #templates label { display: grid; gap: .35rem; }
 #templates input:not([type="checkbox"]), #templates select, #templates textarea { width: 100%; box-sizing: border-box; }
 #templates textarea { resize: vertical; font: inherit; }
 #templates .template-section { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem; margin-block: 2rem; }
 #templates .template-section h2 { margin-top: 0; }
-#templates .config-fields, #templates .consent-editor { display: grid; gap: 1rem; }
+#templates .consent-editor { display: grid; gap: 1rem; }
 #templates .config-help { color: var(--muted, #666); font-size: .9rem; }
 #templates [hidden] { display: none !important; }
 #templates .consent-item { margin-block: 1rem; }
-#templates .consent-item-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-block: 1rem; }
-#templates [data-library-status] { margin-left: 1rem; }
-@media (max-width: 750px) { #templates .template-section, #templates .consent-item-fields { grid-template-columns: 1fr; } }
+#templates .template-inputs-body { display: grid; gap: 1rem; min-width: 0; }
+#templates .template-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+#templates .template-fields:empty { display: none; }
+#templates .template-text summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }
+#templates [data-library-status] { align-self: center; }
+@media (max-width: 750px) { #templates .template-section, #templates .template-fields { grid-template-columns: 1fr; } }
 
 #templates .consent-collection { padding-block: 1rem; border-bottom: 1px solid #ccc; }
 #templates .document-markdown { overflow-wrap: anywhere; min-width: 0; }
@@ -19,4 +23,3 @@
 /* Highlight linked placeholders and values only in document previews. */
 #templates .template-field-highlight { background: #fff3cc; color: #352b12; padding: .05em .15em; border-radius: .2em; box-decoration-break: clone; }
 
-#templates .notice-specific-fields { display: grid; gap: 1rem; }

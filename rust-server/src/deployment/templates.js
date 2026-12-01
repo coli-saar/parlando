@@ -1,9 +1,10 @@
 import { createConsentEditor } from './consent-config.js';
 import CONSENT_TEMPLATES from './consent-templates.js';
+import IMPRINT_TEMPLATES from './imprint-templates.js';
 import PRIVACY_TEMPLATES from './privacy-notice-templates.js';
 import { safeMarkdown } from './document-markdown.js';
-import { renderImprintEditor, generateImprint } from './imprint-config.js';
-import { renderPrivacyNoticeEditor, generatePrivacyNotice } from './privacy-notice-config.js';
+import { generateImprint } from './imprint-config.js';
+import { generatePrivacyNotice } from './privacy-notice-config.js';
 
 // Escapes untrusted library names and document values for attribute and text contexts.
 function escapeHtml(value) {
@@ -11,30 +12,69 @@ function escapeHtml(value) {
 }
 const consent = createConsentEditor({ templates: CONSENT_TEMPLATES, escapeHtml, safeMarkdown });
 
+// One jurisdiction selects both notices. A jurisdiction offered by only one catalogue
+// leaves the other notice empty rather than substituting another jurisdiction's text.
+const JURISDICTIONS = [...new Map([...PRIVACY_TEMPLATES, ...IMPRINT_TEMPLATES].map(template => [template.id, template.title])).entries()];
+const NOTICES = {
+  imprint: { title: 'Imprint', templates: IMPRINT_TEMPLATES, generate: generateImprint, selector: 'country', maxlength: 20000 },
+  privacy_notice: { title: 'Privacy notice', templates: PRIVACY_TEMPLATES, generate: generatePrivacyNotice, selector: 'jurisdiction', maxlength: 100000 },
+};
+
+// Returns the local calendar date as YYYY-MM-DD for the automatic "last reviewed" value.
+function today() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+// Returns a notice's template text for a jurisdiction, or '' when its catalogue lacks one.
+function noticeTemplate(key, jurisdiction) {
+  return NOTICES[key].templates.some(template => template.id === jurisdiction) ? NOTICES[key].generate(jurisdiction) : '';
+}
+
 // Owns shared document drafts; saving never writes an experiment configuration.
+// The page has one input section whose values fill every document, followed by one
+// preview per document. `values` is the single source for every field: consent facts,
+// notice-only fields (keyed `notice:<label>`) and the automatic `last_reviewed` date.
 export function createTemplateLibrary(root, request, notify) {
   let records = [];
   let current = null;
   const drafts = new Map();
   let notices = {};
+  let values = {};
   root.innerHTML = `<p>Create reusable document templates, then apply a saved template in an experiment's configuration. Saving here does not change published experiment pages.</p>
-    <div class="template-toolbar"><label>Saved template<select data-library-select><option value="">New template</option></select></label><button type="button" data-library-new>New template</button></div>
-    <form data-library-form><label>Template name<input data-library-name maxlength="200" required></label><div data-library-editors></div><button class="primary" type="submit">Save template</button><span role="status" data-library-status></span></form>`;
+    <form data-library-form>
+      <div class="template-toolbar">
+        <label class="template-choice">Saved template<select data-library-select><option value="">New template</option></select></label>
+        <button type="button" data-library-new>New template</button>
+        <button type="button" data-library-delete disabled>Delete template</button>
+        <label class="template-name">Template name<input data-library-name maxlength="200" required></label>
+        <button class="primary" type="submit">Save template</button>
+        <span role="status" data-library-status></span>
+      </div>
+      <div data-library-editors></div>
+    </form>`;
   const select = root.querySelector('[data-library-select]');
   const form = root.querySelector('[data-library-form]');
   const editors = root.querySelector('[data-library-editors]');
   const name = root.querySelector('[data-library-name]');
   const status = root.querySelector('[data-library-status]');
+  const remove = root.querySelector('[data-library-delete]');
 
-  // Captures the three editors as a single reusable snapshot, including consent field bindings.
+  // Returns the current shared jurisdiction.
+  const jurisdiction = () => editors.querySelector('[data-template-jurisdiction]').value;
+
+  // Captures the three documents as a single reusable snapshot, including field bindings.
   function read() {
-    const value = path => editors.querySelector(`[data-config-path="${path}"]`).value;
+    const notice = key => ({
+      [NOTICES[key].selector]: NOTICES[key].templates.some(template => template.id === jurisdiction()) ? jurisdiction() : '',
+      text: editors.querySelector(`[data-notice-text="${key}"]`).value,
+    });
     return {
       id: current?.id ?? null, expected_revision: current?.revision ?? 0, name: name.value,
       documents: {
         consents: Array.from(editors.querySelectorAll('.consent-item')).map(consent.readConsentItem),
-        imprint: { country: value('direct.imprint.country'), text: value('direct.imprint.text') },
-        privacy_notice: { jurisdiction: value('direct.privacy_notice.jurisdiction'), text: value('direct.privacy_notice.text') },
+        imprint: notice('imprint'),
+        privacy_notice: notice('privacy_notice'),
         notice_fields: { imprint: structuredClone(notices.imprint.data), privacy_notice: structuredClone(notices.privacy_notice.data) },
       },
     };
@@ -43,60 +83,45 @@ export function createTemplateLibrary(root, request, notify) {
   // Keeps the current document draft when moving between saved templates.
   function stash() { drafts.set(String(current?.id || ''), read()); }
 
-  // Applies the consent inputs to both notices without guessing facts in unrelated prose.
-  function synchronizeNotices() {
-    const values = consent.sharedValues(editors.querySelector('[data-consent-editor]'));
-    for (const key of ['imprint', 'privacy_notice']) {
-      const text = editors.querySelector(`[data-config-path="direct.${key}.text"]`);
-      for (const [field, value] of Object.entries(values)) consent.updateLinkedText(notices[key], field, value);
-      text.value = notices[key].body;
-      editors.querySelector(`[data-notice-preview="${key}"]`).innerHTML = consent.renderLinkedPreview(notices[key]);
+  // Redraws all three previews from the current linked documents.
+  function renderPreviews() {
+    editors.querySelector('[data-consent-previews]').innerHTML = Array.from(editors.querySelectorAll('.consent-item'), item =>
+      `<div class="document-markdown">${consent.renderConsentPreview(item)}</div>`).join('');
+    for (const key of Object.keys(NOTICES)) {
+      editors.querySelector(`[data-notice-preview="${key}"]`).innerHTML = notices[key].body.trim()
+        ? consent.renderLinkedPreview(notices[key])
+        : `<p class="muted">No ${NOTICES[key].title.toLowerCase()} template exists for this jurisdiction.</p>`;
     }
   }
 
-  // Restores links for notice editing and resets them when a different country template is chosen.
-  function initializeNotices(documents) {
-    for (const key of ['imprint', 'privacy_notice']) {
-      const wrapper = editors.querySelector(key === 'imprint' ? '[data-imprint-editor]' : '[data-privacy-notice-editor]');
-      const text = wrapper.querySelector('textarea');
-      const selector = wrapper.querySelector('select');
-      selector.value = documents[key]?.[key === 'imprint' ? 'country' : 'jurisdiction'] || '';
-      notices[key] = consent.createLinkedText(text.value, documents.notice_fields?.[key], true);
-      const fields = document.createElement('div');
-      fields.className = 'notice-specific-fields';
-      fields.dataset.noticeFields = key;
-      text.closest('label').before(fields);
-      // Shows only this notice's extra placeholders; shared details retain their original controls.
-      const renderFields = () => {
-        const keys = [...new Set(notices[key].data.bindings.map(binding => binding.key).filter(field => field.startsWith('notice:')))];
-        fields.innerHTML = keys.map(field => `<label class="config-field"><span>${escapeHtml(field.slice(7))}</span><textarea rows="2" data-notice-field="${escapeHtml(field)}">${escapeHtml(notices[key].data.values[field] || '')}</textarea></label>`).join('');
-      };
-      fields.addEventListener('input', event => {
-        if (!event.target.matches('[data-notice-field]')) return;
-        consent.updateLinkedText(notices[key], event.target.dataset.noticeField, event.target.value);
-        synchronizeNotices();
-      });
-      wrapper.insertAdjacentHTML('beforeend', `<div class="document-markdown" data-notice-preview="${key}"></div>`);
-      // Applicability guidance follows the current jurisdiction without changing its content.
-      const updateScope = () => {
-        const scope = wrapper.querySelector('[data-privacy-scope]');
-        if (scope) scope.textContent = PRIVACY_TEMPLATES.find(template => template.id === selector.value)?.description || '';
-      };
-      selector.addEventListener('change', () => {
-        notices[key] = consent.createLinkedText(key === 'imprint' ? generateImprint(selector.value) : generatePrivacyNotice(selector.value), undefined, true);
-        updateScope();
-        renderFields();
-        synchronizeNotices();
-      });
-      text.addEventListener('input', () => {
-        consent.editLinkedText(notices[key], text.value);
-        renderFields();
-        editors.querySelector(`[data-notice-preview="${key}"]`).innerHTML = consent.renderLinkedPreview(notices[key]);
-      });
-      updateScope();
-      renderFields();
+  // Shows one input per notice-only placeholder across both notices, so a detail that
+  // the imprint and privacy notice both ask for (same label) has a single control.
+  function renderNoticeFields() {
+    const keys = [...new Set(Object.values(notices).flatMap(notice =>
+      notice.data.bindings.map(binding => binding.key).filter(key => key.startsWith('notice:'))))];
+    editors.querySelector('[data-notice-fields]').innerHTML = keys.map(key =>
+      `<label><span>${escapeHtml(key.slice(7))}</span><textarea rows="2" data-notice-field="${escapeHtml(key)}">${escapeHtml(values[key] || '')}</textarea></label>`).join('');
+  }
+
+  // Writes one shared value into every document that binds it.
+  function applyValue(key, value) {
+    values[key] = value;
+    consent.setConsentFact(editors.querySelector('[data-consent-editor]'), key, value);
+    for (const notice of Object.keys(NOTICES)) {
+      consent.updateLinkedText(notices[notice], key, value);
+      editors.querySelector(`[data-notice-text="${notice}"]`).value = notices[notice].body;
     }
-    synchronizeNotices();
+  }
+
+  // Applies every shared value, e.g. after a document was regenerated from its template.
+  function applyAllValues() {
+    for (const [key, value] of Object.entries(values)) applyValue(key, value);
+    editors.querySelector('[data-last-reviewed]').textContent = values.last_reviewed;
+  }
+
+  // Shows applicability guidance for the chosen jurisdiction without changing content.
+  function updateScope() {
+    editors.querySelector('[data-privacy-scope]').textContent = PRIVACY_TEMPLATES.find(template => template.id === jurisdiction())?.description || '';
   }
 
   // Restores a saved or in-session draft without discarding work when switching templates.
@@ -105,31 +130,69 @@ export function createTemplateLibrary(root, request, notify) {
     const draft = drafts.get(String(record?.id || ''));
     if (draft && current) current = { ...current, revision: draft.expected_revision };
     const documents = structuredClone(draft?.documents || record?.documents || {});
-    // Start empty notices with EU defaults while preserving saved text and country choices.
-    if (!documents.imprint?.country && !documents.imprint?.text?.trim()) {
-      documents.imprint = { country: 'EU', text: generateImprint('EU') };
-      if (documents.notice_fields) delete documents.notice_fields.imprint;
+    const chosen = documents.privacy_notice?.jurisdiction || documents.imprint?.country
+      || (documents.privacy_notice?.text?.trim() || documents.imprint?.text?.trim() ? '' : 'EU');
+    // Start empty notices from the chosen templates while preserving saved text.
+    for (const key of Object.keys(NOTICES)) {
+      if (!documents[key]?.text?.trim()) {
+        documents[key] = { text: noticeTemplate(key, chosen) };
+        if (documents.notice_fields) delete documents.notice_fields[key];
+      }
     }
-    if (!documents.privacy_notice?.jurisdiction && !documents.privacy_notice?.text?.trim()) {
-      documents.privacy_notice = { jurisdiction: 'EU', text: generatePrivacyNotice('EU') };
-      if (documents.notice_fields) delete documents.notice_fields.privacy_notice;
-    }
+    // Saved documents each stored their own copy of shared values; merge the non-empty ones.
+    const stored = [documents.notice_fields?.privacy_notice, documents.notice_fields?.imprint, documents.consents?.[0]?.editor_data];
+    values = Object.assign({}, ...stored.map(data => Object.fromEntries(Object.entries(data?.values || {}).filter(([, value]) => value))));
+    values.last_reviewed ||= today();
     name.value = draft?.name ?? record?.name ?? 'Default template';
     select.value = record ? String(record.id) : '';
-    editors.innerHTML = `<section class="template-section"><h2>Informed consent</h2><div>${consent.renderConsentEditor({ path: 'direct.consents' }, documents.consents || [])}</div></section>
-      <section class="template-section"><h2>Imprint</h2><div>${renderImprintEditor(documents.imprint || {})}</div></section>
-      <section class="template-section"><h2>Privacy notice</h2><div>${renderPrivacyNoticeEditor(documents.privacy_notice || {})}</div></section>`;
-    consent.initializeConsentEditor(editors.querySelector('[data-consent-editor]'));
-    initializeNotices(documents);
-    editors.querySelector('[data-consent-editor]').addEventListener('input', event => {
-      if (event.target.matches('[data-consent-fact]')) synchronizeNotices();
-    });
-    // The shared editors retain their original instructions when used outside the library.
-    editors.querySelectorAll('.config-help').forEach(help => {
-      help.textContent = help.textContent.replace('Save a new revision to publish it.', 'Save this template to reuse it in experiments.').replace('save a new revision to publish it.', 'save this template to reuse it in experiments.');
-    });
+    const options = [['', 'Select jurisdiction'], ...JURISDICTIONS].map(([id, title]) =>
+      `<option value="${escapeHtml(id)}" ${id === chosen ? 'selected' : ''}>${escapeHtml(title)}</option>`).join('');
+    const textEditor = key => `<details class="template-text"><summary>${NOTICES[key].title} text</summary><textarea rows="16" maxlength="${NOTICES[key].maxlength}" data-notice-text="${key}">${escapeHtml(documents[key].text)}</textarea></details>`;
+    editors.innerHTML = `<section class="template-section template-inputs"><h2>Study details</h2><div class="template-inputs-body">
+        <p class="config-help">These details fill the informed consent, imprint and privacy notice previewed below.</p>
+        <div class="template-fields"><label><span>Jurisdiction</span><select data-template-jurisdiction>${options}</select></label>${consent.renderConsentFacts(values)}</div>
+        <p class="config-help" data-privacy-scope></p>
+        <div class="template-fields" data-notice-fields></div>
+        <p class="config-help">Last reviewed: <strong data-last-reviewed></strong>, set automatically to the date this document was created.</p>
+        ${consent.renderConsentEditor({ path: 'direct.consents' }, documents.consents || [])}
+        ${textEditor('imprint')}${textEditor('privacy_notice')}
+        <p class="config-help">Changing the jurisdiction replaces both notice drafts with its templates. Replace any remaining {{placeholders}} directly in the text. Save this template to reuse it in experiments.</p>
+      </div></section>
+      <section class="template-section"><h2>Informed consent</h2><div data-consent-previews></div></section>
+      <section class="template-section"><h2>Imprint</h2><div class="document-markdown" data-notice-preview="imprint"></div></section>
+      <section class="template-section"><h2>Privacy notice</h2><div class="document-markdown" data-notice-preview="privacy_notice"></div></section>`;
+    consent.initializeConsentEditor(editors.querySelector('[data-consent-editor]'), renderPreviews);
+    for (const key of Object.keys(NOTICES)) notices[key] = consent.createLinkedText(documents[key].text, documents.notice_fields?.[key], true);
+    applyAllValues();
+    updateScope();
+    renderNoticeFields();
+    renderPreviews();
+    remove.disabled = !record;
     status.textContent = record ? `Template revision ${record.revision}` : 'New draft';
   }
+
+  // Shared inputs: any study or notice field updates every document that uses it.
+  editors.addEventListener('input', event => {
+    const key = event.target.dataset.consentFact || event.target.dataset.noticeField;
+    if (key) {
+      applyValue(key, event.target.value);
+      renderPreviews();
+    } else if (event.target.matches('[data-notice-text]')) {
+      consent.editLinkedText(notices[event.target.dataset.noticeText], event.target.value);
+      renderNoticeFields();
+      renderPreviews();
+    }
+  });
+  // A new jurisdiction creates new notice documents, dated today, from its templates.
+  editors.addEventListener('change', event => {
+    if (!event.target.matches('[data-template-jurisdiction]')) return;
+    for (const key of Object.keys(NOTICES)) notices[key] = consent.createLinkedText(noticeTemplate(key, jurisdiction()), undefined, true);
+    values.last_reviewed = today();
+    applyAllValues();
+    updateScope();
+    renderNoticeFields();
+    renderPreviews();
+  });
 
   // Refreshes saved choices while leaving the open editor and unsaved text intact.
   async function refresh() {
@@ -148,22 +211,48 @@ export function createTemplateLibrary(root, request, notify) {
     stash();
     show(null);
   });
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
+  // Disables every control while one server request runs, reporting failures in the status
+  // line. Afterwards Delete stays enabled only for a saved template.
+  async function locked(progress, action) {
     const controls = Array.from(root.querySelectorAll('input, select, textarea, button')).map(control => [control, control.disabled]);
     controls.forEach(([control]) => { control.disabled = true; });
-    status.textContent = 'Saving…';
+    status.textContent = progress;
     try {
+      await action();
+    } catch (error) {
+      status.textContent = error.message;
+      notify(error.message, true);
+    } finally {
+      controls.forEach(([control, disabled]) => { control.disabled = disabled; });
+      remove.disabled = !current;
+    }
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    locked('Saving…', async () => {
       const saved = await request('/templates', { method: 'POST', body: read() });
       drafts.delete(String(current?.id || ''));
       current = saved;
       await refresh();
       show(saved);
       status.textContent = 'Template saved. Existing experiment pages are unchanged.';
-    } catch (error) {
-      status.textContent = error.message;
-      notify(error.message, true);
-    } finally { controls.forEach(([control, disabled]) => { control.disabled = disabled; }); }
+    });
+  });
+  // Deletion is permanent and asks first. The server refuses it if someone saved a newer
+  // revision; experiments that applied the template keep their own copies.
+  remove.addEventListener('click', () => {
+    if (!current) return;
+    const target = current;
+    if (!confirm(`Delete the template "${target.name}"? This cannot be undone. Experiments that already use it keep their documents.`)) return;
+    locked('Deleting…', async () => {
+      await request(`/templates/${target.id}`, { method: 'DELETE', body: { expected_revision: target.revision } });
+      drafts.delete(String(target.id));
+      current = null;
+      await refresh();
+      show(null);
+      status.textContent = `Template "${target.name}" deleted.`;
+    });
   });
   show(null);
   return { refresh };

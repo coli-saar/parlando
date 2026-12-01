@@ -30,7 +30,8 @@ Parlando does not write participant IP addresses to its research database or cor
 ### Controller and privacy contact
 
 Study enquiries can be directed to {{your name}} at {{your institution}}, {{your email}}.
-{{LEGAL_CONTROLLER_NAME_ADDRESS_EMAIL_AND_DPO_OR_REPRESENTATIVE_IF_APPLICABLE}}
+Controller: Universität des Saarlandes (Saarland University), represented by its President, Campus, 66123 Saarbrücken, Germany. Email: info@uni-saarland.de, telephone: +49 681 302-0.
+Data protection officer: Behördlicher Datenschutzbeauftragter der Universität des Saarlandes (official data protection officer of Saarland University), Postfach 15 11 50, 66041 Saarbrücken, Germany. Email: datenschutz@uni-saarland.de, telephone: +49 681 302-2813.
 
 ### Collection and use
 
@@ -49,7 +50,7 @@ Parlando records configured consent declarations, including acceptance, declarat
 
 {{institute}} hosts the Parlando server ({{server}}) in Germany. During the study, research records are stored in pseudonymized form in its SQLite database under the institute’s research-data guidelines. Access to the stored research records is restricted to the study conductor and authorized technical administrators of {{institute}} for study administration and server operation. Participants use their own live sessions; partner and external-service access is limited to the processing described in the informed consent and this notice.
 
-The webserver uses HTTPS to protect data in transit and access controls to restrict administrative access. The server and its research database are not backed up. Parlando does not provide built-in database encryption. {{TODO: Confirm and describe the deployment’s encryption or other protection of the stored database before publication.}} Germany is the hosting location for Parlando-managed data; external service providers and the published dataset have the separate arrangements described below. The study team completes payment administration and resolves administrative matters before the study ends ({{end date}}). There is no separate retention period for identifiable payment, consent or other administrative records held by the study team; these are deleted by the end of the study. External providers’ own record-retention arrangements are described separately.
+The webserver uses HTTPS to protect data in transit and access controls to restrict administrative access. The server and its research database are not backed up. Parlando does not provide built-in database encryption. Germany is the hosting location for Parlando-managed data; external service providers and the published dataset have the separate arrangements described below. The study team completes payment administration and resolves administrative matters before the study ends ({{end date}}). There is no separate retention period for identifiable payment, consent or other administrative records held by the study team; these are deleted by the end of the study. External providers’ own record-retention arrangements are described separately.
 
 #### Anonymization and handling of requests
 
@@ -65,21 +66,27 @@ Parlando's participant client does not set cookies. It uses browser session stor
 
 For signed-in study administrators, Parlando uses first-party authentication cookies. The hosting dashboard cookie (`parlando_host` or `__Host-parlando_host`, possibly with a port-specific suffix) expires after 12 hours. The experiment administration cookie (`parlando_admin`), where that sign-in interface is used, expires after 30 days; its server-side session also expires after seven days of inactivity. Signing out clears the corresponding cookie and revokes that session. These cookies support administrator access, not participant tracking.
 
-If the study uses the Counterweight Hotel game, it also stores display preferences (reduced motion, lift animation and viewing angle) in local storage under `counterweight-hotel.view`. These preferences have no application-set expiry and remain until browser site data is cleared. Clearing them resets the display preferences.
+If the study uses the Counterweight Hotel game, it also stores display preferences (reduced motion, lift animation and viewing angle) in local storage under `counterweight-hotel.view`. These preferences have no application-set expiry and remain until browser site data is cleared. Clearing them resets the display preferences. If the study uses the Night Freight game, it stores whether game sound is switched on or off in local storage under `night-freight.muted`. This setting has no application-set expiry and remains until browser site data is cleared; clearing it switches sound back on.
 
 You can clear or block cookies and browser storage using your browser's site-data settings. Blocking or clearing authentication storage may interrupt sign-in or reconnection. Parlando itself does not include advertising or analytics cookies. Additional games, embedded services or hosting components may have their own storage behavior; the study operator must describe any such additions in this notice before deployment.
+
+#### EU rules for browser storage
+
+Under [Article 5(3) of the ePrivacy Directive (2002/58/EC)](https://eur-lex.europa.eu/eli/dir/2002/58/oj/eng), storing or accessing information on a participant’s device generally requires consent, unless the storage is strictly necessary to provide a service the participant has explicitly requested. Member States implement this rule in national law. The participant credential and administrator authentication cookies described above serve the requested session and sign-in functions and rely on this strict-necessity exception. This device-storage rule is separate from the GDPR basis for processing personal data.
+
+TODO before publication: Check any game-specific local storage, including persistent display preferences, against the strict-necessity requirement and the implementing law of the country where the study is operated. Storage that does not qualify must be disabled until valid consent is obtained. Selecting this notice does not implement a consent mechanism or change game storage behavior.
 
 ### Legal basis and international transfers
 
 #### Legal basis for processing personal data
 
-We process your personal data to collect, transcribe and annotate dialogue and game-interaction data for the scientific research described in the informed consent. The proposed legal basis for this research processing is your consent under [Article 6(1)(a) GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng/).
+We process your personal data to collect, transcribe and annotate dialogue and game-interaction data for the scientific research described in the informed consent. The legal basis for this research processing is your consent under [Article 6(1)(a) GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng/).
 
 Consent is voluntary. You can withdraw it at any time by contacting {{study contact email}}, without giving a reason. Withdrawal does not affect the lawfulness of processing before withdrawal. We stop consent-based processing of your identifiable research data following withdrawal. Once the research data have been genuinely anonymized, we can no longer identify or remove your individual contributions.
 
-For processing necessary to administer the agreed participation payment, the proposed basis is performance of the participation agreement under Article 6(1)(b) GDPR. This covers necessary payment administration, not research analysis. Consent evidence is processed to demonstrate consent under Article 7(1), with Article 6(1)(c) as the proposed basis for that compliance purpose.
+For processing necessary to administer the agreed participation payment, the legal basis is performance of the participation agreement under Article 6(1)(b) GDPR. This covers necessary payment administration, not research analysis. Consent evidence is processed to demonstrate consent under Article 7(1), with Article 6(1)(c) as the legal basis for that compliance purpose.
 
-TODO for the institute before publication: Confirm that these proposed bases apply to the study’s actual consent process, payment agreement and consent records, then finalize this wording. If special-category personal data are processed, establish the applicable Article 9 condition before collection; this template does not supply one merely because the purpose is scientific research.
+The study does not ask for special categories of personal data, such as information about health, religious or political beliefs, or sexual orientation. Spoken or typed messages may nevertheless reveal such information. As described in the informed consent, anonymization is a manual review: before any reuse or publication, the study conductor reads the transcripts and messages, removes links to recruitment records, and removes or replaces identifying content, including any special-category information that participants disclose. Only the verified result of this review is published. Until that review, any special-category information you choose to mention is processed on the basis of your explicit consent under Article 9(2)(a) GDPR, which you give in the informed consent declaration and can withdraw in the same way as your other consent.
 
 #### International transfers
 
@@ -87,8 +94,11 @@ Speechmatics (Cantab Research Limited, UK) processes customer data on the instit
 
 Speechmatics’ [privacy policy, sections 6–7](https://www.speechmatics.com/legal/privacy-policy) permits overseas processing and support access, including from the UK, US, Serbia and Mexico. It describes safeguards such as EU Standard Contractual Clauses and the UK transfer addendum where applicable. You may contact {{study contact email}} for information about the applicable safeguards and how to obtain a copy. The no-retention description above concerns audio and transcript content, not all account, usage or support records. Speechmatics’ published [Terms of Service, section 7](https://www.speechmatics.com/legal/terms-of-service), describe processing on customer instructions, confidentiality, security measures, assistance with data-subject requests and subcontractor obligations. Section 10.4 makes model-training use subject to workspace opt-in; this study keeps that option disabled. These published provisions describe the standard framework, but do not identify the agreement and transfer documents accepted by {{institute}} for its account.
 
-{{TODO: Confirm the Speechmatics agreement/version accepted by the institute and the transfer safeguards applicable to that account.}}
-{{TODO: Confirm processing locations, retention, further use, contractual arrangements and applicable transfer safeguards for ElevenLabs and Prolific, where used; identify any additional recipients.}}
+ElevenLabs (used only when the AI agent speaks with synthesized speech) receives the AI agent’s message text, not your microphone audio or your own messages; the agent’s text can nevertheless repeat or refer to what you said. ElevenLabs acts as a processor under its [data processing addendum](https://elevenlabs.io/dpa). By default ElevenLabs stores customer data in the United States and may process it in the US, the EU or Singapore; it keeps request history until it is deleted, and database backups for up to 30 days. Model-training use depends on the account’s “Improve the models” setting. For transfers to the United States, ElevenLabs states in its [privacy policy](https://elevenlabs.io/privacy-policy) that its U.S. entity is certified under the EU-U.S. Data Privacy Framework, and its data processing addendum incorporates the EU Standard Contractual Clauses.
+
+Prolific (for participants recruited through Prolific) is an independent controller for your Prolific account, screening and payment data under its own privacy notice, and is registered as a data controller with the UK Information Commissioner’s Office. Parlando sends no research data to Prolific. It reads your study and submission status from Prolific to verify your participation, and at the end returns you to Prolific with a completion code, which Prolific uses to process your payment.
+
+There are no other recipients of study data. Parlando does not use analytics, advertising or other third-party services in the participant pages.
 
 ### Your rights
 
@@ -100,7 +110,7 @@ For participants recruited through Prolific, recruitment verification is handled
 
 For questions or concerns about how your personal data are handled, contact {{institute}} at {{email}}. This is the study’s internal contact, not an independent supervisory authority.
 
-You have the right to lodge a complaint with a data-protection supervisory authority, particularly in the EU/EEA country where you normally live, work, or where the alleged infringement occurred. Contact details are available in the [official directory of supervisory authorities](https://www.edpb.europa.eu/contact/file-a-complaint_en). You do not need to contact the study team first.
+You have the right to lodge a complaint with a data-protection supervisory authority, particularly in the EU/EEA country where you normally live, work, or where the alleged infringement occurred. Contact details are available in the [official directory of supervisory authorities](https://www.edpb.europa.eu/contact/file-a-complaint_en). You do not need to contact the study team first. The supervisory authority responsible for Saarland University is the Unabhängiges Datenschutzzentrum Saarland (Saarland data protection authority), Fritz-Dobisch-Straße 12, 66111 Saarbrücken, Germany. Email: poststelle@datenschutz.saarland.de, telephone: +49 681 94781-0. Complaints can be submitted through its [complaint page](https://www.datenschutz.saarland.de/online-dienste/beschwerde-kontrollanregung). The university’s data protection officer named above is a separate internal contact.
 
 ### Further information
 
@@ -112,3 +122,4 @@ The study evaluates AI chatbots in collaborative games, and your partner may be 
 ### Official sources
 
 https://eur-lex.europa.eu/eli/reg/2016/679
+https://eur-lex.europa.eu/eli/dir/2002/58/oj/eng

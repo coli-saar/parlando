@@ -244,6 +244,16 @@ impl AccountStore {
         Ok(row.map(|(id, revision)| DocumentTemplate { id, revision, name: name.to_owned(), documents }))
     }
 
+    /// Permanently removes one shared draft if it still has the expected revision.
+    /// Returns false when the template is missing or was changed since the caller loaded it,
+    /// so a stale page cannot delete edits it has not seen. Experiments that already applied
+    /// the template keep their own copies of the documents.
+    pub async fn delete_document_template(&self, id: i64, expected_revision: i64) -> Result<bool> {
+        let result = sqlx::query("DELETE FROM document_template WHERE id = ? AND revision = ?")
+            .bind(id).bind(expected_revision).execute(&self.pool).await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Starts a five-minute pairing and bounds the number of unauthenticated requests on disk.
     pub async fn start_cli_login(&self) -> Result<Option<(String, String)>> {
         let device = random_token();
@@ -651,6 +661,10 @@ mod tests {
         assert_eq!(saved[0].documents.imprint.text, "Reviewed imprint");
         assert_eq!(saved[0].documents.notice_fields.as_ref().unwrap().imprint.values["name"], "Alex");
         assert!(saved[0].documents.consents[0].editor_data.is_some());
+        assert!(!reopened.delete_document_template(saved[0].id, 1).await.unwrap());
+        assert!(reopened.delete_document_template(saved[0].id, 2).await.unwrap());
+        assert!(reopened.document_templates().await.unwrap().is_empty());
+        assert!(!reopened.delete_document_template(saved[0].id, 2).await.unwrap());
     }
 
     /// Checks that parallel setup writes create only one durable operator across independent pools.

@@ -29,8 +29,8 @@ use axum::{
 };
 use fs2::FileExt;
 pub use package::{
-    check_agent_package, check_archive, is_agent_package, load_agent_package, read_package_bytes,
-    validate_agent_id, write_agent_archive, write_package_archive, Deployment,
+    check_agent_package, check_archive, load_agent_package, package_identity, read_package_bytes,
+    validate_agent_id, write_agent_archive, write_package_archive, Deployment, PackageIdentity,
     UPLOAD_LIMIT as PACKAGE_ZIP_LIMIT,
 };
 use package::{
@@ -843,11 +843,6 @@ async fn management_response<R: serde::de::DeserializeOwned>(
 /// Validates a bare deployment origin and restricts unencrypted connections to loopback.
 pub fn checked_origin(host: &str) -> Result<String> {
     credentials::origin(host)
-}
-
-/// Validates a built ZIP and returns its declared game ID for credential resolution.
-pub fn package_game(archive: &Path) -> Result<String> {
-    Ok(Package::read_archive(archive)?.0.game().to_owned())
 }
 
 /// Compiles the component from a built ZIP and validates its ABI and game schema with the selected

@@ -278,11 +278,8 @@ textarea { min-height: 92px; resize: vertical; width: 100%; }
 .consent-item:last-child { border-bottom: 1px solid var(--line); }
 .consent-item-header { align-items: center; display: flex; gap: 12px; justify-content: space-between; }
 .consent-item-header strong { font-size: 13px; }
-.consent-item-fields { align-items: start; display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .consent-body { display: grid; gap: 6px; }
-.consent-body > span, .consent-item-fields label > span { font-size: 12px; font-weight: 700; }
-.consent-item-fields label { align-content: start; display: grid; gap: 6px; }
-.consent-item-fields input { height: 38px; min-width: 0; width: 100%; }
+.consent-body > span { font-size: 12px; font-weight: 700; }
 .consent-body textarea { min-width: 0; width: 100%; }
 .consent-required { align-items: center; display: inline-flex; gap: 8px; justify-self: start; }
 .consent-required input { height: 18px; width: 18px; }
@@ -473,7 +470,7 @@ dialog::backdrop { background: rgba(20,34,45,.35); }
   .events-header { padding: 14px; }
   .timeline { padding-inline: 6px; }
   .settings-section { gap: 16px; }
-  .configuration-save, .config-group, .config-field-row, .consent-item-fields { grid-template-columns: 1fr; }
+  .configuration-save, .config-group, .config-field-row { grid-template-columns: 1fr; }
   .consent-actions { align-items: stretch; grid-template-columns: 1fr; }
   .consent-actions button { justify-self: start; }
   .game-secret-row { grid-template-columns: 1fr auto auto; }

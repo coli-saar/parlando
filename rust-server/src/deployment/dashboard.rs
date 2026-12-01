@@ -12,7 +12,7 @@ use axum::{
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use serde::Deserialize;
@@ -144,6 +144,7 @@ pub(super) fn routes() -> Router<Arc<Host>> {
         .route("/admin/dashboard.css", get(stylesheet))
         .route("/admin/templates/:name", get(template_asset))
         .route("/api/hosting/templates", get(list_document_templates).post(save_document_template).layer(DefaultBodyLimit::max(1024 * 1024)))
+        .route("/api/hosting/templates/:id", delete(delete_document_template))
         .route("/admin/assets/parlando-mark.svg", get(parlando_mark))
         .route(
             "/admin/assets/parlando-wordmark.svg",
@@ -650,6 +651,31 @@ async fn save_document_template(State(host): State<Arc<Host>>, request: Request)
     Ok(Json(serde_json::to_value(saved).map_err(internal)?))
 }
 
+/// Names the revision the page last loaded, so deletion cannot discard unseen edits.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteDocumentTemplate {
+    expected_revision: i64,
+}
+
+/// Permanently removes a shared draft after authentication/CSRF checks. Experiments that
+/// applied it keep their own document copies; a missing or changed template answers 409.
+async fn delete_document_template(
+    State(host): State<Arc<Host>>,
+    RoutePath(id): RoutePath<i64>,
+    request: Request,
+) -> HttpResult<StatusCode> {
+    let (parts, body) = request.into_parts();
+    let dashboard = admin(&host, &parts)?;
+    dashboard.browser_session(&parts).await?;
+    let Json(input) = parse_json::<DeleteDocumentTemplate>(parts, body, &host).await?;
+    if dashboard.accounts.delete_document_template(id, input.expected_revision).await.map_err(internal)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err((StatusCode::CONFLICT, "Template changed or was already deleted. Reload it first.".to_owned()))
+    }
+}
+
 /// Requires a signed-in operator to administer host accounts.
 async fn operator<'a>(host: &'a Host, parts: &Parts) -> HttpResult<(&'a Dashboard, String)> {
     let dashboard = admin(host, parts)?;
@@ -822,6 +848,7 @@ mod tests {
             wasm_metering: crate::deployment::WasmMetering::Fuel,
             store: directory.path().to_owned(), public_url: "http://127.0.0.1:8000".into(),
             dashboard: Some(dashboard), games: tokio::sync::RwLock::new(std::collections::HashMap::new()),
+            disabled: tokio::sync::RwLock::new(std::collections::BTreeMap::new()),
             publication_lock: tokio::sync::Mutex::new(()), uploads: Arc::new(tokio::sync::Semaphore::new(2)),
             _store_lock: std::fs::File::create(directory.path().join("lock")).unwrap(),
         });
@@ -836,10 +863,18 @@ mod tests {
                 .body(Body::from(payload.to_string())).unwrap()).await.unwrap();
             assert_eq!(response.status(), expected);
         }
-        let response = router.oneshot(Request::builder().uri("/api/hosting/templates").header(HOST, "localhost:8001").header(COOKIE, &cookie).body(Body::empty()).unwrap()).await.unwrap();
+        let response = router.clone().oneshot(Request::builder().uri("/api/hosting/templates").header(HOST, "localhost:8001").header(COOKIE, &cookie).body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
         assert_eq!(value["templates"][0]["name"], "Reusable");
+        let id = value["templates"][0]["id"].as_i64().unwrap();
+        let remove = |csrf: &str, revision: i64| Request::builder().method(Method::DELETE).uri(format!("/api/hosting/templates/{id}"))
+            .header(HOST, "localhost:8001").header(ORIGIN, "http://localhost:8001").header(COOKIE, &cookie)
+            .header("x-csrf-token", csrf).header(CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"expected_revision": revision}).to_string())).unwrap();
+        for (csrf, revision, expected) in [("wrong", 1, StatusCode::FORBIDDEN), (login.session.csrf.as_str(), 2, StatusCode::CONFLICT), (login.session.csrf.as_str(), 1, StatusCode::NO_CONTENT)] {
+            assert_eq!(router.clone().oneshot(remove(csrf, revision)).await.unwrap().status(), expected);
+        }
     }
 
     /// Checks port isolation and compatibility with default-port cookies.

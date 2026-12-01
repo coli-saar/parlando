@@ -13,53 +13,85 @@ function unit(file: string, names: string[], values: unknown[], exports: string)
   return new Function(...names, source + `\nreturn { ${exports} };`)(...values);
 }
 const { createConsentEditor } = unit('app/consent_config.mjs', [], [], 'createConsentEditor');
-const imprint = unit('app/imprint_config.mjs', ['IMPRINT_TEMPLATES', 'safeMarkdown'], [[{ id: 'EU', title: 'EU', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.\nAddress: {{full postal address}}\nLegal form: {{if applicable}}\nRegister: {{if applicable}}' }, { id: 'DE', title: 'Germany', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.' }], (s: string) => s], 'renderImprintEditor, generateImprint');
-const privacy = unit('app/privacy_notice_config.mjs', ['PRIVACY_TEMPLATES', 'safeMarkdown'], [[{ id: 'EU', title: 'EU/EEA', body: 'Contact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.\n{{DATE_LAST_REVIEWED}}' }], (s: string) => s], 'renderPrivacyNoticeEditor, generatePrivacyNotice');
-const { createTemplateLibrary } = unit('deployment/templates.js', ['createConsentEditor', 'CONSENT_TEMPLATES', 'renderImprintEditor', 'generateImprint', 'renderPrivacyNoticeEditor', 'generatePrivacyNotice', 'PRIVACY_TEMPLATES', 'safeMarkdown'], [createConsentEditor, [{ id: 'study', title: 'Study', description: 'Study text', body: '{{name}} studies games.' }], imprint.renderImprintEditor, imprint.generateImprint, privacy.renderPrivacyNoticeEditor, privacy.generatePrivacyNotice, [], safeMarkdown], 'createTemplateLibrary');
+const IMPRINTS = [{ id: 'EU', title: 'EU', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.\nAddress: {{full postal address}}\nLegal form: {{if applicable}}\nRegister: {{if applicable}}' }, { id: 'DE', title: 'Germany', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.' }];
+const PRIVACY = [{ id: 'EU', title: 'EU/EEA', description: 'EU scope', body: 'Last reviewed: {{DATE_LAST_REVIEWED}}\nContact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.\nAddress: {{full postal address}}' }];
+const imprint = unit('app/imprint_config.mjs', ['IMPRINT_TEMPLATES', 'safeMarkdown'], [IMPRINTS, (s: string) => s], 'generateImprint');
+const privacy = unit('app/privacy_notice_config.mjs', ['PRIVACY_TEMPLATES', 'safeMarkdown'], [PRIVACY, (s: string) => s], 'generatePrivacyNotice');
+const { createTemplateLibrary } = unit('deployment/templates.js', ['createConsentEditor', 'CONSENT_TEMPLATES', 'IMPRINT_TEMPLATES', 'PRIVACY_TEMPLATES', 'safeMarkdown', 'generateImprint', 'generatePrivacyNotice'], [createConsentEditor, [{ id: 'study', title: 'Study', description: 'Study text', body: '{{name}} studies games.' }], IMPRINTS, PRIVACY, safeMarkdown, imprint.generateImprint, privacy.generatePrivacyNotice], 'createTemplateLibrary');
 
-/** Shared saves retain all three documents and editing metadata, without publishing an experiment. */
-it('opens default consent, shares fields with notices, and preserves saved and unsaved drafts', async () => {
+/** Mounts the library against an in-memory template store. */
+function mountLibrary() {
   document.body.innerHTML = '<section id="templates"></section>';
   const root = document.querySelector('#templates')!;
   let records: any[] = [];
-  const request = vi.fn(async (_path: string, options?: any) => {
+  const request = vi.fn(async (path: string, options?: any) => {
     if (options?.method === 'POST') {
       const saved = { id: 1, revision: 1, name: options.body.name, documents: structuredClone(options.body.documents) };
       records = [saved];
       return saved;
     }
+    if (options?.method === 'DELETE') {
+      records = records.filter(record => path !== `/templates/${record.id}`);
+      return undefined;
+    }
     return { templates: records };
   });
   const library = createTemplateLibrary(root, request, vi.fn());
+  const text = (key: string) => root.querySelector<HTMLTextAreaElement>(`[data-notice-text="${key}"]`)!.value;
+  const input = (selector: string, value: string) => fireEvent.input(root.querySelector(selector)!, { target: { value } });
+  return { root, request, library, text, input, records: () => records };
+}
+
+/** Today's local date in the format the page writes for "last reviewed". */
+function today() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** All inputs share one top section; the three previews follow it under their own headers. */
+it('places one shared input section above the three document previews', () => {
+  const { root } = mountLibrary();
+  const sections = Array.from(root.querySelectorAll('.template-section'));
+  expect(sections.map(section => section.querySelector('h2')!.textContent)).toEqual(['Study details', 'Informed consent', 'Imprint', 'Privacy notice']);
+  for (const preview of sections.slice(1)) expect(preview.querySelector('input, select, textarea')).toBeNull();
+  expect(sections[0].querySelector('[data-consent-editor]')).not.toBeNull();
+  expect(root.querySelectorAll('select[data-template-jurisdiction]')).toHaveLength(1);
+  expect(root.querySelectorAll('[data-consent-fact="name"]')).toHaveLength(1);
+  expect(root.querySelectorAll('[data-notice-field="notice:Address"]')).toHaveLength(1);
+  expect(root.querySelector('[data-template-jurisdiction] option[value="DE"]')!.textContent).toBe('Germany');
+  expect(root.querySelector('[data-privacy-scope]')!.textContent).toBe('EU scope');
+});
+
+/** Shared saves retain all three documents and editing metadata, without publishing an experiment. */
+it('opens default consent, shares fields with notices, and preserves saved and unsaved drafts', async () => {
+  const { root, request, library, text, input, records } = mountLibrary();
   await library.refresh();
-  expect(root.querySelector<HTMLSelectElement>('[data-config-path="direct.imprint.country"]')!.value).toBe('EU');
-  expect(root.querySelector<HTMLSelectElement>('[data-config-path="direct.privacy_notice.jurisdiction"]')!.value).toBe('EU');
+  expect(root.querySelector<HTMLSelectElement>('[data-template-jurisdiction]')!.value).toBe('EU');
   expect(root.querySelector('[data-generate-consent]')).toBeNull();
   expect(root.querySelectorAll('.consent-item')).toHaveLength(1);
-  fireEvent.input(root.querySelector('[data-consent-fact="name"]')!, { target: { value: 'Alex' } });
-  fireEvent.input(root.querySelector('[data-consent-fact="institute"]')!, { target: { value: 'Test Institute' } });
-  fireEvent.input(root.querySelector('[data-consent-fact="email"]')!, { target: { value: 'study@example.org' } });
-  fireEvent.input(root.querySelector('[data-library-name]')!, { target: { value: 'My study' } });
-  expect(root.querySelector<HTMLTextAreaElement>('[data-config-path="direct.imprint.text"]')!.value).toContain('Operator: Test Institute. Contact Alex, study@example.org.');
-  expect(root.querySelector<HTMLTextAreaElement>('[data-config-path="direct.privacy_notice.text"]')!.value).toContain('Contact Alex at Test Institute, study@example.org');
-  fireEvent.change(root.querySelector('[data-config-path="direct.imprint.country"]')!, { target: { value: 'DE' } });
-  fireEvent.change(root.querySelector('[data-config-path="direct.privacy_notice.jurisdiction"]')!, { target: { value: 'EU' } });
-  expect(root.querySelector<HTMLSelectElement>('[data-config-path="direct.imprint.country"]')!.value).toBe('DE');
+  input('[data-consent-fact="name"]', 'Alex');
+  input('[data-consent-fact="institute"]', 'Test Institute');
+  input('[data-consent-fact="email"]', 'study@example.org');
+  input('[data-library-name]', 'My study');
+  expect(text('imprint')).toContain('Operator: Test Institute. Contact Alex, study@example.org.');
+  expect(text('privacy_notice')).toContain('Contact Alex at Test Institute, study@example.org');
+  expect(root.querySelector('[data-consent-previews]')!.textContent).toContain('Alex studies games.');
   fireEvent.submit(root.querySelector('form')!);
   await waitFor(() => expect(root.querySelector('[data-library-status]')!.textContent).toContain('Template saved'));
-  expect(records[0].documents.imprint.country).toBe('DE');
-  expect(root.querySelector<HTMLSelectElement>('[data-config-path="direct.imprint.country"]')!.value).toBe('DE');
-  expect(records[0].documents.consents[0].body).toContain('Alex studies games.');
-  expect(records[0].documents.consents[0].editor_data.values.name).toBe('Alex');
-  expect(records[0].documents.imprint.text).toContain('Operator: Test Institute. Contact Alex, study@example.org.');
-  expect(records[0].documents.notice_fields.imprint.values.name).toBe('Alex');
+  const [saved] = records();
+  expect(saved.documents.imprint.country).toBe('EU');
+  expect(saved.documents.privacy_notice.jurisdiction).toBe('EU');
+  expect(saved.documents.consents[0].body).toContain('Alex studies games.');
+  expect(saved.documents.consents[0].editor_data.values.name).toBe('Alex');
+  expect(saved.documents.imprint.text).toContain('Operator: Test Institute. Contact Alex, study@example.org.');
+  expect(saved.documents.notice_fields.imprint.values.name).toBe('Alex');
   expect(Array.from(root.querySelectorAll('[data-notice-preview="imprint"] mark'), mark => mark.textContent)).toContain('Alex');
-  expect(records[0].documents.imprint.text).not.toContain('<mark');
-  expect(records[0].documents.privacy_notice.text).toContain('Contact Alex at Test Institute, study@example.org');
-  fireEvent.input(root.querySelector('[data-consent-fact="name"]')!, { target: { value: 'Sam' } });
-  expect(root.querySelector<HTMLTextAreaElement>('[data-config-path="direct.imprint.text"]')!.value).toContain('Contact Sam,');
-  expect(root.querySelector<HTMLTextAreaElement>('[data-config-path="direct.privacy_notice.text"]')!.value).toContain('Contact Sam at');
-  fireEvent.input(root.querySelector('[data-library-name]')!, { target: { value: 'Unfinished edits' } });
+  expect(saved.documents.imprint.text).not.toContain('<mark');
+  expect(saved.documents.privacy_notice.text).toContain('Contact Alex at Test Institute, study@example.org');
+  input('[data-consent-fact="name"]', 'Sam');
+  expect(text('imprint')).toContain('Contact Sam,');
+  expect(text('privacy_notice')).toContain('Contact Sam at');
+  input('[data-library-name]', 'Unfinished edits');
   fireEvent.click(root.querySelector('[data-library-new]')!);
   fireEvent.change(root.querySelector('[data-library-select]')!, { target: { value: '1' } });
   expect(root.querySelector<HTMLInputElement>('[data-library-name]')!.value).toBe('Unfinished edits');
@@ -86,39 +118,55 @@ it('applies documents to an experiment draft without changing saved configuratio
   expect(fetch).toHaveBeenCalledOnce();
 });
 
-/** Notice-specific inputs retain independent values and bindings across saves and country changes. */
-it('edits and restores extra notice fields without duplicating shared controls', async () => {
-  document.body.innerHTML = '<section id="templates"></section>';
-  const root = document.querySelector('#templates')!;
-  let saved: any;
-  const request = vi.fn(async (_path: string, options?: any) => {
-    if (options?.method === 'POST') {
-      saved = { id: 1, revision: 1, name: options.body.name, documents: structuredClone(options.body.documents) };
-      return saved;
-    }
-    return { templates: saved ? [saved] : [] };
-  });
-  createTemplateLibrary(root, request, vi.fn());
+/** Details both notices ask for have one input; "last reviewed" is the creation date. */
+it('shares notice details, dates new documents, and keeps values across jurisdictions', async () => {
+  const { root, text, input, records } = mountLibrary();
   const field = (name: string) => root.querySelector<HTMLTextAreaElement>(`[data-notice-field="notice:${name}"]`)!;
-  const imprintText = () => root.querySelector<HTMLTextAreaElement>('[data-config-path="direct.imprint.text"]')!.value;
-  expect(root.querySelectorAll('[data-notice-fields="imprint"] textarea')).toHaveLength(3);
-  expect(root.querySelectorAll('[data-consent-fact="name"]')).toHaveLength(1);
-  fireEvent.input(field('Address'), { target: { value: 'Example road 1' } });
-  fireEvent.input(field('Legal form'), { target: { value: 'University' } });
-  fireEvent.input(field('Register'), { target: { value: 'Registration 123' } });
-  fireEvent.input(field('Date last reviewed'), { target: { value: '2026-12-01' } });
-  expect(imprintText()).toContain('Legal form: University\nRegister: Registration 123');
+  expect(Array.from(root.querySelectorAll('[data-notice-field]'), item => item.getAttribute('data-notice-field'))).toEqual(['notice:Address', 'notice:Legal form', 'notice:Register']);
+  expect(root.querySelector('[data-last-reviewed]')!.textContent).toBe(today());
+  expect(text('privacy_notice')).toContain(`Last reviewed: ${today()}`);
+  expect(root.querySelector('[data-notice-field*="reviewed" i]')).toBeNull();
+  input('[data-notice-field="notice:Address"]', 'Example road 1');
+  input('[data-notice-field="notice:Legal form"]', 'University');
+  input('[data-notice-field="notice:Register"]', 'Registration 123');
+  expect(text('imprint')).toContain('Address: Example road 1\nLegal form: University\nRegister: Registration 123');
+  expect(text('privacy_notice')).toContain('Address: Example road 1');
   fireEvent.submit(root.querySelector('form')!);
   await waitFor(() => expect(root.querySelector('[data-library-status]')!.textContent).toContain('Template saved'));
   expect(field('Address').value).toBe('Example road 1');
-  expect(field('Date last reviewed').value).toBe('2026-12-01');
-  expect(saved.documents.privacy_notice.text).toContain('2026-12-01');
-  fireEvent.input(field('Legal form'), { target: { value: '' } });
-  expect(imprintText()).toContain('Legal form: {{if applicable}}\nRegister: Registration 123');
-  fireEvent.input(root.querySelector('[data-consent-fact="name"]')!, { target: { value: 'Alex' } });
-  expect(imprintText()).toContain('Example road 1');
-  expect(imprintText()).toContain('Contact Alex');
-  fireEvent.change(root.querySelector('[data-config-path="direct.imprint.country"]')!, { target: { value: 'DE' } });
-  expect(root.querySelectorAll('[data-notice-fields="imprint"] textarea')).toHaveLength(0);
-  expect(imprintText()).toContain('Contact Alex');
+  expect(records()[0].documents.privacy_notice.text).toContain(`Last reviewed: ${today()}`);
+  input('[data-notice-field="notice:Legal form"]', '');
+  expect(text('imprint')).toContain('Legal form: {{if applicable}}\nRegister: Registration 123');
+  input('[data-consent-fact="name"]', 'Alex');
+  fireEvent.change(root.querySelector('[data-template-jurisdiction]')!, { target: { value: 'DE' } });
+  expect(root.querySelectorAll('[data-notice-field]')).toHaveLength(0);
+  expect(text('imprint')).toContain('Contact Alex');
+  expect(text('privacy_notice')).toBe('');
+  expect(root.querySelector('[data-notice-preview="privacy_notice"]')!.textContent).toContain('No privacy notice template');
+  fireEvent.change(root.querySelector('[data-template-jurisdiction]')!, { target: { value: 'EU' } });
+  expect(text('imprint')).toContain('Address: Example road 1');
+  expect(text('privacy_notice')).toContain('Contact Alex at');
+});
+
+/** Deleting asks first, sends the loaded revision, and returns to a new draft. */
+it('deletes the selected saved template after confirmation', async () => {
+  const { root, request, input, records } = mountLibrary();
+  const remove = root.querySelector<HTMLButtonElement>('[data-library-delete]')!;
+  expect(remove.disabled).toBe(true);
+  input('[data-library-name]', 'Disposable');
+  fireEvent.submit(root.querySelector('form')!);
+  await waitFor(() => expect(root.querySelector('[data-library-status]')!.textContent).toContain('Template saved'));
+  expect(remove.disabled).toBe(false);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  fireEvent.click(remove);
+  expect(records()).toHaveLength(1);
+  fireEvent.click(remove);
+  await waitFor(() => expect(root.querySelector('[data-library-status]')!.textContent).toBe('Template "Disposable" deleted.'));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledWith('/templates/1', { method: 'DELETE', body: { expected_revision: 1 } });
+  expect(records()).toHaveLength(0);
+  expect(root.querySelectorAll('[data-library-select] option')).toHaveLength(1);
+  expect(root.querySelector<HTMLInputElement>('[data-library-name]')!.value).toBe('Default template');
+  expect(remove.disabled).toBe(true);
+  confirm.mockRestore();
 });

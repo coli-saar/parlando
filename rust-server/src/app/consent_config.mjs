@@ -13,11 +13,16 @@ const CONSENT_FACTS = [
   ['server', 'Server', ['server'], 'Debian Webserver'],
 ];
 
+// Facts that the editor fills itself and therefore never renders as inputs.
+// `last_reviewed` receives the date on which a document draft is created.
+const AUTOMATIC_FACTS = [['last_reviewed', ['date_last_reviewed', 'date last reviewed']]];
+
 // Locates supported placeholders in a new body; offsets use JavaScript UTF-16 units.
 function consentFactBindings(body, noticeFields = false) {
   return Array.from(body.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)).flatMap(match => {
-    const fact = CONSENT_FACTS.find(([, , aliases]) => aliases.includes(match[1].trim().toLowerCase()));
-    let key = fact?.[0];
+    const spelling = match[1].trim().toLowerCase();
+    let key = CONSENT_FACTS.find(([, , aliases]) => aliases.includes(spelling))?.[0]
+      ?? AUTOMATIC_FACTS.find(([, aliases]) => aliases.includes(spelling))?.[0];
     if (!key && noticeFields && !['the action to take', 'participant identifier', 'participation date'].includes(match[1].trim().toLowerCase())) {
       const line = body.slice(body.lastIndexOf('\n', match.index - 1) + 1, match.index).trim();
       const context = line.match(/^([^:]{1,80}):\s*$/)?.[1];
@@ -122,10 +127,16 @@ function renderLinkedPreview(state) {
   return container.innerHTML;
 }
 
-// Renders one shared set of eight inputs while retaining metadata for every saved form.
-function consentFactsMarkup(item, showInputs) {
+// Renders the eight shared study-fact inputs. The caller places them and routes their
+// input events to `setConsentFact`, so one set of controls can serve every document.
+function renderConsentFacts(values = {}) {
+  return CONSENT_FACTS.map(([key, label, , placeholder = '']) => `<label><span>${label}</span><input type="text" data-consent-fact="${key}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(values[key] || '')}"></label>`).join('');
+}
+
+// Stores one form's saved field bindings for reopening; it carries no visible controls.
+function consentStateMarkup(item) {
   const data = item.editor_data || { values: {}, bindings: consentFactBindings(item.body || '') };
-  return `<div data-consent-facts data-consent-facts-state="${escapeHtml(JSON.stringify(data))}" class="consent-item-fields">${showInputs ? CONSENT_FACTS.map(([key, label, , placeholder = '']) => `<label><span>${label}</span><input type="text" data-consent-fact="${key}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(data.values[key] || '')}"></label>`).join('') : ''}</div>`;
+  return `<div data-consent-facts data-consent-facts-state="${escapeHtml(JSON.stringify(data))}" hidden></div>`;
 }
 
 // Restores saved occurrence links without guessing values from ordinary prose.
@@ -150,20 +161,28 @@ function collectionRanges(body) {
   ].includes(section.id) ? [{ ...section, end: markers[index + 1] ? markers[index + 1].start - 2 : body.length }] : []);
 }
 
-// Updates the read-only document preview and the editable collection excerpts after field changes.
+// Updates the hidden statement and the editable collection excerpts after field changes.
 function refreshConsentItem(item, refreshCollection = true) {
   const body = consentFactState(item).body;
   item.querySelector('[data-consent-field="body"]').value = body;
-  item.querySelector('[data-consent-preview]').innerHTML = renderLinkedPreview(consentFactState(item));
   if (refreshCollection) for (const section of collectionRanges(body)) {
     const control = Array.from(item.querySelectorAll('[data-consent-collection]')).find(input => input.dataset.consentCollection === section.id);
     if (control) control.value = body.slice(section.content, section.end);
   }
 }
 
-// Returns the shared study values for imprint and privacy rendering.
-function sharedValues(editor) {
-  return Object.fromEntries(Array.from(editor.querySelectorAll('[data-consent-fact]')).map(input => [input.dataset.consentFact, input.value]));
+// Applies one shared study value to every consent form of an initialized editor.
+// Keys without bindings in a form leave that form unchanged.
+function setConsentFact(editor, key, value) {
+  editor.querySelectorAll('.consent-item').forEach(item => {
+    updateLinkedText(consentFactState(item), key, value);
+    refreshConsentItem(item);
+  });
+}
+
+// Returns highlighted preview markup for one consent form's current statement.
+function renderConsentPreview(item) {
+  return renderLinkedPreview(consentFactState(item));
 }
 
 // Serializes the rendered statement and private field bindings together for save/reopen.
@@ -187,17 +206,17 @@ function readConsentItem(item) {
   };
 }
 
-// Shows collection editors and a generated preview; fixed consent prose has no editing control.
-function consentItemMarkup(item, index) {
+// Shows the collection editors; fixed consent prose has no editing control and the
+// preview is rendered separately through `renderConsentPreview`.
+function consentItemMarkup(item) {
   const sections = collectionRanges(item.body || '');
   return `<section class="consent-item">
-    ${consentFactsMarkup(item, index === 0)}
+    ${consentStateMarkup(item)}
     <input type="hidden" data-consent-field="id" value="${escapeHtml(item.id || '')}">
     <input type="hidden" data-consent-field="title" value="${escapeHtml(item.title || '')}">
     <input type="checkbox" data-consent-field="required" hidden ${item.required ? 'checked' : ''}>
     <textarea data-consent-field="body" readonly hidden>${escapeHtml(item.body || '')}</textarea>
     ${sections.map(section => `<label class="consent-collection"><span>${escapeHtml(section.title)}</span><textarea rows="12" data-consent-collection="${escapeHtml(section.id)}">${escapeHtml(item.body.slice(section.content, section.end))}</textarea></label>`).join('')}
-    <h3>Informed consent preview</h3><div class="document-markdown" data-consent-preview>${renderLinkedPreview(createLinkedText(item.body || '', item.editor_data))}</div>
   </section>`;
 }
 
@@ -205,28 +224,25 @@ function consentItemMarkup(item, index) {
 function renderConsentEditor(field, items = []) {
   const forms = items.length ? items : [{ id: 'consent-1', title: 'Consent Form', required: true,
     body: CONSENT_TEMPLATE_OPTIONS.map(template => `${template.title}\n${template.body}`).join('\n\n') }];
-  return `<div class="consent-editor" data-consent-editor data-consent-path="${escapeHtml(field.path)}"><p class="config-help">Study details are shared with the imprint and privacy notice. Edit the data-collection sections below; the remaining consent text comes from the template.</p>${forms.map(consentItemMarkup).join('')}</div>`;
+  return `<div class="consent-editor" data-consent-editor data-consent-path="${escapeHtml(field.path)}"><p class="config-help">Edit the informed consent's data-collection sections below; the remaining consent text comes from the template.</p>${forms.map(consentItemMarkup).join('')}</div>`;
 }
 
-// Synchronizes the eight fields across forms and limits direct prose edits to data collection.
-function initializeConsentEditor(editor) {
+// Limits direct prose edits to data collection and reports each edit through `onChange`
+// so the caller can refresh previews it placed elsewhere.
+function initializeConsentEditor(editor, onChange = () => {}) {
   editor.querySelectorAll('.consent-item').forEach(consentFactState);
   editor.addEventListener('input', event => {
-    if (event.target.matches('[data-consent-fact]')) {
-      editor.querySelectorAll('.consent-item').forEach(item => {
-        updateLinkedText(consentFactState(item), event.target.dataset.consentFact, event.target.value);
-        refreshConsentItem(item);
-      });
-    } else if (event.target.matches('[data-consent-collection]')) {
+    if (event.target.matches('[data-consent-collection]')) {
       const item = event.target.closest('.consent-item');
       const state = consentFactState(item);
       const range = collectionRanges(state.body).find(section => section.id === event.target.dataset.consentCollection);
       if (!range) return;
       editLinkedText(state, state.body.slice(0, range.content) + event.target.value + state.body.slice(range.end));
       refreshConsentItem(item, false);
+      onChange();
     }
   });
 }
 
-  return { renderConsentEditor, initializeConsentEditor, readConsentItem, sharedValues, createLinkedText, editLinkedText, updateLinkedText, renderLinkedPreview };
+  return { renderConsentEditor, renderConsentFacts, initializeConsentEditor, setConsentFact, renderConsentPreview, readConsentItem, createLinkedText, editLinkedText, updateLinkedText, renderLinkedPreview };
 }

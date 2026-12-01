@@ -19,6 +19,8 @@ import { SessionOutcomePanel, FarewellVoiceNotice } from "./outcome.js";
 import { StartupShell, ReadinessBoard, normalizePresence } from "./lobby.js";
 import { VoicePreparationControls, isVoiceEnabled, voiceStatusUpdate } from "./microphone.js";
 import { farewellVoiceIsOpen, useParticipantVoice } from "./useParticipantVoice.js";
+import { ParticipantConsentForm } from "./consent.js";
+import { StudyFooter } from "./studyFooter.js";
 
 interface ParticipantAppRuntimeProps<TView, TAction, TCompletion = Record<string, unknown>, TObservation = unknown> {
   renderGame(snapshot: GameSnapshot<TView, TAction, TObservation>): ReactNode;
@@ -28,10 +30,33 @@ interface ParticipantAppRuntimeProps<TView, TAction, TCompletion = Record<string
   createAudioController: () => AudioSessionController;
 }
 
+/** Keeps public privacy and operator links available throughout the live participant flow.
+ * The shared footer remains mounted across loading, consent, waiting, play, and outcome views,
+ * so games cannot remove the links that data protection and imprint rules require.
+ * A single column container isolates its placement from the host page’s flex/grid layout.
+ * Games set --parlando-participant-max-width to size the session and footer together. */
+export function ParticipantAppRuntime<
+  TView,
+  TAction = unknown,
+  TCompletion = Record<string, unknown>,
+  TObservation = unknown
+>(props: ParticipantAppRuntimeProps<TView, TAction, TCompletion, TObservation>) {
+  return (
+    <div className="parlando-participant-app" style={{ display: "flex", flexDirection: "column", width: "100%", maxWidth: "var(--parlando-participant-max-width, 100%)", minWidth: 0, marginInline: "auto", boxSizing: "border-box" }}>
+      <ParticipantSession {...props} />
+      <StudyFooter
+        participantInformationUrl={props.apiClient.informationPageUrl("participants")}
+        privacyNoticeUrl={props.apiClient.informationPageUrl("privacy")}
+        imprintUrl={props.apiClient.informationPageUrl("imprint")}
+      />
+    </div>
+  );
+}
+
 /** Renders the server's participant state using the supplied game and audio transports.
  * A pending admission or leave keeps its current view until the server responds.
  * Reconnecting and paused sessions disable game interaction. */
-export function ParticipantAppRuntime<
+function ParticipantSession<
   TView,
   TAction = unknown,
   TCompletion = Record<string, unknown>,
@@ -328,20 +353,11 @@ export function ParticipantAppRuntime<
             </p>
           )}
           {publicConfig.consents.map((consent) => (
-            <label className="consent-row" key={consent.id}>
-              <input
-                checked={Boolean(consentDecisions[consent.id])}
-                onChange={(event) => setConsentDecisions((current) => ({ ...current, [consent.id]: event.target.checked }))}
-                type="checkbox"
-              />
-              <span>
-                <strong>
-                  {consent.title}
-                  {consent.required && " (required)"}
-                </strong>
-                <span>{consent.body}</span>
-              </span>
-            </label>
+            <ParticipantConsentForm
+              key={`${consent.id}:${consent.body}`}
+              consent={consent}
+              onChange={(accepted) => setConsentDecisions((current) => ({ ...current, [consent.id]: accepted }))}
+            />
           ))}
         </div>
       )}

@@ -183,6 +183,8 @@ impl AgentManifest {
     }
 
     /// Protects an existing output unless it already contains this agent for this game.
+    /// Only the manifest is read, so an outdated build of the same agent (e.g. for an older
+    /// agent ABI) is replaced instead of blocking the build.
     fn check_output_path(&self, archive: &Path) -> Result<()> {
         let kind = match fs::symlink_metadata(archive) {
             Ok(metadata) => metadata.file_type(),
@@ -193,11 +195,11 @@ impl AgentManifest {
             kind.is_file(),
             "agent archive output must be a regular file"
         );
-        let existing = deployment::check_agent_package(archive, WasmMetering::Fuel)
-            .with_context(|| format!("output file {} already exists", archive.display()))?;
+        let existing = deployment::package_identity(archive).with_context(|| {
+            format!("output file {} exists and is not a readable package", archive.display())
+        })?;
         ensure!(
-            existing["game"].as_str() == Some(self.game.as_str())
-                && existing["id"].as_str() == Some(self.id.as_str()),
+            existing.game == self.game && existing.agent.as_deref() == Some(self.id.as_str()),
             "output file {} belongs to a different agent package",
             archive.display()
         );

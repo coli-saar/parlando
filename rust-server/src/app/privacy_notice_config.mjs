@@ -10,21 +10,6 @@ export function generatePrivacyNotice(jurisdiction) {
   return template.body;
 }
 
-// Escapes all draft values before inserting them into HTML attributes or textareas.
-function escape(value) {
-  return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
-}
-
-// Renders a jurisdiction selector and one editable text area; the saved text is authoritative.
-export function renderPrivacyNoticeEditor(notice = {}) {
-  return `<div class="config-fields" data-privacy-notice-editor>
-    <label class="config-field"><span>Jurisdiction template</span><select data-config-path="direct.privacy_notice.jurisdiction" data-config-type="string"><option value="">Select jurisdiction</option>${PRIVACY_TEMPLATES.map(t => `<option value="${escape(t.id)}" ${notice.jurisdiction === t.id ? 'selected' : ''}>${escape(t.title)}</option>`).join('')}</select></label>
-    <p class="config-help" data-privacy-scope></p>
-    <label class="config-field"><span>Privacy notice text</span><textarea rows="20" maxlength="100000" data-config-path="direct.privacy_notice.text" data-config-type="string">${escape(notice.text || '')}</textarea></label>
-    <p class="config-help">Choose a jurisdiction to load its template. Replace the {{placeholders}} directly in the text. Changing jurisdiction replaces this draft. Review applicable requirements and save a new revision to publish it.</p>
-  </div>`;
-}
-
 // Escaped previews use the exact snapshot that will be saved; links open the saved public notice.
 export function renderPrivacyNoticePreview(text = '', saved = '') {
   if (!text.trim()) return '<p class="muted">Please configure the privacy notice.</p>';

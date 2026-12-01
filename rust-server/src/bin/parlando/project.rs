@@ -543,17 +543,20 @@ fn check_output_path(package: &Path, game_id: &str) -> Result<()> {
         "package output {} must be a regular file",
         package.display()
     );
+    // Only the identity matters: an outdated build of the same game is replaced.
+    let previous = deployment::package_identity(package).with_context(|| {
+        format!("output file {} exists and is not a readable package", package.display())
+    })?;
     ensure!(
-        !deployment::is_agent_package(package)?,
+        previous.agent.is_none(),
         "output file {} is an agent package",
         package.display()
     );
-    let previous = deployment::package_game(package)
-        .with_context(|| format!("output file {} already exists", package.display()))?;
     ensure!(
-        previous == game_id,
-        "output file {} belongs to game {previous:?}, expected game {game_id:?}",
-        package.display()
+        previous.game == game_id,
+        "output file {} belongs to game {:?}, expected game {game_id:?}",
+        package.display(),
+        previous.game
     );
     Ok(())
 }

@@ -13,4 +13,4 @@ For participation through Prolific, an unsuccessful human-verification check doe
 
 If a technical problem on our side prevents you from finishing after you have started, we will compensate you for the time spent through a Prolific bonus payment, following [Prolific's partial-payment guidance](https://researcher-help.prolific.com/en/articles/445234-can-i-make-partial-payments-to-participants). We may ask you to return the submission and will explain the payment arrangements through Prolific.
 
-In case of a lost internet connection, you can resume the game by {{TODO: resume instructions}}.
+In case of a lost internet connection, you can resume the game by reconnecting to the waiting room.
