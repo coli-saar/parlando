@@ -5969,348 +5969,6 @@ The New experiment dialog uses the dashboard’s existing stacked field layout. 
 
 A successful deployment mounts the game and its experiment routes. Experiment lifecycle alone controls new participant admission. The host no longer reads or writes per-game active marker files. Old markers have no effect. This removes the second availability decision from the API, CLI, and games list. Existing session and package replacement guards still protect live work. No database schema changes are needed.
 
-
-## 2026-11-23 — Consent templates and study information sites
-
-The conductor dashboard already has an editable consent-template selector, and both the
-browser and server enforce required consent before waiting-room admission. Adapt the two
-pages from Wuhn/informed-consent-form into two required plain-text templates in that
-selector. Preserve the section structure and declarations; substitute explicit placeholders
-for upstream institution-specific laws, anonymity assertions, risk claims, and withdrawal
-promises. Retain Apache-2.0 licensing and source blob identifiers under rust-server/third-party.
-This reuses the existing exact-presentation consent records without a parallel form endpoint
-or database representation. Long consent bodies preserve paragraph breaks in the client.
-
-Each stored experiment exposes separate participants, data-protection, and conductors
-information URLs. Three embedded static HTML documents deliberately contain empty titles
-and bodies. The dispatcher checks the stored study and serves these documents before runtime
-construction, so creation/cloning immediately provisions the URLs even when the study is
-inactive or cannot start. Catalogue and creation responses supply deployment-aware URLs;
-the dashboard links to them. No physical per-study file copies or database schema changes
-are needed for empty documents. Future per-study content storage/editing remains a separate
-decision; these public static sites must never become implicit access to admin data.
-
-Tradeoff: the upstream pages are editable consent sections shown together, rather than a
-Flask-style Next-page flow. Existing templates remain available; new templates are explicit
-opt-ins, not silently assigned to existing studies. Blank sites are available for existing
-stored studies as well. Public documentation describes this contract and the lack of a content
-editor. The graft CLI and graph directory were absent, so context came from direct source
-inspection and no graph refresh was possible.
-
-Validation: all 138 browser-client tests and the TypeScript build passed. Dashboard module
-and API checks passed, as did targeted Rust formatting checks. The multi-experiment routing
-regression verifies all three empty HTML sites before activation, HEAD responses, rejected
-POSTs, and unknown study/audience paths. It and all 11 admission regressions passed after
-rerunning outside the sandbox, which blocks local WebSocket listener creation. Rust emitted
-existing unused-import warnings in the test modules.
-
-
-## 2026-11-23 — Empty experiment imprint
-
-Add an imprint document to the existing static study-site registry. Creation and cloning
-therefore expose its URL automatically, and the dashboard labels the link “Imprint”.
-The embedded HTML title and body remain empty until content is supplied. Reusing the
-registry also makes the page available to existing studies without database changes.
-The tradeoff remains that content is embedded rather than editable per experiment;
-future content ownership and editing will need a separate implementation. Extend the
-existing routing regression to check imprint availability before activation and the
-same GET/HEAD/POST behavior as the other information pages.
-
-## 2026-11-23 — Beacon local browser SDK alignment
-
-The locally installed server expects communication.mode, but the generated Beacon client
-resolved the registry's 0.6.0 SDK, whose decoder lacks that contract. Build and pack this
-checkout's js-client, retain its tarball in beacon/client/vendor, and pin Beacon's browser
-dependency and lockfile to that local artifact. A tarball gives npm ci reproducible bytes
-and avoids linked-package React resolution issues. This is a local candidate alignment,
-not a publication or release version change. Regenerate the tarball explicitly when the
-local browser SDK changes; the installed CLI's compatibility check remains enabled.
-
-
-## 2026-11-23 — Privacy document navigation and downloads
-
-Move the static study-page actions from the experiment header into a Study documents
-section under Privacy. Give Data documentation and each static page an independent
-accessible tab, retaining the existing generated report and its Markdown/JSON downloads.
-Static pages remain empty; each has Open page and Download HTML actions. Refresh actions
-when the selected experiment changes to avoid links to the previous study.
-
-Serve HTML attachments through an authenticated installation-level admin route that
-reuses the static document registry and verifies study existence. A public cross-origin
-link with a download attribute is insufficient when the admin and participant origins
-differ. The endpoint returns the same bytes as the public page with a study-specific
-filename. No runtime activation, schema change, or content editor is needed.
-
-Validation: dashboard syntax and Rust routing tests passed. Each of the four downloads
-requires authentication, carries an HTML attachment filename, and matches the public
-page bytes. A DOM smoke check passed for click/arrow-key tab selection, focus handling,
-hosted admin prefixes, changed experiment links, and clearing links on deselection.
-
-
-## Privacy document tab order
-
-Following the clarified request, order the study document tabs Data documentation,
-Participants, Study conductors, Data protection managers, then Imprint.
-Data documentation is initially selected; panel order and keyboard navigation follow
-the same sequence. This is a presentation change with no storage or API changes.
-
-
-## 2026-11-23 — Country-specific study imprints
-
-Context: Public annotation studies need an editable operator notice under participant
-access and consent. Previously the per-study imprint route served an empty HTML file.
-Only the shared institution field exists; no structured responsible-person details
-were available to reuse.
-
-Decision: Store `direct.imprint` (country, explicit public identity fields, authoritative
-plain text) in the existing revisioned JSON configuration. Seed the operator from
-shared institution settings. Provide DE, US, FR, AT, ES, IE, IT, NL and a clearly labeled
-EU baseline. Keep the responsible contact distinct from the legal representative.
-Generate on country selection and update untouched copy when contact inputs change;
-confirm before replacing edited prose. Never infer public contact details from accounts.
-Render only saved imprint text, HTML-escaped, on public GET/HEAD and authenticated HTML
-downloads, without runtime activation. No database schema change or conversion is needed.
-
-Tradeoffs: Plain text is intentionally editable and auditable, without HTML execution.
-Templates contain conditional placeholders and are not compliance certification; operators
-must review before saving because saving publishes the exact text, including placeholders.
-Institution changes do not silently rewrite published notices. The existing information
-page routes remain the public navigation contract; game clients control their own links.
-
-Sources: EU Directive 2000/31/EC Article 5; German DDG §5;
-https://entreprendre.service-public.gouv.fr/vosdroits/F37351 ;
-https://www.usp.gv.at/themen/brancheninformationen/information-und-kommunikation/offenlegungspflicht-gemaess-para-25-mediengesetz.html ;
-https://www.boe.es/buscar/act.php?id=BOE-A-2002-13758#a10 ;
-https://cro.ie/Registration/Company/Incidental-Obligations/Letterheads/ ;
-https://www.lab-to.camcom.it/media/events/attachment/Slide_Garelli.pdf ;
-https://business.gov.nl/regulations/rules-business-correspondence/ .
-Follow-up: Activity changes (selling, editorial publishing, regulated services) require
-review beyond these annotation-study templates. Graft is not installed and no graft/
-index exists in this checkout; targeted source inspection was used instead.
-
-Validation: All five dashboard JavaScript test files passed, including the new imprint
-editor behavior tests. Both Rust imprint unit tests passed. The compiled-game hosting
-integration test passed, covering saved public text before activation, study isolation,
-HTML download parity, and HEAD responses. It required an unsandboxed rerun because the
-sandbox denied its local socket. Changed Rust files pass rustfmt; the repository-wide
-format check also reported unrelated existing differences in app.rs, lib.rs, and
-bin/parlando/project.rs, which were left untouched. Existing unused-import warnings remain.
-
-## 2026-11-23 — Visible imprint regeneration outcomes
-
-The regeneration button could silently write identical text (contact edits already
-refresh untouched templates), or rely on a native browser confirmation for custom
-copy. Replace native confirmation with an inline Replace/Cancel prompt and report
-regenerated, already-current, missing-country, and cancelled outcomes in an accessible
-status region. Stage country changes until replacement is approved, preserving edited
-text and its original country on cancellation. No persistence or schema change.
-The embedded dashboard assets require a rebuilt/restarted server to serve this change.
-Validation: dashboard JavaScript tests passed, including direct button clicks, missing
-country, no-change feedback, explicit replacement, and preservation on cancellation.
-Graft remains unavailable; inspected the known imprint module directly.
-
-## 2026-11-23 — Inline imprint document and automatic country templates
-
-The Privacy → Imprint panel contained only instructional text even though saved copy
-was already served publicly. Render the exact plain-text imprint as an escaped document
-in that panel. Bind initial load, country generation, contact edits, and manual prose
-edits to the preview; clear it on study switches and configuration-load failure.
-Label unsaved copy as a draft, keeping the public route and download revision-backed.
-
-At the user's request, remove the regeneration button, status controls, and all
-replacement/cancellation prompts. Country selection directly generates its template
-and the help text explains replacement. Contact changes still preserve customized
-prose. This supersedes the previous regeneration-button decision; no storage changes.
-
-Validation: all dashboard JavaScript test files passed. Five focused imprint tests
-cover generation, prefilling, automatic updates, custom-copy behavior, preview updates,
-escaping, saved/draft distinction, and removal of the regeneration controls. Graft
-is still unavailable; used targeted reads of the existing implementation.
-
-## 2026-11-24 — Country and legal references in generated imprints
-
-Generated notice text now records the selected template label and jurisdiction-specific
-legal references. These are part of the authoritative editable text, so the Privacy
-preview, saved public page, and download carry them consistently. References are
-qualified by applicability rather than asserting that every annotation study falls
-within every cited law. The US entry states that there is no general federal imprint
-requirement; it does not mislabel email or marketplace laws as annotation-site duties.
-Existing saved notices are not rewritten. No schema changes.
-
-Verified references against official legislation/government or chamber guidance:
-- Germany: https://www.gesetze-im-internet.de/ddg/__5.html and MStV §18(1).
-- France: https://entreprendre.service-public.gouv.fr/vosdroits/F37351 and LCEN.
-- Austria: https://www.ris.bka.gv.at/eli/bgbl/i/2001/152/P5/NOR40025801 and the previously recorded §25 MedienG guidance.
-- Spain: https://www.boe.es/buscar/act.php?id=BOE-A-2002-13758#a10 .
-- Ireland: https://cea.gov.ie/en-ie/Publications/Case-Studies/Annual-Report-2025-Case-Studies and https://www.irishstatutebook.ie/eli/2003/si/68 .
-- Italy: previously recorded Article 2250 chamber guidance; Article 7 D.Lgs.70/2003 at https://www.mn.camcom.gov.it/files/CommercioEstero/ecommerce-Imodulo21maggio2021.pdf .
-- Netherlands: https://ondernemersplein.overheid.nl/wetten-en-regels/regels-voor-bedrijfscorrespondentie/ (BW 3:15d).
-- EU: Article 5 Directive 2000/31/EC, subject to national implementation.
-
-Validation: focused imprint tests and all dashboard JavaScript test files passed.
-Graft remains unavailable; used targeted inspection of the known module.
-
-## 2026-11-24 — Non-media references and linked imprint sources
-
-Removed MStV §18(1) and MedienG §25 references at the user's request, along with the
-Austrian media-owner prompt. Retained France's LCEN general online-provider disclosures:
-these extend beyond editorial publishing. Each remaining jurisdictional reference has
-official legislation or government/chamber guidance URLs in the generated text. The US
-entry has no invented statutory source for a general federal imprint requirement.
-Italy uses official chamber guidance because the attempted Normattiva article URLs
-returned error pages. Source URLs live in the authoritative text, preserving downloads
-and edited notices without introducing a separate schema or rewriting existing notices.
-
-Both renderers link only standalone HTTPS lines and escape all link attributes and text.
-No raw HTML or script URL support was added. Regression tests cover escaping, link
-rendering, and removal of the media references. Graft remains unavailable.
-
-## 2026-11-24 — Single Informed Consent template
-
-Merged the two adapted study-information and data-privacy consent templates into one
-required item named Informed Consent (`informed_consent_v1`). Preserve every section
-and combine participation/data-processing agreement into a single final declaration.
-Remove both superseded selector options and the user-facing provenance description;
-retain Apache-2.0 licensing and adaptation attribution under third-party. Update the
-user guide to the single-template workflow. Existing configured items and recorded
-consent evidence remain intact; adding the new template is explicit, with no data
-migration or silent alteration of participant agreements.
-
-Validation: dashboard JavaScript checks passed. Evaluated the template definitions to
-verify all twelve substantive headings, both agreements, one declaration, one required
-item, and removal of the old selector definitions. Graft remains unavailable; the
-existing adaptation and third-party attribution identified the two source pages.
-
-## 2026-11-24 — Imprint subsection layout
-
-Replace the imprint fieldset/legend box with an unboxed field container. Render Imprint
-as an h4 subsection under Participant access and consent, after its general/consent
-fields, in the left configuration column. Reuse the parent grid through CSS subgrid
-so fields align with other settings and stack on the existing mobile breakpoint.
-The editor binding, preview, and persistence contracts are unchanged. A generic
-subsections list keeps layout decisions in the configuration section definitions.
-Validation: all dashboard JavaScript test files passed. Graft remains unavailable.
-
-## 2026-11-24 — Consent subsection and short field-column dividers
-
-Move Consent items into the same subsection structure as Imprint, with its heading
-in the left column and editor on the right. Omit the redundant right-column heading.
-Add a grey one-pixel vertical divider inside each subsection's field column, inset
-8px from its top and bottom and separated from fields by 20px. The divider is local
-to that subsection rather than extending across the section or through headings;
-the same containment works when columns stack on narrow screens. Consent behavior
-and persistence are unchanged. All dashboard JavaScript tests passed. Graft remains
-unavailable, so existing known layout definitions were inspected directly.
-
-## 2026-11-24 — Horizontal subsection dividers
-
-Correct the preceding divider orientation per the user's clarification: use horizontal
-grey rules in the gap above Consent items and Imprint fields, spanning only their
-field column. Remove the vertical rule and left padding so fields retain their shared
-alignment. Heading placement and responsive stacking remain unchanged.
-
-## 2026-11-24 — Thirteen independent informed-consent forms
-
-Replace the combined template definition with an ordered array of thirteen items,
-one per substantive heading including the final declaration. Preserve all prose and
-the introduction, placed in the first item. Selecting Informed Consent adds the full
-set as separately editable forms with stable semantic identifiers and independent
-required/optional settings. Generalize insertion to accept either one item or a batch;
-hydrate before modifying the editor and skip existing IDs to prevent duplicate forms.
-Saved combined forms and past evidence are unchanged; no migration or compatibility
-branch is needed. This supersedes the earlier single-form template decision.
-
-Validation: dashboard JavaScript tests passed. Executed the actual insertion handler
-with an editor fixture to verify thirteen ordered forms, unique IDs, declaration last,
-repeat-add protection, and restoration of a missing section. Graft remains unavailable.
-
-## 2026-11-24 — Visible consent-section checklist and generation
-
-Replace the consent dropdown with an always-visible, initially unchecked list of all
-17 individual options (13 informed-consent sections and four existing alternatives),
-each with a short purpose description. Generate consent form replaces Add template
-and the redundant Blank item control. Selected options generate separate editable
-items in reading order; no selection creates one blank item with an unused identifier.
-Keep prior forms and skip already-present identifiers. Hydrate the entire selected
-batch before inserting anything, preserving atomic failure when institution data is
-missing. Empty forms are editor drafts: existing server validation still requires
-a title and statement before saving. No persistence or admission contract changes.
-
-Validation: four new tests exercise actual renderer/generator units for all visible
-options, selected-only generation, duplicate avoidance, empty generation, and hydration
-failure. All six dashboard JavaScript test files passed. Graft remains unavailable.
-
-## 2026-11-24 — One generated Consent Form and acceptance decision
-
-Generation now joins selected section titles and hydrated bodies in reading order
-into one item titled Consent Form. Use one unused identifier and one required flag
-for the entire statement. No selection creates that same item with an empty body.
-Existing forms remain untouched; generation appends rather than merging previously
-recorded or customized consent items. Remove per-section duplicate filtering, since
-section IDs no longer identify generated forms. No schema/admission changes.
-
-Validation: focused generation tests verify one item, ordered headings, selected-only
-content, unused ID, and exactly one identifier/title/statement/required control in the
-actual item renderer. Empty-selection and atomic hydration-failure cases pass, as do
-all six dashboard JavaScript test files. Graft remains unavailable.
-
-## 2026-11-24 — Conductor-written section text
-
-Each consent-section checkbox reveals an initially empty, labeled textarea directly
-below the option. Hide rather than clear it on deselection. Generate Consent Form
-joins only checked headings and their exact entered text in catalogue order, producing
-one item and one acceptance requirement. Remove unused template body definitions and
-hydration logic: default prose and institution-dependent generation are no longer part
-of this workflow. Section buffers remain temporary editor state; generated statements
-are saved through the existing revision mechanism. No schema changes.
-
-Validation: five focused tests cover visibility, empty initial inputs, user text and
-line-break preservation, selected-only assembly, no-selection generation, and a single
-acceptance control. All six dashboard JavaScript test files passed. Graft unavailable.
-
-## 2026-11-24 — Restore editable consent template defaults
-
-Restore the previously used adapted Wuhn prose/placeholders for the thirteen informed
-consent sections and the prior wording for the four additional Parlando sections.
-Prefill each textarea once when rendering the editor, escaping its contents. Checkbox
-toggling changes visibility only; generation still uses the current textarea value,
-including a deliberately cleared value. No-selection generation remains empty. Use
-editable institution/version placeholders in the supplemental sections rather than
-blocking initial form rendering when shared configuration is missing. This restores
-Parlando's prior adaptation, not upstream institution-specific claims verbatim.
-
-Validation: all six dashboard JavaScript test files passed. Focused checks confirm
-all seventeen fields contain their defaults, generation respects authored/cleared text,
-and toggling preserves edits. No schema change. Graft remains unavailable.
-
-## 2026-11-24 — Generated consent form heading
-
-Rename generated card headings from Consent item to Consent form, retaining numbering.
-Update both initial rendering and renumbering after removal so the label stays consistent.
-No data or behavior change. Focused consent-generation checks passed; graft unavailable.
-
-## 2026-11-24 — Separate collected-information sections
-
-Remove the opening reading instruction from the study-subject default. Replace the
-single collected-information option with independently selectable non-personal and
-personal information options, each with its own identifier, description, and editable
-prompt. Prompts distinguish anonymous/unlinkable information from identifiable or
-pseudonymized participant information without assuming all study responses are anonymous.
-The catalogue now has 14 informed-consent sections and four supplementary options.
-Existing generated statements remain unchanged. Dashboard JavaScript checks passed;
-graft remains unavailable.
-
-## 2026-11-24 — Select all consent sections and supplied collection wording
-
-Add Select all above the consent checklist. It checks all 18 options and reveals
-all text fields without resetting edits or generating a form implicitly. Replace
-personal/non-personal collection defaults with the exact study wording supplied by
-the user (voice and Prolific ID; game interactions and score). These are editable
-study declarations, not changes to data handling or automated privacy classifications.
-Existing generated statements remain unchanged. Updated user documentation.
-Validation: focused consent tests and all dashboard JavaScript test files passed,
-including bulk-selection visibility and edit preservation. Graft remains unavailable.
-
 ## Deployment dashboard at the administrator origin root
 
 The deployment host serves setup and sign-in at `/` on the configured administrator origin. The CLI prints this address and uses the same page for device approval and game sign-in redirects. Game workspaces keep their game-ID paths. Custom single-game servers keep their separate dashboard entry because their participant client can occupy the root. Old deployment dashboard bookmarks must use the root URL.
@@ -6363,86 +6021,88 @@ The two top-level release targets name their steps in Make and use the same repo
 
 Starting with the release after 0.7.0, publish the Python game SDK as `parlando-game-sdk` and the gRPC agent SDK as `parlando-remote-agent`. PyPI and crates.io resolve names independently. Changing distribution metadata allows existing Python imports and checkout paths to stay stable. Keep the published-version badges and 0.7.0 manual commands on the live projects until the renamed releases exist.
 
-## 2026-11-24 · Simplify consent section text fields
+## 2026-11-24 · README screenshot examples
 
-Consent section editors omit the repeated visible “Text for …” label because the section title already identifies the field. Each textarea retains the section title as its accessible name through aria-label. This reduces visual repetition without changing template contents or form generation.
+Use disposable Beacon Relay studies for participant and dashboard illustrations so the images can show a live connection, consent decision, and configured provider without participant data. The privacy figure pairs the generated final-transcript row with the external-services section. The agent figure pairs the CLI summary with outcomes from its per-session JSON files. The skill figure labels its dialogue as an example and shows output from testing, building, and checking the starter package. Refresh these figures when their controls, report fields, or CLI output change.
 
-## 2026-11-24 · Publish consent forms in participant information
+## 2026-11-27 · Schema-typed action labels in the session timeline
 
-Privacy → Participants previews generated consent titles and statements, reflecting edits and removals while marking unsaved drafts. The existing public participant information URL and authenticated HTML download share the saved-revision renderer, so publication still requires saving. Only explicit consent copy is rendered, escaped as plain text; section drafting inputs and private configuration are excluded. Multiple configured forms retain their order. Missing or blank statements show “Please configure the informed consent form.” This document is informational and does not record acceptance; participant intake retains that responsibility.
+**Context.** The admin timeline flattened one level of each action and dumped nested values as JSON, so Night Freight's `{"type":"edit","edit":{"type":"insert_op",…}}` appeared as "**edit** edit: {…raw JSON…}".
 
-## 2026-11-24 · Share consent copy across audience pages
+**Choice.** The server labels action bundles with the installed game's declared action `Schema` (`rust-server/src/app/timeline/action_label.rs`), applied in `session_timeline_page` after grouping so grouping stays schema-agnostic. A label is `{name, fields}`: `name` is the variant chain, with any variant whose only payload is another enum value collapsed into it (`edit › insert_op`). `fields` uses constructor notation (`op: couple(kind: boxcar, load: empty, count: 1)`). Null optional fields and a top-level `player` equal to the row's actor are omitted. The dashboard only escapes and displays the label. The raw action stays in the bundle and its events.
 
-Participants, Study conductors, and Data protection managers now render the same configured consent forms, as requested. All previews share draft updates and the missing-form notice; public pages and downloads share the saved-copy renderer. The existing separate URLs and HTML templates remain available for later audience-specific refinement, without duplicating consent configuration now. Until that refinement, edits affect every audience.
+**Tradeoffs and risks.** An installation serves one game version, but stored sessions may come from older versions. Any subvalue that does not match the current schema is therefore shown as compact JSON at that position, and an unknown top-level variant renders as plain JSON with an empty name. Strings are shown bare unless they are empty or contain notation delimiters, in which case they are JSON-quoted. Field order follows the schema declaration, not the wire object. A per-game natural-language describer (like Night Freight's replay narration) remains a possible addition and is not implemented.
 
-## 2026-11-24 · Project consent sections for study conductors
+## 2026-11-27 · Actions are never delivered; game-defined observations (game ABI 5, agent ABI 2, protocol 3)
 
-The conductor preview, public page and download omit Subject of this study, Possible benefit of the study, Declaration of consent, and Communication and privacy rules. Forms remain authoritative plain-text statements used by participant intake; projection recognizes catalogue headings at the start or following a blank line and removes each excluded section through the next recognized heading. Separately configured items with an excluded title are also omitted. Custom or renamed headings remain visible, so conductors must retain generated headings for filtering. This preserves edited copy and acceptance hashes without changing storage or rewriting saved revisions. Browser and Rust projections have matching catalogue coverage checked by tests.
+**Context.** Every accepted action was broadcast to both roles together with each role's view. Games that needed privacy had to make the action value itself non-revealing, and even then the partner learned that something happened, and when. Night Freight's private note edits reached the partner's browser and agent, and the agent had to discard them itself.
 
-The Voluntary participation and research data option is removed from new generation; Voluntary participation and withdrawal remains. The non-personal information template adds study-specific identifiers, game actions, timing, results, and transcripts of sent messages to the existing examples. Existing saved statements are not silently rewritten; regenerate and save a revision to adopt the new template.
+**Choice.** Participants and agents learn about the game only through two game-defined values. A *view* (`ViewA/B`) remains a function of the state alone and is what a role resumes from after reconnecting. An *observation* (`ObservationA/B`, new) is what a role perceives of one transition. `step` returns it as `Observed { a, b }`, so the state never has to remember the last action for anyone's benefit. Actions go only to the research log. One notification rule lives in `rust-server/src/component.rs` `Step::notice` and is used by live sessions, headless runs, the CLI scenario checker and (via the recorded `notified` field) replay. The actor is always notified, which is its acceptance signal; the other role exactly when it has an observation or the compact bytes of its view changed. A role that is not notified receives nothing: no packet, no agent callback, no wakeup. This matches the POMDP / extensive-form view: in headless runs the scheduler grants decision opportunities while observations carry information, so "silence" and "empty observation" coincide there. In live, event-driven sessions being woken is itself information, which is why silence is the rule. The scheduler is trusted and unchanged.
 
-## 2026-11-24 · Limit the data protection document to data-handling sections
+**Wire details.** Game WIT `parlando:game@5.0.0`: `step` returns `record transition { frame, observation-a, observation-b }`; `describe` declares eight schemas. `GameFrame` (persisted) does not contain observations; `GameSession::step` returns `Step { frame, .. }`. Agent WIT `parlando:agent@2.0.0`: `transition { observation: option<list<u8>>, view }`; the envelope formerly called `observation` is `delivery` (Rust `Delivery`) to free the term. A policy may play a seat only if both its view and observation layouts match that seat. gRPC `parlando_agent_v6`: `ObserveTransition`/`ObserveMessage` RPCs removed (and the host's Unimplemented fallback with them). `Transition.observation` is a `google.protobuf.Value` whose presence distinguishes "no observation" from a unit (`null`) observation; the Python SDK exposes absence as the sentinel `NO_OBSERVATION`. Participant protocol 3: snapshot field `observation` → `view`, result `final_observation` → `final_view`, transition `{ submission_id, observation?, view }` without actor/action, where `observation` is present exactly when reported (`present` serde module); `action` carries a client-chosen `submission_id`; every submission gets exactly one answer on the submitter's socket (`transition` with the id or `action_rejected` with the id), including host-side `invalid_action`/`action_too_large`, which were previously generic `error` messages. The JS client numbers submissions per socket and settles pending `act` promises as `superseded` when the socket is replaced; games never see ids. The server keeps no outcome memory for lost answers: the reconnect view is authoritative. Research events `game_action_accepted` record `observations` and `notified`; replay compatibility `action` bumped to `"2"` and replay frames include only notified transitions.
 
-The data protection manager preview, public page and download select personal/non-personal information collected, controller/contact, storage, and disclosure/publication from the configured consent. The heading-based projection now supports an inclusion list and individually titled sections; unclassified copy is excluded from this audience. Participant and conductor projections retain their behavior. Each data protection view links explicitly to the complete participant consent page; public rendering derives an absolute deployment-aware URL so downloaded documents work outside the host. Existing configuration and acceptance records are unchanged. Retaining generated headings remains necessary for reliable selection.
+**Tradeoffs and risks.** Every game, agent and frontend is a breaking port. `TrainingBatch` v1 records views only, so observations delivered between learner decisions are not in RL trajectories (documented limitation; follow-up if learners need them). The other role's view comparison is byte equality of compact encodings, so a game whose encoding is non-canonical (e.g. map ordering) could notify spuriously. `final_view` renames a key inside persisted `terminal_result_json`; existing workspace databases need the in-place conversion recorded below.
 
-## 2026-11-24 · Download study documents as Markdown
+**Database conversion (schema 17 → 18).** Version 18 records the rename of the stored participant-result key `final_observation` to `final_view`; without conversion Serde would silently read old rows as having no final view. The workspace database actually used by the affected game, `games/great-tree/server/parlando-great-tree.sqlite`, was converted in place after checking that no process held it open. Backup: `games/great-tree/server/parlando-great-tree.schema17-backup-2026-11-27.sqlite` (integrity `ok`, version 17). One `BEGIN IMMEDIATE` transaction renamed the key in `session_participants.terminal_result_json` (68 rows), `sessions.session_end_json` (45 rows, 68 nested results) and `session_events.payload_json` (9 `session_ended` events) and inserted schema version 18. Validation: `integrity_check` ok, `foreign_key_check` empty, all table row counts equal to the backup except the one new `schema_migrations` row, no remaining `final_observation`, 68 results with `final_view`, and every terminal result equal to its backup value after the rename. No information was lost. Recorded `game_action_accepted` events from before this change lack `observations`/`notified`; their sessions were already not replayable with a new component build (replay pins the component digest), and the replay-compatibility stamp `action: "2"` makes the refusal explicit. Other SQLite files in the tree (`tmp/parlando-manual-screenshots.sqlite` at schema 16, `experiments/c-last-token/build/*smoke.sqlite`, Great Tree's dated backups) are scratch or historical copies and were left unchanged.
 
-All four information-document download actions now return UTF-8 text/markdown attachments with .md filenames. Public Open page URLs continue serving HTML. Both formats use the same audience-specific consent selection; Markdown emits document, form and recognized section headings, preserves lists, escapes HTML-looking copy, and retains the absolute full-consent link in the data protection document. Imprint copy and its source URLs are included directly as Markdown text. The authenticated download routes and saved-revision publication boundary are unchanged.
+**Agent acceptance flag.** Browsers learn which transition accepts their submission from `submission_id`; agents had no equivalent, and Great Tree's LLM agent had to guess (a rejected action left its guess armed). Agent transitions therefore carry `own_action: bool` (Rust SDK and host `Transition`, agent WIT `own-action`, proto v6 field 3, Python `Transition.own_action`). It is true exactly for the agent's own accepted action and reveals nothing the agent could not know. The Python SDK's envelope class was renamed `Observation` → `Delivery` to match Rust and free the term.
 
-## 2026-11-24 · Audience-specific document headings
+**Recovery bug found during porting.** A `GameFrame` deserialized from JSON holds views in named MessagePack, while the guest returns compact bytes, so `Step::notice` reported a spurious view change after recovery (live sessions after a restart, and CLI `recover` steps). `Step` now stores the compact encodings of the previous views (`to_schema_messagepack` against the view schemas); a regression test recovers through serde JSON.
 
-Preview, public HTML titles/headings and Markdown downloads now use Information for participants/study conductors/data protection managers. Generic Consent Form and Informed consent form item headings are suppressed in documents while meaningful custom titles are retained. Markdown section headings move up one level when no form heading is emitted. Configuration titles, acceptance records, audience filtering and the full-consent link remain unchanged.
+**Per-game visibility decisions.**
+- *Beacon starter (Rust and Python templates):* the partner observes `PartnerPulse { ticks }`; this is the teaching example for observations.
+- *Night Freight:* no observations. Note edits are fully private (no notice). Readiness stays public, so an edit that withdraws the actor's readiness becomes visible as the partner's `ready.partner` flag going false; this is deliberate for coordination.
+- *Great Tree:* no observations, matching the premise that Crown and Root must talk to learn the limb–root pairing; the old LLM agent's history leaked that pairing through partner actions. No-op partner actions notify nobody.
+- *Counterweight Hotel:* `Release` and `Pass` give both roles `LiftsMoved`/`KeyPassed` (audible across the hatch); crossing poses give the actor `PoseRecorded` and the partner `PartnerMoved` only when the pose changed; everything else is view-only. The porter infers its own transfers from view differences and reads pacing from observations.
+- *Last Screening:* no observations; a projectionist change hidden from the stagehand produces no notice.
+- *Bell Tower:* trace-less events (rope taut, knot slipped, bell rang, …) are observations perceived by roles that can glimpse the place, replacing the former `cues`/`seq` stored in state and view; lasting changes are view-only. No action is fully private.
+- *Space Game:* `SpaceObservation { effects }` carries device/room flashes for both roles, replacing `visual_effects` in state and view; private clue discoveries notify only the learner.
+- *cue-choice-rl, c-last-token:* no observations; every consequence is already in the views.
 
-## 2026-11-24 · Align consent defaults with the study retention policy
+## 2026-11-30 · Night Freight: first scenario is a tutorial; shipped scenarios carry no disruptions
 
-Consent defaults now describe random study-specific pseudonyms and a two-week access/deletion window after participation, followed by research-team anonymization through link removal and content review. The research-data section is renamed Pseudonymized research data collected to avoid describing linked records as non-personal. The existing internal option identifier is retained; there is no schema change. Recruitment identifiers are described as supporting verification, participation/payment administration and rights requests, separated from ordinary research exports. Voice defaults distinguish live relay, optional hosted transcription, optional final-text storage, no Parlando raw-audio storage, provider-specific arrangements and the post-game voice period described in the participant notice.
+**Context.** The UX audit (`games/night-freight/notes/night-freight-ux-audit.md`) found the scenarios harder than the original TRAINS problems. The researcher wants the first pilot to test dialogue and plan editing, with disruptions reserved for a later experiment.
 
-Data protection documents again include Data processing. All consent-template placeholders use double braces to match the existing save validation. Saved revisions and accepted presentations are not rewritten; regeneration and saving are necessary to adopt these defaults. The two-week policy is not implemented by a scheduler: the study team must arrange anonymization, review and removal of links and identifying content, manage exports/backups, resolve requests, and document separately retained personal records. No claim of automatic anonymization or deletion is introduced.
+**Choice.**
+1. *The first scenario of every session is a tutorial.* It is deliberately easy and quick: one engine, one order, no trap, solvable in a couple of minutes. Its job is to teach the interface, not to produce analysable dialogue.
+2. *Shipped scenarios have no disruptions.* The disruption machinery (`disruption.rs`, act 2, `Analysis::Run.disruption`, the client's replanning banner) stays in the code. `corning-juice` and `bath-bananas` lose their `disruptions:` blocks. Copies that keep them live in `server/scenarios/disruption-fixtures/` (`*-disrupted`), registered in `scenario.rs` but not in `BUILTIN_IDS`, so the machinery stays testable.
+3. *Maps may differ between acts.* Nothing in the design should assume one map per scenario sequence; a disruption or a later scenario may change the map.
 
-## 2026-11-24 · Derive conductor TODOs from included consent sections
+**Status / risks.** Steps 1 and 2 are in the YAML and `scenario.rs`. The tests that exercise disruptions (`tests/disruption.rs`, `tests/game.rs`, `tests/component_scenarios.rs`, `tests/wire_examples.rs`, `tests/scenarios.rs`) still name the old ids and fail until they are pointed at the `*-disrupted` fixtures; `scenarios.yaml` and `server/examples/*.json` must then be regenerated. Follow-ups: scenario hours of the remaining two scenarios are still tuned to exact deadlines (see audit §2); the in-scenario traps are not yet reviewed.
 
-A shared JSON responsibility catalogue maps every built-in consent heading to operational tasks. Rust uses the catalogue for public HTML and Markdown; an embedded JavaScript module exposes the same catalogue to dashboard previews. Selection scans the original configured forms, before audience filtering, so duties associated with participant declarations or privacy rules still appear for conductors. Groups are deduplicated, update with generated-form changes, and disappear with removed sections. No configured copy means no TODOs; custom copy receives a general review task.
+## 2026-11-30 · Night Freight: 24-hour times; the study partner is scripted; planned role split
 
-The checklist covers two-week anonymization and rights requests, recruitment links, correction/deletion across records and copies, payment/stopping rules, storage/access, recipients/publication, consent/eligibility, contacts and voice providers. It does not infer arbitrary obligations or changed deadlines from prose, execute anonymization, or persist completion state. Markdown emits unchecked tasks; HTML remains informational. Public conductor pages continue to contain generic procedure text only; no participant records or per-participant deadlines are added.
+**Context.** Subjects in the study are not assumed to be at ease with am/pm, and speech about times must be unambiguous to transcribe and to parse. Human-agent sessions need a reproducible partner.
 
-## 2026-11-25 · Complete storage, infrastructure, partner, and reuse disclosures
+**Choices.**
+1. *All times are 24-hour.* The client has one formatter, `clock(hour)` in `client/web/src/game.ts` ("07:00", "24:00" for the end of the day); `clock12` is removed. Scenario summaries use "07:00", "14:00". Not yet changed: the scripted partner's spoken/typed phrasing, the LLM agent prompt (hours are numeric there), `README.md`, and the Rust test expectations that embed summaries (`scenarios.yaml` and `server/examples/` need regenerating together with the disruption-test retargeting).
+2. *The study partner is a scripted dialogue policy, not an LLM.* Reason: reproducibility across subjects. The existing LLM agent (`agent/night_freight_agent.py`) stays as a development convenience. Details of the policy are open (see the design discussion in the session); the likely home is the WASM partner in `server/src/partner/`, which already shares the game's simulator.
+3. *Planned game redesign (not implemented):* Routing owns engine movements and times, Freight owns station jobs and times, symbolic time-grid views, the 3D scene only in the film, speech mode shows only a mic meter (CSS over the shared widget, `client/web/src/style.css`). Mockups: `games/night-freight/notes/plan-editor-mockup-v2.html`.
 
-Shared consent templates now request storage location and country in research-data and storage sections, which already feed the data protection projection. Personal information distinguishes Parlando’s IP non-storage guarantee for its research database/corpus from independently configured hosting logs; no Parlando IP retention switch was found, so the template requests the actual infrastructure policy rather than deriving a nonexistent setting. Subject text discloses human/AI-chatbot partners and prompts for actual roles and access; the shared conductor catalogue adds prior-notification duties. Research-data/publication text commits to further scientific use and publication only after verified anonymization, with corresponding conductor tasks. Existing saved forms require regeneration and saving to adopt new defaults.
+**Risks / follow-ups.** The scripted partner has to parse spoken times and stations, which is limited; how the TTS reads "14:00" has not been tested.
 
-## 2026-11-25 · Load modular consent Markdown at process startup
+## 2026-11-30 · Night Freight: time-anchored notes implemented (Rust core)
 
-Moved all 17 consent defaults without text changes into individual Markdown files under rust-server/templates/informed-consent. Optional YAML front matter carries the existing IDs, titles, descriptions and ordering; plain files derive labels from a leading H1 and filename. The process-start catalogue recursively discovers .md files, validates unique IDs/titles and caches the snapshot for all games and requests. Both deployment-host startup (even without uploaded games) and standalone installations validate the folder before serving. PARLANDO_CONSENT_TEMPLATE_DIR selects a deployment directory; the checkout default is the build-time crate source directory’s templates/informed-consent. No embedded fallback or per-request file reads are used. Container runtime stages explicitly copy the files and set the directory. Missing/invalid input fails startup; an empty directory yields no choices.
+**Context.** The redesign in `games/night-freight/notes/redesign-spec.md`: Routing writes trips, Freight writes jobs, both in hours; planning views are symbolic grids; the study partner is a scripted, player-led agent.
 
-A protected browser module serves the serialized snapshot, replacing the embedded dashboard array. Rust document rendering obtains section boundaries from the same runtime catalogue, so added sections delimit exclusions correctly. Existing audience category rules and responsibility mappings stay unchanged. Existing saved forms/acceptance records are not modified; changes require restart and regeneration. Markdown source continues through the established plain-text editor and presentation. Portable binary deployments must ship the folder and configure its path.
+**Choice.**
+1. *Executable plan unchanged.* The existing simulator (`sim.rs`, 24 tests) stays the execution engine. `notes::compile` turns trips and jobs into the old executable `Plan`: trips become stops with `Depart::At{hour}`, and each job becomes an op attached to the stay of its engine that contains the job's hour, with a new per-op earliest hour (`Stop.starts`, gated in `try_op` and `can_start_any`). Jobs without such a stay are `Unreached` (event `op_unreached`, now `{engine, station, hour, index, op}`). Disruption recoveries and the simulator tests keep using the executable `Plan`.
+2. *Spec deviation: departures wait for work in progress.* The draft said a departure is never delayed and a job in progress is cut (`left_before_done`). The existing rule, "an engine does not leave while an op is in progress or could start", is kept: a late job delays the departure and the film shows the late departure. Reasons: it was already implemented and tested, and failures stay legible (an hour that does not fit shows as a late departure or an unreached job). Revisit if cutting jobs is wanted.
+3. *Own part only.* Each role edits only its half (`not_your_notes` otherwise); the dashed belief fields, `heard_arrival`, `expected` traces, `divergence`, `agreement` and the "Your notes" captions are gone. The film's reasons replace them.
+4. *Projections.* The view carries, per role, a projection of that role's own notes. Freight's (`freight_projection`) runs Freight's jobs in the real simulator in a world of Freight's own assumptions: every station pair one hour apart, no closures, capacity nine, `available_from` the start hour, so it cannot leak trip times, closures or capacities (a test varies those facts and requires an identical projection). It returns the cars and orders at the end of every hour, job warnings (the simulator's `FailReason`, or `elsewhere` when an engine cannot be in two places) and ready-to-leave hours. Routing's (`routing_projection`) returns stays and conflicts known from its own facts (closed track entered, shared track) and no cargo.
+5. *Disruptions.* Shipped scenarios have none; `*-disrupted` fixtures (registered in `scenario.rs`, not in `BUILTIN_IDS`) keep the machinery tested. Act 2 starts with empty notes in the cut world (the old prefilled "remainder" notes are gone); recoveries stay executable plans, tested by simulation in `tests/disruption.rs`, not through the game.
+6. *Notes limits and codes.* 12 trips per engine, 24 jobs; new rejection codes `not_your_notes`, `before_arrival`, `overlaps_next_trip`, `too_many_trips`, `too_many_jobs`.
+7. *Superseded code removed.* The WASM scripted partner (`server/src/partner*`, the `agent-component` feature, `agent.yaml`, `agent-experiment.yaml`) and the LLM agent (`agent/night_freight_agent.py`, its tests and `requirements.txt`) described the old notes and were deleted with the researcher's approval; a scripted, player-led Routing partner replaces them. It was first written in Python by mistake (the request was to make the existing Rust agent work again) and is now the Rust agent `night_freight.partner` in the game crate (`src/partner.rs`, `agent-component` feature, `agent.yaml`), with the same behaviour and tests; the Python version was deleted. Old agent zips under `dist/` are build output and were left.
 
-## 2026-11-25 · Load country imprint Markdown at startup
+**Tradeoffs and risks.** Checkpoints and stored sessions of the old game state are not readable (no migration; the host pins the component digest). `corning-juice` still meets both deadlines to the hour, which the audit flagged; hours in the reference plans were verified by the simulator (`reference_plans_succeed`, permutation tests). The client (`client/web`) is being rewritten against `server/WIRE-FORMAT.md`; until that lands the old client does not match the wire.
 
-Extracted all nine complete country notices, references and source URLs into rust-server/templates/imprint/*.md. Front matter supplies country ID, label and ordering; explicit {{field|fallback}} tokens retain contact prefilling and exact old fallback text. A single browser replacement pass preserves inserted values literally. The country selector and backend country validation now use the same startup catalogue, including additional country files. Saved notice text remains authoritative; removing a template referenced by saved configurations can make that country unavailable for validation and should be avoided.
+## 2026-11-30 · Deployment host disables stored games it cannot load instead of exiting
 
-Consent and imprint catalogues share a generic Markdown reader with YAML metadata and deterministic discovery/validation, while retaining separate process snapshots and directory variables. PARLANDO_IMPRINT_TEMPLATE_DIR selects the folder; default is the build-time crate source directory’s templates/imprint. Deployment and standalone startup validate both directories, browser catalogue assets remain authenticated/no-store, and container runtime images ship both directories. Compared all nine old/new outputs with empty and filled identity fields: exact matches.
+**Context.** The Railway host crash-looped after a server update: the stored build of `night-freight-v2` was compiled against an older game ABI (`no exported instance named parlando:game/mechanics@5.0.0`), and `Host::load_games` returned the error, so the whole host, including every other game and the dashboard, stayed down.
 
-## 2026-11-25 · Link study documents from the live game view
+**Choice.** In `rust-server/src/deployment/mod.rs`, restoring one game (`Host::restore_game`: `build_game` plus `recover_interrupted`) is fallible per game. A failure is logged and recorded in `Host::disabled` (ID, name and version from the stored manifest when readable, and the error chain with store-relative paths). Store-level problems (legacy layout, invalid IDs, a missing current build) still stop startup, because they indicate a damaged store rather than an outdated package.
+- Requests for a disabled game answer 503 "temporarily unavailable" without the error; the dashboard index (`/api/hosting/dashboard`) lists it as `{"disabled": {id, name, version, error}}`, and `dashboard.js` shows a warning symbol, no dashboard link, and the error.
+- Agent uploads for a disabled game are refused with the reason. A game upload with the same ID installs normally (as for a new game, without the old agent pins, which were compiled against the old game), removes the game from `disabled`, and prunes the unloadable build once the new pointer is durable.
+- Package files and the game's research database stay untouched while disabled.
 
-The shared ParticipantApp runtime renders a footer in active and paused game views, independent of the game and communication placement. It links to the experiment’s generated participant information page and imprint using the ParticipantClient API root, preserving hosted prefixes and separate participant origins. Links open a new tab with noopener/noreferrer so opening documents does not navigate away from the live game. The footer remains in normal flow and uses inherited colors plus a subtle separator. Replay and the consent/acceptance process are unchanged. Games must rebuild their client bundles against the updated SDK to include the footer.
-
-## 2026-11-25 · Make privacy information available throughout participation
-
-Renamed the generated participant document to Participant information and privacy notice across preview, public HTML title/body, Markdown, and references from the data protection document. The live ParticipantAppRuntime now wraps its session view with a persistent Privacy/Imprint footer, keeping links available before consent and during loading, declined consent, closed intake, waiting, play, and outcomes. The links still use the experiment-scoped API root and open a new tab; administrator replay is unchanged. No new processing disclosures or jurisdictional text is introduced by this labeling/navigation change.
-
-## 2026-11-25 · Separate synchronized jurisdiction-specific privacy notices
-
-The dashboard now offers EU/EEA, California, UK, Switzerland, Canada and Brazil as explicitly selected starting points. The shared Markdown loader reads a separate privacy-notice catalogue once at startup, with its own environment override and container runtime files. Authenticated no-store catalogue/editor assets follow the consent/imprint pattern. Official regulator/statute sources inform each template; selection does not determine applicability (notably California business coverage and Canadian provincial/public-sector laws).
-
-A new optional direct.privacy_notice object stores jurisdiction, supplemental public fields and generated text. Dashboard event delegation rebuilds the text after consent generation/edit/removal, imprint/contact edits and jurisdiction/addition changes. Generated consent sections, rather than unchecked or not-yet-generated section editors, are authoritative inputs. Recognized privacy sections are extracted using the consent catalogue headings; arbitrary custom prose is not semantically guessed. The editor explains that custom sections must be reflected in supplemental disclosures. The entire explicit imprint draft plus identity fields is copied so customized imprint prose updates too; this can repeat identity details, but avoids silently ignoring a manually edited notice. Operator identity is not inferred to be controller identity.
-
-Generated text is read-only; additional facts stay in a separate map and survive jurisdiction switches. Unknown facts remain visible placeholders with a review message, following the imprint's draft-saving model rather than blocking publication. Public routes/downloads expose only the saved text snapshot, not arbitrary config fields, and render text escaped. Opening configuration regenerates a preview with current startup templates; no published revision changes until Save new revision. API-authored configurations must supply a matching reviewed text snapshot themselves. No database schema changes or migrations are involved.
-
-The Privacy notice tab includes the new public information/privacy/ document and Markdown export; the participant document is titled Information for participants again. The SDK footer retains informed consent and imprint links alongside the new Privacy notice link. Existing bundled games require rebuild/upload to adopt footer changes. These templates neither implement cookie consent nor schedule two-week anonymization; teams must reconcile disclosures, applicable legal requirements and actual deployment behavior before publication.
-
-## 2026-11-25 · Keep the participant footer below the session view
-
-The live runtime previously returned a React fragment, leaving the session and footer as separate children of the game's mount container. A host flex row or grid could therefore place document links beside the waiting room or game. ParticipantAppRuntime now owns one full-width column container (`.parlando-participant-app`) with the footer last in normal flow. This avoids assumptions about the embedding page and does not pin links over game content. Bundled hotel/screening direct-child selectors accept this container as well as the original root, retaining their live controls and replay styles. Lifecycle tests verify the same vertical container and trailing footer from loading through completion. Existing game bundles must be rebuilt to adopt the fix.
-
-## 2026-11-25 · Center the participant column and share its width with the footer
-
-The column fix preserved vertical placement but left Great Tree's 920px game board at the left edge of a wider wrapper, with a full-width footer. The shared runtime now centers its border-box column and accepts `--parlando-participant-max-width` from game styles. Great Tree sets this to its existing 680px waiting/outcome width or 920px active-board width. Footer width is 100% including padding and border, preventing horizontal overhang in games without a global border-box reset. Games whose mount root already constrains width retain the 100% default. The width contract is CSS-owned rather than measured with ResizeObserver, avoiding resize feedback and duplicated runtime state. Rebuilt game assets are required to adopt both SDK and theme changes.
+**Tradeoffs and risks.** A disabled game silently drops its agent registrations when replaced; agents must be redeployed against the new game anyway. The host's `/health` reports ok while a game is disabled, so monitoring must read the dashboard or logs to notice. Test: `deployment_disables_unloadable_games_at_startup` in `rust-server-tests/src/bin/runtime_stress/deployment_tests.rs`. The `runtime-stress` binary currently does not compile because of unrelated agent-API changes (`observe_transition`, `observation`), so the test was run through a temporary harness that included only `deployment_tests.rs`.
