@@ -560,6 +560,10 @@ async fn public_config(State(state): State<Arc<AppState>>) -> Json<PublicConfigR
         .await
         .clone();
     let participant_url = state.participant_url.read().await.clone();
+    let privacy_url = study_sites::privacy_notice_url(&experiment_public_base_url(
+        &config.server.public_base_url,
+        &state.experiment_id,
+    ));
     Json(PublicConfigResponse {
         game_name: state.context.installation.game_descriptor.name.clone(),
         experiment_status: state.experiment_lifecycle.read().await.as_str().to_string(),
@@ -575,7 +579,7 @@ async fn public_config(State(state): State<Arc<AppState>>) -> Json<PublicConfigR
             .map(|item| ConsentItemResponse {
                 id: item.id.clone(),
                 title: item.title.clone(),
-                body: item.body.clone(),
+                body: study_sites::fill_privacy_notice_url(&item.body, &privacy_url),
                 required: item.required,
             })
             .collect(),

@@ -8,11 +8,20 @@ Legal notice / Imprint
 Selected template: Germany
 Legal references (where applicable): § 5 Digitale-Dienste-Gesetz (DDG).
 
-Operator: Universität des Saarlandes (Saarland University)
-Address: Campus, 66123 Saarbrücken, Germany
-Responsible contact person: {{name}}
-Email: {{public contact email}}
-Telephone: +49 681 302-0
+- Operator:
+
+    > Universität des Saarlandes
+    > (Saarland University)
+    > Campus
+    > 66123 Saarbrücken
+    > Germany
+    > Telephone: +49 681 302-0
+
+- Responsible contact person:
+
+    > {{name}}
+    > Email: {{public contact email}}
+
 
 Legal form: Körperschaft des öffentlichen Rechts (public-law corporation)
 Authorized legal representative: the President of Saarland University

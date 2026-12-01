@@ -40,6 +40,25 @@ pub(super) fn information_site_urls(base: &str) -> Value {
     )
 }
 
+/// Returns the public privacy notice page of the experiment rooted at `base`
+/// (as produced by `experiment_public_base_url`).
+pub(super) fn privacy_notice_url(base: &str) -> String {
+    format!("{}/information/privacy/", base.trim_end_matches('/'))
+}
+
+/// Fills the consent text's privacy notice link with the experiment's own page.
+/// Saved configurations keep the placeholder, so one document template serves every
+/// experiment; only text shown or downloaded by people receives the concrete URL.
+pub(super) fn fill_privacy_notice_url(text: &str, privacy_url: &str) -> String {
+    text.replace(crate::config::PRIVACY_NOTICE_URL_PLACEHOLDER, privacy_url)
+}
+
+/// Derives the privacy page from the participants page URL that public documents receive.
+/// Returns `None` when the URL is not a participants page, leaving the placeholder visible.
+fn privacy_url_from_consent_url(consent_url: &str) -> Option<String> {
+    consent_url.strip_suffix("/information/participants/").map(privacy_notice_url)
+}
+
 /// Escapes conductor-authored plain text before including it in a public document.
 fn escape_document_text(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -106,7 +125,8 @@ fn consent_body_for_audience(body: &str, audience: &str, title: &str) -> String 
 }
 
 /// Selects public consent copy once for both HTML pages and Markdown downloads.
-fn consent_document_forms(audience: &str, config: &Value) -> Vec<(String, String)> {
+/// With `privacy_url`, the privacy notice link placeholder is filled in for display.
+fn consent_document_forms(audience: &str, config: &Value, privacy_url: Option<&str>) -> Vec<(String, String)> {
     config
         .pointer("/direct/consents")
         .and_then(Value::as_array)
@@ -125,6 +145,10 @@ fn consent_document_forms(audience: &str, config: &Value) -> Vec<(String, String
                 audience,
                 title,
             );
+            let body = match privacy_url {
+                Some(url) => fill_privacy_notice_url(&body, url),
+                None => body,
+            };
             (!body.trim().is_empty()).then(|| (title.to_owned(), body))
         })
         .collect()
@@ -151,7 +175,7 @@ fn conductor_responsibilities(config: &Value) -> Vec<&'static ConsentResponsibil
         serde_json::from_str(include_str!("consent_responsibilities.json"))
             .expect("valid embedded consent responsibilities")
     });
-    let forms = consent_document_forms("participants", config);
+    let forms = consent_document_forms("participants", config, None);
     if forms.is_empty() {
         return Vec::new();
     }
@@ -256,7 +280,7 @@ fn information_site_markdown(audience: &str, config: &Value, consent_url: &str) 
             "[View information for participants](<{consent_url}>)\n\n"
         ));
     }
-    let forms = consent_document_forms(audience, config);
+    let forms = consent_document_forms(audience, config, privacy_url_from_consent_url(consent_url).as_deref());
     if forms.is_empty() {
         markdown.push_str("Please configure the informed consent form.\n");
     }
@@ -304,7 +328,7 @@ fn information_site_html(
     let template = enhanced_template.as_str();
     if matches!(audience, "participants" | "conductors" | "data-protection") {
         let mut content = String::new();
-        for (title, body) in consent_document_forms(audience, config) {
+        for (title, body) in consent_document_forms(audience, config, privacy_url_from_consent_url(consent_url).as_deref()) {
             let heading = if show_consent_form_title(&title) {
                 format!("<h2>{}</h2>", escape_document_text(&title))
             } else {
@@ -460,6 +484,19 @@ pub(super) async fn admin_information_site_download(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Public pages and downloads show the experiment's privacy page; without a known
+    /// participants URL the placeholder stays visible rather than becoming a broken link.
+    #[test]
+    fn consent_privacy_link_is_filled_with_the_experiment_page() {
+        let config = json!({"direct": {"consents": [{"title": "Data storage", "body": "Read {{privacy notice URL}}."}]}});
+        let url = "https://study.example/e/game~study/information/participants/";
+        let template = SITES.iter().find(|(name, _)| *name == "participants").unwrap().1;
+        let expected = "Read https://study.example/e/game~study/information/privacy/.";
+        assert!(information_site_html("participants", template, &config, url).contains(expected));
+        assert!(information_site_markdown("participants", &config, url).contains(expected));
+        assert!(information_site_markdown("participants", &config, "").contains("Read {{privacy notice URL}}."));
+    }
 
     /// Audience documents preserve form order and escape copy without exposing private fields.
     #[test]

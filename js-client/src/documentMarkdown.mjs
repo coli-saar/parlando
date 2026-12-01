@@ -85,6 +85,23 @@ export function safeMarkdown(source) {
   return blocks.join('');
 }
 
+// Selects one hosting variant from template Markdown before it becomes an editable draft.
+// Templates mark alternatives with whole lines: `:::institute` or `:::railway` opens a
+// block and `:::` closes it. Lines inside the chosen block are kept, lines inside other
+// blocks are dropped, and the marker lines themselves never reach the draft. Text outside
+// any block is shared by all variants. Saved and published documents contain no markers.
+export function selectVariant(source, variant) {
+  const kept = [];
+  let block = null;
+  for (const line of String(source ?? '').split('\n')) {
+    const opening = line.match(/^:::([a-z]+)\s*$/);
+    if (block === null && opening) { block = opening[1]; continue; }
+    if (block !== null && /^:::\s*$/.test(line)) { block = null; continue; }
+    if (block === null || block === variant) kept.push(line);
+  }
+  return kept.join('\n');
+}
+
 // Public pages mark escaped source blocks explicitly; JavaScript replaces only their presentation.
 export function enhanceDocumentMarkdown(root = document) {
   for (const source of root.querySelectorAll('[data-study-markdown]')) {

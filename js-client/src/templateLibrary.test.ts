@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fireEvent, waitFor } from '@testing-library/react';
-import { safeMarkdown } from './documentMarkdown.mjs';
+import { safeMarkdown, selectVariant } from './documentMarkdown.mjs';
 
 const base = resolve(dirname(fileURLToPath(import.meta.url)), '../../rust-server/src');
 /** Loads the actual browser modules with injected startup catalogues and no HTTP server. */
@@ -14,10 +14,11 @@ function unit(file: string, names: string[], values: unknown[], exports: string)
 }
 const { createConsentEditor } = unit('app/consent_config.mjs', [], [], 'createConsentEditor');
 const IMPRINTS = [{ id: 'EU', title: 'EU', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.\nAddress: {{full postal address}}\nLegal form: {{if applicable}}\nRegister: {{if applicable}}' }, { id: 'DE', title: 'Germany', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.' }];
-const PRIVACY = [{ id: 'EU', title: 'EU/EEA', description: 'EU scope', body: 'Last reviewed: {{DATE_LAST_REVIEWED}}\nContact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.\nAddress: {{full postal address}}' }];
+const PRIVACY = [{ id: 'EU', title: 'EU/EEA', description: 'EU scope', body: 'Last reviewed: {{DATE_LAST_REVIEWED}}\nContact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.\nAddress: {{full postal address}}\n:::institute\nHosted by the institute.\n:::\n:::railway\nHosted by Railway for {{Railway backup retention}}.\n:::' }];
 const imprint = unit('app/imprint_config.mjs', ['IMPRINT_TEMPLATES', 'safeMarkdown'], [IMPRINTS, (s: string) => s], 'generateImprint');
-const privacy = unit('app/privacy_notice_config.mjs', ['PRIVACY_TEMPLATES', 'safeMarkdown'], [PRIVACY, (s: string) => s], 'generatePrivacyNotice');
-const { createTemplateLibrary } = unit('deployment/templates.js', ['createConsentEditor', 'CONSENT_TEMPLATES', 'IMPRINT_TEMPLATES', 'PRIVACY_TEMPLATES', 'safeMarkdown', 'generateImprint', 'generatePrivacyNotice'], [createConsentEditor, [{ id: 'study', title: 'Study', description: 'Study text', body: '{{name}} studies games.' }], IMPRINTS, PRIVACY, safeMarkdown, imprint.generateImprint, privacy.generatePrivacyNotice], 'createTemplateLibrary');
+const privacy = unit('app/privacy_notice_config.mjs', ['PRIVACY_TEMPLATES', 'safeMarkdown', 'selectVariant'], [PRIVACY, (s: string) => s, selectVariant], 'generatePrivacyNotice');
+const CONSENTS = [{ id: 'study', title: 'Study', description: 'Study text', body: '{{name}} studies games.\n:::institute\nStored at the institute.\n:::\n:::railway\nStored on Railway.\n:::' }];
+const { createTemplateLibrary } = unit('deployment/templates.js', ['createConsentEditor', 'CONSENT_TEMPLATES', 'IMPRINT_TEMPLATES', 'PRIVACY_TEMPLATES', 'safeMarkdown', 'selectVariant', 'generateImprint', 'generatePrivacyNotice'], [createConsentEditor, CONSENTS, IMPRINTS, PRIVACY, safeMarkdown, selectVariant, imprint.generateImprint, privacy.generatePrivacyNotice], 'createTemplateLibrary');
 
 /** Mounts the library against an in-memory template store. */
 function mountLibrary() {
@@ -169,4 +170,29 @@ it('deletes the selected saved template after confirmation', async () => {
   expect(root.querySelector<HTMLInputElement>('[data-library-name]')!.value).toBe('Default template');
   expect(remove.disabled).toBe(true);
   confirm.mockRestore();
+});
+
+/** External hosting regenerates all hosting-dependent documents, keeps shared values, and is saved. */
+it('switches documents to the Railway variant and saves the hosting choice', async () => {
+  const { root, text, input, records } = mountLibrary();
+  const consentText = () => root.querySelector('[data-consent-previews]')!.textContent!;
+  const hosting = root.querySelector<HTMLInputElement>('[data-template-hosting]')!;
+  expect(hosting.checked).toBe(false);
+  expect(text('privacy_notice')).toContain('Hosted by the institute.');
+  expect(consentText()).toContain('Stored at the institute.');
+  input('[data-consent-fact="name"]', 'Alex');
+  fireEvent.click(hosting);
+  expect(text('privacy_notice')).toContain('Hosted by Railway for {{Railway backup retention}}.');
+  expect(text('privacy_notice')).not.toContain('institute.');
+  expect(text('privacy_notice')).not.toContain(':::');
+  expect(consentText()).toContain('Alex studies games.');
+  expect(consentText()).toContain('Stored on Railway.');
+  expect(root.querySelectorAll('[data-notice-field="notice:Railway backup retention"]')).toHaveLength(1);
+  input('[data-notice-field="notice:Railway backup retention"]', '6 days');
+  expect(text('privacy_notice')).toContain('Hosted by Railway for 6 days.');
+  fireEvent.submit(root.querySelector('form')!);
+  await waitFor(() => expect(root.querySelector('[data-library-status]')!.textContent).toContain('Template saved'));
+  expect(records()[0].documents.hosting).toBe('railway');
+  expect(records()[0].documents.consents[0].body).toContain('Stored on Railway.');
+  expect(root.querySelector<HTMLInputElement>('[data-template-hosting]')!.checked).toBe(true);
 });

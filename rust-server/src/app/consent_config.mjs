@@ -1,5 +1,7 @@
 // Builds the document editor for a dashboard, sharing the same template and editing behavior.
-export function createConsentEditor({ templates, escapeHtml, safeMarkdown }) {
+// `selectVariant(text, hosting)` resolves hosting variants in template bodies; without it the
+// bodies are used as they are.
+export function createConsentEditor({ templates, escapeHtml, safeMarkdown, selectVariant = text => text }) {
   const CONSENT_TEMPLATE_OPTIONS = templates;
 // Defines the study facts and the template spellings that share each value.
 const CONSENT_FACTS = [
@@ -220,10 +222,11 @@ function consentItemMarkup(item) {
   </section>`;
 }
 
-// Automatically supplies the complete startup catalogue when a template has no consent yet.
-function renderConsentEditor(field, items = []) {
+// Automatically supplies the complete startup catalogue, in the given hosting variant
+// (`institute` or `railway`), when a template has no consent yet.
+function renderConsentEditor(field, items = [], hosting = 'institute') {
   const forms = items.length ? items : [{ id: 'consent-1', title: 'Consent Form', required: true,
-    body: CONSENT_TEMPLATE_OPTIONS.map(template => `${template.title}\n${template.body}`).join('\n\n') }];
+    body: CONSENT_TEMPLATE_OPTIONS.map(template => `${template.title}\n${selectVariant(template.body, hosting)}`).join('\n\n') }];
   return `<div class="consent-editor" data-consent-editor data-consent-path="${escapeHtml(field.path)}"><p class="config-help">Edit the informed consent's data-collection sections below; the remaining consent text comes from the template.</p>${forms.map(consentItemMarkup).join('')}</div>`;
 }
 

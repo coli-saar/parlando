@@ -105,9 +105,23 @@ pub(super) struct TemplateDocuments {
     pub imprint: crate::config::ImprintConfig,
     /// Privacy notice draft with its jurisdiction selection.
     pub privacy_notice: crate::config::PrivacyNoticeConfig,
+    /// Hosting variant the drafts were generated for; only the template page uses it.
+    pub hosting: TemplateHosting,
     /// Private linkage for shared values in the two notice drafts; not copied into experiments.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice_fields: Option<NoticeFieldBindings>,
+}
+
+/// Where the study server runs, which selects hosting-specific passages of the document
+/// templates. Experiments receive only the generated text, not this choice.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum TemplateHosting {
+    /// The institute's own server in Germany.
+    #[default]
+    Institute,
+    /// External cloud hosting on Railway.
+    Railway,
 }
 
 /// Tracks shared study fields in each notice while keeping their published text independent.
@@ -637,6 +651,7 @@ mod tests {
         let store = AccountStore::open(directory.path()).await.unwrap();
         let mut documents = TemplateDocuments::default();
         documents.imprint.text = "Reviewed imprint".into();
+        documents.hosting = TemplateHosting::Railway;
         documents.notice_fields = Some(NoticeFieldBindings {
             imprint: crate::config::ConsentEditorData {
                 values: std::collections::HashMap::from([("name".into(), "Alex".into())]),
@@ -661,6 +676,7 @@ mod tests {
         assert_eq!(saved[0].documents.imprint.text, "Reviewed imprint");
         assert_eq!(saved[0].documents.notice_fields.as_ref().unwrap().imprint.values["name"], "Alex");
         assert!(saved[0].documents.consents[0].editor_data.is_some());
+        assert_eq!(saved[0].documents.hosting, TemplateHosting::Railway);
         assert!(!reopened.delete_document_template(saved[0].id, 1).await.unwrap());
         assert!(reopened.delete_document_template(saved[0].id, 2).await.unwrap());
         assert!(reopened.document_templates().await.unwrap().is_empty());

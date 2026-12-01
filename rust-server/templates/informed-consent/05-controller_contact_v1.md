@@ -7,9 +7,32 @@ order: 50
 
 ### Data controller and contact person
 
-- Controller: Universität des Saarlandes (Saarland University), represented by its President, Campus, 66123 Saarbrücken, Germany. Email: info@uni-saarland.de, telephone: +49 681 302-0.
-- Data protection officer: Behördlicher Datenschutzbeauftragter der Universität des Saarlandes (official data protection officer of Saarland University), Postfach 15 11 50, 66041 Saarbrücken, Germany. Email: datenschutz@uni-saarland.de, telephone: +49 681 302-2813.
-- Study contact person: {{name}}, Researcher, {{institution}}, {{email}}
+- Controller:
+
+    > Universität des Saarlandes
+    > (Saarland University)
+    > Campus
+    > 66123 Saarbrücken
+    > Germany
+    > Email: info@uni-saarland.de
+    > Telephone: +49 681 302-0
+
+- Data protection officer:
+
+    > Behördlicher Datenschutzbeauftragter der Universität des Saarlandes
+    > (official data protection officer of Saarland University)
+    > Postfach 15 11 50
+    > 66041 Saarbrücken
+    > Germany
+    > Email: datenschutz@uni-saarland.de
+    > Telephone: +49 681 302-2813
+
+- Study contact person: 
+
+    > {{name}}
+    > Occupation: Researcher
+    > {{institution}}
+    > {{email}}
 
 ### How to contact
 

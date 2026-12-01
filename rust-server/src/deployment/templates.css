@@ -13,6 +13,7 @@
 #templates .template-inputs-body { display: grid; gap: 1rem; min-width: 0; }
 #templates .template-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
 #templates .template-fields:empty { display: none; }
+#templates .template-fields label.template-check { display: flex; align-items: center; gap: .5rem; align-self: end; min-height: 2.25rem; }
 #templates .template-text summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }
 #templates [data-library-status] { align-self: center; }
 @media (max-width: 750px) { #templates .template-section, #templates .template-fields { grid-template-columns: 1fr; } }

@@ -770,6 +770,8 @@ async fn health_and_public_config_expose_client_bootstrap_shape() {
         .completion_paths
         .technical_failure = "SILVERHERON".to_string();
     config.recruitment.prolific.completion_paths.no_consent = "NOCONSENT".to_string();
+    config.direct.consents[0].body = "See {{privacy notice URL}} for details.".to_string();
+    let public_base = config.server.public_base_url.clone();
     let router = build_router(live_game(), config, ServeOptions::default())
         .await
         .unwrap();
@@ -787,6 +789,11 @@ async fn health_and_public_config_expose_client_bootstrap_shape() {
     assert!(public_config.get("participant_title").is_none());
     assert!(public_config["institution"].is_null());
     assert_eq!(public_config["consents"][0]["id"], "study");
+    // The consent's privacy link is filled with this experiment's own privacy page.
+    let body = public_config["consents"][0]["body"].as_str().unwrap();
+    assert!(!body.contains("{{privacy notice URL}}"));
+    assert!(body.starts_with("See ") && body.ends_with("/information/privacy/ for details."), "{body}");
+    assert!(body.contains(public_base.trim_end_matches('/')), "{body}");
     assert_eq!(public_config["communication"]["mode"], "speech");
     assert!(public_config.get("voice").is_none());
     assert_eq!(public_config["recruitment"]["provider"], "direct");

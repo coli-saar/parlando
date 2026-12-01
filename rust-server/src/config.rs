@@ -9,6 +9,10 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Consent placeholder for the experiment's own privacy notice page. Configurations keep it;
+/// the server replaces it with the concrete URL whenever consent text is shown or downloaded.
+pub(crate) const PRIVACY_NOTICE_URL_PLACEHOLDER: &str = "{{privacy notice URL}}";
+
 /// Runtime-owned lifecycle limits for one game session.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -754,7 +758,9 @@ impl ExperimentConfig {
             if item.body.trim().is_empty() || item.body.chars().count() > 20_000 {
                 bail!("direct consent bodies must contain 1 to 20000 characters");
             }
-            if item.body.contains("{{") || item.body.contains("}}") {
+            // The privacy notice link is filled in when the text is shown, so it may remain.
+            let unresolved = item.body.replace(PRIVACY_NOTICE_URL_PLACEHOLDER, "");
+            if unresolved.contains("{{") || unresolved.contains("}}") {
                 bail!("direct consent bodies must not contain unresolved template placeholders");
             }
         }

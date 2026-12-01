@@ -1,13 +1,14 @@
-import { safeMarkdown } from './document-markdown.js';
+import { safeMarkdown, selectVariant } from './document-markdown.js';
 // Jurisdiction Markdown is loaded at startup and supplied by the authenticated catalogue asset.
 import PRIVACY_TEMPLATES from './privacy-notice-templates.js';
 
-// Returns the complete template without interpolating or inferring any study facts.
-export function generatePrivacyNotice(jurisdiction) {
+// Returns the template for one jurisdiction and hosting variant (`institute` or `railway`)
+// without interpolating or inferring any study facts.
+export function generatePrivacyNotice(jurisdiction, hosting = 'institute') {
   if (!jurisdiction) return '';
   const template = PRIVACY_TEMPLATES.find(t => t.id === jurisdiction);
   if (!template) throw new Error('Unsupported privacy notice jurisdiction');
-  return template.body;
+  return selectVariant(template.body, hosting);
 }
 
 // Escaped previews use the exact snapshot that will be saved; links open the saved public notice.

@@ -2,7 +2,7 @@ import { createConsentEditor } from './consent-config.js';
 import CONSENT_TEMPLATES from './consent-templates.js';
 import IMPRINT_TEMPLATES from './imprint-templates.js';
 import PRIVACY_TEMPLATES from './privacy-notice-templates.js';
-import { safeMarkdown } from './document-markdown.js';
+import { safeMarkdown, selectVariant } from './document-markdown.js';
 import { generateImprint } from './imprint-config.js';
 import { generatePrivacyNotice } from './privacy-notice-config.js';
 
@@ -10,7 +10,7 @@ import { generatePrivacyNotice } from './privacy-notice-config.js';
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
-const consent = createConsentEditor({ templates: CONSENT_TEMPLATES, escapeHtml, safeMarkdown });
+const consent = createConsentEditor({ templates: CONSENT_TEMPLATES, escapeHtml, safeMarkdown, selectVariant });
 
 // One jurisdiction selects both notices. A jurisdiction offered by only one catalogue
 // leaves the other notice empty rather than substituting another jurisdiction's text.
@@ -26,9 +26,10 @@ function today() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-// Returns a notice's template text for a jurisdiction, or '' when its catalogue lacks one.
-function noticeTemplate(key, jurisdiction) {
-  return NOTICES[key].templates.some(template => template.id === jurisdiction) ? NOTICES[key].generate(jurisdiction) : '';
+// Returns a notice's template text for a jurisdiction and hosting variant, or '' when its
+// catalogue lacks the jurisdiction.
+function noticeTemplate(key, jurisdiction, hosting) {
+  return NOTICES[key].templates.some(template => template.id === jurisdiction) ? NOTICES[key].generate(jurisdiction, hosting) : '';
 }
 
 // Owns shared document drafts; saving never writes an experiment configuration.
@@ -62,6 +63,8 @@ export function createTemplateLibrary(root, request, notify) {
 
   // Returns the current shared jurisdiction.
   const jurisdiction = () => editors.querySelector('[data-template-jurisdiction]').value;
+  // Returns the hosting variant: `railway` when external hosting is ticked, else `institute`.
+  const hosting = () => editors.querySelector('[data-template-hosting]').checked ? 'railway' : 'institute';
 
   // Captures the three documents as a single reusable snapshot, including field bindings.
   function read() {
@@ -75,6 +78,7 @@ export function createTemplateLibrary(root, request, notify) {
         consents: Array.from(editors.querySelectorAll('.consent-item')).map(consent.readConsentItem),
         imprint: notice('imprint'),
         privacy_notice: notice('privacy_notice'),
+        hosting: hosting(),
         notice_fields: { imprint: structuredClone(notices.imprint.data), privacy_notice: structuredClone(notices.privacy_notice.data) },
       },
     };
@@ -132,10 +136,11 @@ export function createTemplateLibrary(root, request, notify) {
     const documents = structuredClone(draft?.documents || record?.documents || {});
     const chosen = documents.privacy_notice?.jurisdiction || documents.imprint?.country
       || (documents.privacy_notice?.text?.trim() || documents.imprint?.text?.trim() ? '' : 'EU');
+    const chosenHosting = documents.hosting === 'railway' ? 'railway' : 'institute';
     // Start empty notices from the chosen templates while preserving saved text.
     for (const key of Object.keys(NOTICES)) {
       if (!documents[key]?.text?.trim()) {
-        documents[key] = { text: noticeTemplate(key, chosen) };
+        documents[key] = { text: noticeTemplate(key, chosen, chosenHosting) };
         if (documents.notice_fields) delete documents.notice_fields[key];
       }
     }
@@ -150,13 +155,13 @@ export function createTemplateLibrary(root, request, notify) {
     const textEditor = key => `<details class="template-text"><summary>${NOTICES[key].title} text</summary><textarea rows="16" maxlength="${NOTICES[key].maxlength}" data-notice-text="${key}">${escapeHtml(documents[key].text)}</textarea></details>`;
     editors.innerHTML = `<section class="template-section template-inputs"><h2>Study details</h2><div class="template-inputs-body">
         <p class="config-help">These details fill the informed consent, imprint and privacy notice previewed below.</p>
-        <div class="template-fields"><label><span>Jurisdiction</span><select data-template-jurisdiction>${options}</select></label>${consent.renderConsentFacts(values)}</div>
+        <div class="template-fields"><label><span>Jurisdiction</span><select data-template-jurisdiction>${options}</select></label><label class="template-check"><input type="checkbox" data-template-hosting ${chosenHosting === 'railway' ? 'checked' : ''}><span>External hosting (Railway)</span></label>${consent.renderConsentFacts(values)}</div>
         <p class="config-help" data-privacy-scope></p>
         <div class="template-fields" data-notice-fields></div>
         <p class="config-help">Last reviewed: <strong data-last-reviewed></strong>, set automatically to the date this document was created.</p>
-        ${consent.renderConsentEditor({ path: 'direct.consents' }, documents.consents || [])}
+        ${consent.renderConsentEditor({ path: 'direct.consents' }, documents.consents || [], chosenHosting)}
         ${textEditor('imprint')}${textEditor('privacy_notice')}
-        <p class="config-help">Changing the jurisdiction replaces both notice drafts with its templates. Replace any remaining {{placeholders}} directly in the text. Save this template to reuse it in experiments.</p>
+        <p class="config-help">Changing the jurisdiction replaces both notice drafts with its templates. Changing external hosting also replaces the informed consent, including edits to its data-collection sections. The informed consent’s {{privacy notice URL}} is filled in automatically with each experiment’s own privacy notice page. Replace any other remaining {{placeholders}} directly in the text. Save this template to reuse it in experiments.</p>
       </div></section>
       <section class="template-section"><h2>Informed consent</h2><div data-consent-previews></div></section>
       <section class="template-section"><h2>Imprint</h2><div class="document-markdown" data-notice-preview="imprint"></div></section>
@@ -183,10 +188,19 @@ export function createTemplateLibrary(root, request, notify) {
       renderPreviews();
     }
   });
-  // A new jurisdiction creates new notice documents, dated today, from its templates.
+  // A new jurisdiction or hosting choice creates new notice documents, dated today, from
+  // their templates. A hosting change also regenerates the consent form in that variant;
+  // shared study values are applied again to every new document.
   editors.addEventListener('change', event => {
-    if (!event.target.matches('[data-template-jurisdiction]')) return;
-    for (const key of Object.keys(NOTICES)) notices[key] = consent.createLinkedText(noticeTemplate(key, jurisdiction()), undefined, true);
+    const hostingChanged = event.target.matches('[data-template-hosting]');
+    if (!hostingChanged && !event.target.matches('[data-template-jurisdiction]')) return;
+    if (hostingChanged) {
+      const previous = editors.querySelector('[data-consent-editor]');
+      previous.insertAdjacentHTML('afterend', consent.renderConsentEditor({ path: 'direct.consents' }, [], hosting()));
+      previous.remove();
+      consent.initializeConsentEditor(editors.querySelector('[data-consent-editor]'), renderPreviews);
+    }
+    for (const key of Object.keys(NOTICES)) notices[key] = consent.createLinkedText(noticeTemplate(key, jurisdiction(), hosting()), undefined, true);
     values.last_reviewed = today();
     applyAllValues();
     updateScope();

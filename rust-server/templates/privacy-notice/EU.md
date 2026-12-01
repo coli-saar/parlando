@@ -10,9 +10,12 @@ Last reviewed: {{DATE_LAST_REVIEWED}}
 
 ### Study operator and public contact details
 
-- Institution: {{your institution}}
-- Study contact: {{your name}}, Researcher
-- Email: {{your email}}
+- Study contact person:
+
+    > {{your name}}
+    > Occupation: Researcher
+    > {{your institution}}
+    > {{your email}}
 
 ### Study data handling
 
@@ -25,20 +28,48 @@ The informed consent form describes the following data collection:
 
 These data come from your participation, microphone input, recruitment information, and records generated during the game. “Other research data” does not mean anonymous data: research records remain linked to your recruitment identifier during the study, and message content may itself contain identifying information.
 
+:::institute
 Parlando does not write participant IP addresses to its research database or corpus exports. The hosting infrastructure does not retain access logs containing participant IP addresses. Parlando records operational study events, such as connection changes, as described above.
+:::
+:::railway
+Parlando does not write participant IP addresses to its research database or corpus exports. The hosting provider Railway records the IP address of each request in its HTTP logs and keeps these logs for {{Railway log retention}}. Parlando records operational study events, such as connection changes, as described above.
+:::
 
 ### Controller and privacy contact
 
 Study enquiries can be directed to {{your name}} at {{your institution}}, {{your email}}.
-Controller: Universität des Saarlandes (Saarland University), represented by its President, Campus, 66123 Saarbrücken, Germany. Email: info@uni-saarland.de, telephone: +49 681 302-0.
-Data protection officer: Behördlicher Datenschutzbeauftragter der Universität des Saarlandes (official data protection officer of Saarland University), Postfach 15 11 50, 66041 Saarbrücken, Germany. Email: datenschutz@uni-saarland.de, telephone: +49 681 302-2813.
+
+- Controller:
+
+    > Universität des Saarlandes
+    > (Saarland University)
+    > Campus
+    > 66123 Saarbrücken
+    > Germany
+    > Email: info@uni-saarland.de
+    > Telephone: +49 681 302-0
+
+- Data protection officer:
+
+    > Behördlicher Datenschutzbeauftragter der Universität des Saarlandes
+    > (official data protection officer of Saarland University)
+    > Postfach 15 11 50
+    > 66041 Saarbrücken
+    > Germany
+    > Email: datenschutz@uni-saarland.de
+    > Telephone: +49 681 302-2813
 
 ### Collection and use
 
 - Your recruitment identifier is used for recruitment verification, participation and payment administration, and locating records for access, correction, deletion, or withdrawal requests.
 - As described in the informed consent, this study uses live voice communication and Speechmatics transcription. Parlando relays live microphone audio to your partner and sends audio to the configured Speechmatics service and stores final transcripts and speech timing; interim recognition hypotheses are not stored. Parlando does not store raw microphone audio. The study uses Speechmatics’ European real-time endpoint with model-training sharing disabled. Speechmatics processes audio in memory, returns transcripts and discards them without retaining audio or transcript content. Parlando retains the returned final transcripts as research data. See Speechmatics’ [data-handling documentation](https://docs.speechmatics.com/administration/security-and-compliance) and [training opt-in explanation](https://www.speechmatics.com/pricing).
 - Game interaction data and achieved scores are stored as collected for the research described above. Study-specific identifiers and message transcripts are retained during the study, until {{end date}}, and then included in the conductor’s anonymization process. This includes removing recruitment links and reviewing and removing identifying content before scientific reuse and publication.
+:::institute
 - When your partner is an AI agent, it receives transcribed text rather than your microphone audio. When synthesized speech is enabled, Parlando sends the agent’s message text to its configured ElevenLabs text-to-speech service. Generated audio is relayed for playback and is not stored by Parlando; message text and speech timing can be retained. The AI agent runs locally on the institute’s infrastructure in Germany; no external AI inference provider receives study data. Speechmatics transcription and ElevenLabs speech synthesis remain separate external services as described in this notice.
+:::
+:::railway
+- When your partner is an AI agent, it receives transcribed text rather than your microphone audio. When synthesized speech is enabled, Parlando sends the agent’s message text to its configured ElevenLabs text-to-speech service. Generated audio is relayed for playback and is not stored by Parlando; message text and speech timing can be retained. The AI agent runs inside the Parlando server hosted by Railway; no external AI inference provider receives study data. Speechmatics transcription and ElevenLabs speech synthesis remain separate external services as described in this notice.
+:::
 
 After a two-person game completes normally, live voice may remain open for up to one minute. Speech during this final minute is not transcribed or stored by Parlando. Participants can mute their microphone or end voice chat immediately.
 
@@ -48,17 +79,40 @@ Parlando records configured consent declarations, including acceptance, declarat
 
 #### Hosting, access and protection
 
+:::institute
 {{institute}} hosts the Parlando server ({{server}}) in Germany. During the study, research records are stored in pseudonymized form in its SQLite database under the institute’s research-data guidelines. Access to the stored research records is restricted to the study conductor and authorized technical administrators of {{institute}} for study administration and server operation. Participants use their own live sessions; partner and external-service access is limited to the processing described in the informed consent and this notice.
+:::
+:::railway
+The Parlando server ({{server}}) runs on Railway, a cloud hosting service of Railway Corporation (United States), in the Railway region {{Railway region}}. Railway acts as a processor under a data processing agreement with Saarland University. During the study, research records are stored in pseudonymized form in an SQLite database on a storage volume in that region, under the institute’s research-data guidelines. Access to the stored research records is restricted to the study conductor and authorized technical administrators of {{institute}} for study administration and server operation; Railway and its infrastructure provider (Google Cloud Platform) process the data only as processors to operate the service. Participants use their own live sessions; partner and external-service access is limited to the processing described in the informed consent and this notice.
+:::
 
-The webserver uses HTTPS to protect data in transit and access controls to restrict administrative access. The server and its research database are not backed up. Parlando does not provide built-in database encryption. Germany is the hosting location for Parlando-managed data; external service providers and the published dataset have the separate arrangements described below. The study team completes payment administration and resolves administrative matters before the study ends ({{end date}}). There is no separate retention period for identifiable payment, consent or other administrative records held by the study team; these are deleted by the end of the study. External providers’ own record-retention arrangements are described separately.
+The webserver uses HTTPS to protect data in transit and access controls to restrict administrative access.
+:::institute
+The server and its research database are not backed up. Parlando does not provide built-in database encryption. Germany is the hosting location for Parlando-managed data; external service providers and the published dataset have the separate arrangements described below.
+:::
+:::railway
+Railway encrypts stored data at rest. Railway backs up customer data as part of its service, and backups of the research database are kept for up to {{Railway backup retention}}. The stored data remain in the chosen Railway region; Railway’s own operations are primarily based in the United States (see “International transfers” below). External service providers and the published dataset have the separate arrangements described below.
+:::
+The study team completes payment administration and resolves administrative matters before the study ends ({{end date}}). There is no separate retention period for identifiable payment, consent or other administrative records held by the study team; these are deleted by the end of the study. External providers’ own record-retention arrangements are described separately.
 
 #### Anonymization and handling of requests
 
-The recruitment identifier is kept separately from normal research and corpus exports and is scheduled for deletion when the study ends ({{end date}}). After that date, the study conductor anonymizes the research data by removing recruitment links and reviewing and removing identifying content. Once anonymization is complete, individual contributions can no longer be located by identity. The study conductor is responsible for carrying out this schedule: Parlando does not automatically delete completed research sessions after a fixed period or anonymize them when the study end date is reached. Its participant-deletion operation removes the participant and all shared sessions involving them, including the other partner’s contributions to those sessions. Deletion is blocked while an affected session is unfinished. Before anonymization, the study conductor resolves outstanding requests concerning identifiable research contributions. Anonymization includes removing recruitment links and reviewing and removing identifying content in all working copies and exports under the study team’s control. If recipients hold identifiable copies, the conductor instructs them to apply the corresponding corrections or deletions; Parlando’s deletion operation does not update those copies automatically. Only the verified anonymized dataset is published. There are no server or research-database backups to expire or restore. The study team does not retain identifiable administrative records under a separate post-study schedule.
+The recruitment identifier is kept separately from normal research and corpus exports and is scheduled for deletion when the study ends ({{end date}}). After that date, the study conductor anonymizes the research data by removing recruitment links and reviewing and removing identifying content. Once anonymization is complete, individual contributions can no longer be located by identity. The study conductor is responsible for carrying out this schedule: Parlando does not automatically delete completed research sessions after a fixed period or anonymize them when the study end date is reached. Its participant-deletion operation removes the participant and all shared sessions involving them, including the other partner’s contributions to those sessions. Deletion is blocked while an affected session is unfinished. Before anonymization, the study conductor resolves outstanding requests concerning identifiable research contributions. Anonymization includes removing recruitment links and reviewing and removing identifying content in all working copies and exports under the study team’s control. If recipients hold identifiable copies, the conductor instructs them to apply the corresponding corrections or deletions; Parlando’s deletion operation does not update those copies automatically. Only the verified anonymized dataset is published. The study team does not retain identifiable administrative records under a separate post-study schedule.
+:::institute
+There are no server or research-database backups to expire or restore.
+:::
+:::railway
+Copies of the research data in Railway backups are removed when those backups expire, at the latest {{Railway backup retention}} after anonymization or deletion.
+:::
 
 Only after anonymization has been completed and verified will the research dataset be made publicly available at {{data platform}} under {{license}} for further scientific use.
 
+:::institute
 The informed consent describes live voice communication and Speechmatics transcription as part of this study. Recipients during participation include your interaction partner, the study conductor and authorized administrators, and Speechmatics for transcription. If your partner is an AI agent, the locally operated AI agent receives transcribed text rather than microphone audio; ElevenLabs receives the agent’s text when synthesized speech is used. Prolific handles recruitment and payment for participants recruited through that platform. These partner-dependent services are described in the consent; they are not presented as separate participant opt-ins. External-provider arrangements are described under “Legal basis and international transfers” below.
+:::
+:::railway
+The informed consent describes live voice communication and Speechmatics transcription as part of this study. Recipients during participation include your interaction partner, the study conductor and authorized administrators, Railway as hosting provider, and Speechmatics for transcription. If your partner is an AI agent, the AI agent running on the Parlando server receives transcribed text rather than microphone audio; ElevenLabs receives the agent’s text when synthesized speech is used. Prolific handles recruitment and payment for participants recruited through that platform. These partner-dependent services are described in the consent; they are not presented as separate participant opt-ins. External-provider arrangements are described under “Legal basis and international transfers” below.
+:::
 
 ### Cookies and similar technologies
 
@@ -98,7 +152,14 @@ ElevenLabs (used only when the AI agent speaks with synthesized speech) receives
 
 Prolific (for participants recruited through Prolific) is an independent controller for your Prolific account, screening and payment data under its own privacy notice, and is registered as a data controller with the UK Information Commissioner’s Office. Parlando sends no research data to Prolific. It reads your study and submission status from Prolific to verify your participation, and at the end returns you to Prolific with a completion code, which Prolific uses to process your payment.
 
+:::institute
 There are no other recipients of study data. Parlando does not use analytics, advertising or other third-party services in the participant pages.
+:::
+:::railway
+Railway Corporation (United States) hosts the Parlando server and stores the research database as a processor. The stored data remain in the chosen Railway region, but Railway states that its primary processing operations take place in the United States. For transfers to the United States, Railway lists certification under the EU-U.S. Data Privacy Framework, and its [data processing agreement](https://railway.com/legal/dpa) incorporates the EU Standard Contractual Clauses. Railway keeps HTTP logs, including IP addresses, for {{Railway log retention}}, and deletes or anonymizes customer data when the customer account is deleted.
+
+There are no other recipients of study data. Parlando does not use analytics, advertising or other third-party services in the participant pages.
+:::
 
 ### Your rights
 
@@ -110,7 +171,19 @@ For participants recruited through Prolific, recruitment verification is handled
 
 For questions or concerns about how your personal data are handled, contact {{institute}} at {{email}}. This is the study’s internal contact, not an independent supervisory authority.
 
-You have the right to lodge a complaint with a data-protection supervisory authority, particularly in the EU/EEA country where you normally live, work, or where the alleged infringement occurred. Contact details are available in the [official directory of supervisory authorities](https://www.edpb.europa.eu/contact/file-a-complaint_en). You do not need to contact the study team first. The supervisory authority responsible for Saarland University is the Unabhängiges Datenschutzzentrum Saarland (Saarland data protection authority), Fritz-Dobisch-Straße 12, 66111 Saarbrücken, Germany. Email: poststelle@datenschutz.saarland.de, telephone: +49 681 94781-0. Complaints can be submitted through its [complaint page](https://www.datenschutz.saarland.de/online-dienste/beschwerde-kontrollanregung). The university’s data protection officer named above is a separate internal contact.
+You have the right to lodge a complaint with a data-protection supervisory authority, particularly in the EU/EEA country where you normally live, work, or where the alleged infringement occurred. Contact details are available in the [official directory of supervisory authorities](https://www.edpb.europa.eu/contact/file-a-complaint_en). You do not need to contact the study team first.
+
+The supervisory authority responsible for Saarland University is:
+
+> Unabhängiges Datenschutzzentrum Saarland
+> (Saarland data protection authority)
+> Fritz-Dobisch-Straße 12
+> 66111 Saarbrücken
+> Germany
+> Email: poststelle@datenschutz.saarland.de
+> Telephone: +49 681 94781-0
+
+Complaints can be submitted through its [complaint page](https://www.datenschutz.saarland.de/online-dienste/beschwerde-kontrollanregung). The university’s data protection officer named above is a separate internal contact.
 
 ### Further information
 

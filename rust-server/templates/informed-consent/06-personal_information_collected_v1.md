@@ -22,6 +22,11 @@ The data collected above will be processed in the following ways:
 ### Additional information   
 
 - After a two-person game completes normally, live voice may remain open for up to one minute. Speech during this final minute is not transcribed or stored by Parlando. Participants can mute their microphone or end voice chat immediately. 
+:::institute
 - In case where one of the players is an AI agent, the text-to-speech service receives only text written by the agent, not the microphone audio, messages, transcripts, identifier, or game state. The agent also only receives the transcribed text and not the microphone audio. The AI agent runs locally on the institute’s infrastructure in Germany; study data are not sent to an external AI inference provider. This does not change the separate use of Speechmatics and the text-to-speech service described above.
+:::
+:::railway
+- In case where one of the players is an AI agent, the text-to-speech service receives only text written by the agent, not the microphone audio, messages, transcripts, identifier, or game state. The agent also only receives the transcribed text and not the microphone audio. The AI agent runs inside the Parlando server hosted by Railway; study data are not sent to an external AI inference provider. This does not change the separate use of Speechmatics and the text-to-speech service described above.
+:::
 - Parlando assigns a random participant ID for this study which is linked to the Prolific ID or other recruitment identifier. This connection is retained for the duration of the study only for the above stated purposes.
 - Parlando does not write participant IP addresses to its research database or corpus exports. However, the underlying hosting infrastructure settings, the web server, hosting service, firewall, or reverse proxy may separately record IP addresses and access logs. 
