@@ -33,12 +33,12 @@ mod tests {
 
     /// Every shipped jurisdiction survives configuration serialization with its editable notice text.
     #[test]
-    fn six_jurisdictions_roundtrip_and_validate() {
+    fn active_jurisdictions_roundtrip_and_validate() {
         let ids: Vec<_> = catalogue()
             .iter()
             .map(|template| template.id.as_str())
             .collect();
-        assert_eq!(ids, ["EU", "CA", "UK", "CH", "CAN", "BR"]);
+        assert_eq!(ids, ["EU", "DE"]);
         for id in ids {
             let mut config = crate::config::ExperimentConfig::default();
             config.database.url = "sqlite:///:memory:".to_owned();

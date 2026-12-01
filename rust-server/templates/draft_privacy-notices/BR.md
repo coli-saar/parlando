@@ -1,11 +1,11 @@
 ---
-id: "CH"
-title: "Switzerland"
-description: "Federal Act on Data Protection (FADP), especially Article 19. Check any applicable cantonal/public-sector rules."
-order: 4
+id: "BR"
+title: "Brazil"
+description: "LGPD starting point, including Articles 9, 18, 20 and 41. Confirm the applicable research/public-sector rules."
+order: 6
 ---
 
-Selected template: Switzerland
+Selected template: Brazil
 Last reviewed: {{DATE_LAST_REVIEWED}}
 
 ### Study operator and public contact details
@@ -50,22 +50,31 @@ Recipients during participation include your interaction partner and Speechmatic
 
 ### Cookies and similar technologies
 
-{{COOKIES_LOCAL_STORAGE_AND_SIMILAR_TECHNOLOGIES_PURPOSES_DURATION_AND_CHOICES_OR_NONE}}
+Parlando's participant client does not set cookies. It uses browser session storage (`parlando.participant.<server URL>`) to hold an authentication credential so that you can reload the page or reconnect in the same tab without losing access to your study session. This storage is scoped to the tab and normally ends when the tab is closed; browser session-restoration features may retain it. Clearing it can prevent you from reconnecting to the same participation session. If browser storage is unavailable, the credential remains in memory for the current page only.
 
-### Swiss disclosures
+For signed-in study administrators, Parlando uses first-party authentication cookies. The hosting dashboard cookie (`parlando_host` or `__Host-parlando_host`, possibly with a port-specific suffix) expires after 12 hours. The experiment administration cookie (`parlando_admin`), where that sign-in interface is used, expires after 30 days; its server-side session also expires after seven days of inactivity. Signing out clears the corresponding cookie and revokes that session. These cookies support administrator access, not participant tracking.
 
-{{FOREIGN_DESTINATION_COUNTRIES_AND_APPLICABLE_TRANSFER_SAFEGUARDS_OR_EXCEPTIONS}}
+If the study uses the Counterweight Hotel game, it also stores display preferences (reduced motion, lift animation and viewing angle) in local storage under `counterweight-hotel.view`. These preferences have no application-set expiry and remain until browser site data is cleared. Clearing them resets the display preferences.
+
+You can clear or block cookies and browser storage using your browser's site-data settings. Blocking or clearing authentication storage may interrupt sign-in or reconnection. Parlando itself does not include advertising or analytics cookies. Additional games, embedded services or hosting components may have their own storage behavior; the study operator must describe any such additions in this notice before deployment.
+
+### Brazilian disclosures
+
+{{LEGAL_BASIS_PER_PURPOSE_LEGITIMATE_INTERESTS_AND_SPECIAL_CATEGORY_CONDITIONS_IF_APPLICABLE}}
+{{CONTROLLER_ENCARREGADO_CONTACT_PROCESSING_AGENTS_RESPONSIBILITIES_SHARED_USE_AND_REFUSAL_OF_CONSENT}}
+{{INTERNATIONAL_TRANSFER_DESTINATIONS_RECIPIENTS_SAFEGUARDS_AND_HOW_TO_OBTAIN_A_COPY_OR_NONE}}
 
 ### Your rights
 
-Subject to applicable conditions, you may request information about processing and seek correction or deletion. You may contact the Federal Data Protection and Information Commissioner about data-protection concerns.
+Subject to LGPD conditions, you may request confirmation of processing, access, correction, anonymization/blocking/deletion of unnecessary or unlawfully processed data, portability, and information about sharing. You may revoke consent and request deletion of consent-based data, subject to statutory exceptions. You may petition the ANPD.
 To request access, correction, deletion, or withdrawal of consent, email {{study contact email}} with the study name, your study-specific participant ID or recruitment identifier, and {{the action to take}}. You do not need to give a reason for withdrawing consent. The informed consent form includes an email template.
 
 Please submit requests concerning research contributions before the planned anonymization at the end of the study ({{end date}}). After completed anonymization, we cannot locate contributions by identity. You can still contact us about any identifiable records that remain.
 {{TODO: Specify proportionate identity verification, applicable request procedures and limits, and the competent regulator's complaint contact or link.}}
+{{WHICH_DATA_ARE_REQUIRED_BY_LAW_CONTRACT_OR_PARTICIPATION_AND_CONSEQUENCES_OF_NOT_PROVIDING_THEM}}
 {{WHETHER_SIGNIFICANT_AUTOMATED_DECISIONS_OR_PROFILING_OCCUR_LOGIC_EFFECTS_AND_REVIEW_RIGHTS}}
 
 ### Official sources
 
-https://www.edoeb.admin.ch/en/duty-to-provide-information
-https://www.edoeb.admin.ch/en/knowing-and-asserting-my-rights
+https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm
+https://www.gov.br/anpd/pt-br/assuntos/titular-de-dados

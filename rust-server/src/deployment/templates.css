@@ -18,3 +18,5 @@
 
 /* Highlight linked placeholders and values only in document previews. */
 #templates .template-field-highlight { background: #fff3cc; color: #352b12; padding: .05em .15em; border-radius: .2em; box-decoration-break: clone; }
+
+#templates .notice-specific-fields { display: grid; gap: 1rem; }

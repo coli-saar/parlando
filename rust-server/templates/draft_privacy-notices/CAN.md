@@ -1,11 +1,11 @@
 ---
-id: "CA"
-title: "California"
-description: "CCPA/CPRA starting point for covered businesses, including notice at collection. Check coverage; selection alone does not establish applicability."
-order: 2
+id: "CAN"
+title: "Canada"
+description: "PIPEDA-based starting point. Determine federal, provincial and public-sector coverage, including Quebec, Alberta and British Columbia, before use."
+order: 5
 ---
 
-Selected template: California
+Selected template: Canada
 Last reviewed: {{DATE_LAST_REVIEWED}}
 
 ### Study operator and public contact details
@@ -50,23 +50,28 @@ Recipients during participation include your interaction partner and Speechmatic
 
 ### Cookies and similar technologies
 
-{{COOKIES_LOCAL_STORAGE_AND_SIMILAR_TECHNOLOGIES_PURPOSES_DURATION_AND_CHOICES_OR_NONE}}
+Parlando's participant client does not set cookies. It uses browser session storage (`parlando.participant.<server URL>`) to hold an authentication credential so that you can reload the page or reconnect in the same tab without losing access to your study session. This storage is scoped to the tab and normally ends when the tab is closed; browser session-restoration features may retain it. Clearing it can prevent you from reconnecting to the same participation session. If browser storage is unavailable, the credential remains in memory for the current page only.
 
-### California disclosures
+For signed-in study administrators, Parlando uses first-party authentication cookies. The hosting dashboard cookie (`parlando_host` or `__Host-parlando_host`, possibly with a port-specific suffix) expires after 12 hours. The experiment administration cookie (`parlando_admin`), where that sign-in interface is used, expires after 30 days; its server-side session also expires after seven days of inactivity. Signing out clears the corresponding cookie and revokes that session. These cookies support administrator access, not participant tracking.
 
-The study collects recruitment and study identifiers, live audio, transcripts, and game activity including actions, timing, and scores for the purposes and retention periods described above. Hosting logs depend on the deployment settings.
-{{TODO: Map these data to the applicable California personal-information categories, identify any sensitive personal information, and confirm retention per category, including provider and hosting-log retention.}}
-{{CATEGORIES_SOURCES_PURPOSES_AND_DISCLOSURES_WITH_RECIPIENT_CATEGORIES_DURING_THE_PRECEDING_12_MONTHS}}
-{{SALE_AND_SHARING_PRACTICES_OPT_OUT_LINKS_GLOBAL_PRIVACY_CONTROL_AND_APPLICABLE_SENSITIVE_INFORMATION_LIMITS}}
+If the study uses the Counterweight Hotel game, it also stores display preferences (reduced motion, lift animation and viewing angle) in local storage under `counterweight-hotel.view`. These preferences have no application-set expiry and remain until browser site data is cleared. Clearing them resets the display preferences.
+
+You can clear or block cookies and browser storage using your browser's site-data settings. Blocking or clearing authentication storage may interrupt sign-in or reconnection. Parlando itself does not include advertising or analytics cookies. Additional games, embedded services or hosting components may have their own storage behavior; the study operator must describe any such additions in this notice before deployment.
+
+### Canadian disclosures
+
+{{APPLICABLE_FEDERAL_PROVINCIAL_OR_PUBLIC_SECTOR_LAW_PRIVACY_OFFICER_AND_ADDITIONAL_PROVINCIAL_DISCLOSURES}}
+{{CONSENT_CHOICES_SIGNIFICANT_PRIVACY_RISKS_WITHDRAWAL_CONSEQUENCES_AND_LAWFUL_EXCEPTIONS}}
+{{INTERNATIONAL_TRANSFER_DESTINATIONS_RECIPIENTS_SAFEGUARDS_AND_HOW_TO_OBTAIN_A_COPY_OR_NONE}}
 
 ### Your rights
 
-Subject to applicable exceptions, California residents may request access/knowledge, deletion and correction, opt out of sale or sharing, and limit qualifying uses of sensitive personal information. Exercising applicable rights must not result in unlawful discrimination.
-For study-data requests, email {{study contact email}} with the study name, your study-specific participant ID or recruitment identifier, and {{the action to take}}. The informed consent form includes an email template. Please submit requests concerning research contributions before planned anonymization at the end of the study ({{end date}}). Once anonymization is complete, we cannot locate contributions by identity; you can still contact us about any identifiable records that remain.
-{{TODO: Complete the applicable California request methods, identity-verification and authorized-agent procedures, and exceptions.}}
-{{UNDER_16_SALE_OR_SHARING_PRACTICES_AND_APPLICABLE_FINANCIAL_INCENTIVE_DISCLOSURES_OR_NONE}}
+Under applicable law, you may request access to your personal information, challenge its accuracy and compliance with privacy obligations, and withdraw consent subject to legal or contractual restrictions and reasonable notice.
+To request access, correction, deletion, or withdrawal of consent, email {{study contact email}} with the study name, your study-specific participant ID or recruitment identifier, and {{the action to take}}. You do not need to give a reason for withdrawing consent. The informed consent form includes an email template.
+
+Please submit requests concerning research contributions before the planned anonymization at the end of the study ({{end date}}). After completed anonymization, we cannot locate contributions by identity. You can still contact us about any identifiable records that remain.
+{{TODO: Specify proportionate identity verification, applicable request procedures and limits, and the competent regulator's complaint contact or link.}}
 
 ### Official sources
 
-https://oag.ca.gov/privacy/ccpa
-https://cppa.ca.gov/pdf/general_notices.pdf
+https://www.priv.gc.ca/en/privacy-topics/privacy-laws-in-canada/the-personal-information-protection-and-electronic-documents-act-pipeda/p_principle/principles/p_consent/

@@ -61,7 +61,21 @@ export function createTemplateLibrary(root, request, notify) {
       const text = wrapper.querySelector('textarea');
       const selector = wrapper.querySelector('select');
       selector.value = documents[key]?.[key === 'imprint' ? 'country' : 'jurisdiction'] || '';
-      notices[key] = consent.createLinkedText(text.value, documents.notice_fields?.[key]);
+      notices[key] = consent.createLinkedText(text.value, documents.notice_fields?.[key], true);
+      const fields = document.createElement('div');
+      fields.className = 'notice-specific-fields';
+      fields.dataset.noticeFields = key;
+      text.closest('label').before(fields);
+      // Shows only this notice's extra placeholders; shared details retain their original controls.
+      const renderFields = () => {
+        const keys = [...new Set(notices[key].data.bindings.map(binding => binding.key).filter(field => field.startsWith('notice:')))];
+        fields.innerHTML = keys.map(field => `<label class="config-field"><span>${escapeHtml(field.slice(7))}</span><textarea rows="2" data-notice-field="${escapeHtml(field)}">${escapeHtml(notices[key].data.values[field] || '')}</textarea></label>`).join('');
+      };
+      fields.addEventListener('input', event => {
+        if (!event.target.matches('[data-notice-field]')) return;
+        consent.updateLinkedText(notices[key], event.target.dataset.noticeField, event.target.value);
+        synchronizeNotices();
+      });
       wrapper.insertAdjacentHTML('beforeend', `<div class="document-markdown" data-notice-preview="${key}"></div>`);
       // Applicability guidance follows the current jurisdiction without changing its content.
       const updateScope = () => {
@@ -69,15 +83,18 @@ export function createTemplateLibrary(root, request, notify) {
         if (scope) scope.textContent = PRIVACY_TEMPLATES.find(template => template.id === selector.value)?.description || '';
       };
       selector.addEventListener('change', () => {
-        notices[key] = consent.createLinkedText(key === 'imprint' ? generateImprint(selector.value) : generatePrivacyNotice(selector.value));
+        notices[key] = consent.createLinkedText(key === 'imprint' ? generateImprint(selector.value) : generatePrivacyNotice(selector.value), undefined, true);
         updateScope();
+        renderFields();
         synchronizeNotices();
       });
       text.addEventListener('input', () => {
         consent.editLinkedText(notices[key], text.value);
+        renderFields();
         editors.querySelector(`[data-notice-preview="${key}"]`).innerHTML = consent.renderLinkedPreview(notices[key]);
       });
       updateScope();
+      renderFields();
     }
     synchronizeNotices();
   }

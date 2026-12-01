@@ -14,10 +14,17 @@ const CONSENT_FACTS = [
 ];
 
 // Locates supported placeholders in a new body; offsets use JavaScript UTF-16 units.
-function consentFactBindings(body) {
+function consentFactBindings(body, noticeFields = false) {
   return Array.from(body.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)).flatMap(match => {
     const fact = CONSENT_FACTS.find(([, , aliases]) => aliases.includes(match[1].trim().toLowerCase()));
-    return fact ? [{ key: fact[0], start: match.index, end: match.index + match[0].length, placeholder: match[0] }] : [];
+    let key = fact?.[0];
+    if (!key && noticeFields && !['the action to take', 'participant identifier', 'participation date'].includes(match[1].trim().toLowerCase())) {
+      const line = body.slice(body.lastIndexOf('\n', match.index - 1) + 1, match.index).trim();
+      const context = line.match(/^([^:]{1,80}):\s*$/)?.[1];
+      const label = context || match[1].trim().replace(/^TODO:\s*/i, '').replaceAll('_', ' ').toLowerCase();
+      key = `notice:${label.charAt(0).toUpperCase() + label.slice(1)}`;
+    }
+    return key ? [{ key, start: match.index, end: match.index + match[0].length, placeholder: match[0] }] : [];
   });
 }
 
@@ -38,14 +45,16 @@ function reconcileConsentFacts(data, previous, current) {
 }
 
 // Creates the same linked-text state for consent, imprint, and privacy drafts.
-function createLinkedText(body, data) {
-  return { body, data: structuredClone(data || { values: {}, bindings: consentFactBindings(body) }) };
+function createLinkedText(body, data, noticeFields = false) {
+  const state = { body, noticeFields, data: structuredClone(data || { values: {}, bindings: [] }) };
+  editLinkedText(state, body);
+  return state;
 }
 
 // Retains untouched bindings and recognizes newly entered placeholders after a prose edit.
 function editLinkedText(state, body) {
   reconcileConsentFacts(state.data, state.body, body);
-  for (const binding of consentFactBindings(body)) {
+  for (const binding of consentFactBindings(body, state.noticeFields)) {
     if (!state.data.bindings.some(other => binding.start < other.end && binding.end > other.start)) state.data.bindings.push(binding);
   }
   state.data.bindings.sort((a, b) => a.start - b.start);

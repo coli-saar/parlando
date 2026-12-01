@@ -69,8 +69,10 @@ ordinary prose are not inferred.
 ## Configure the public imprint
 
 Under **Templates → Imprint**, select the operator's country.
-The editor has one country selector and one text area. Replace the `{{placeholders}}`
-directly in the notice and remove inapplicable lines. The templates include the
+The editor provides fields for the selected template’s additional details, followed
+by the complete editable notice. Filling a field updates its linked placeholders;
+clearing it restores the placeholder. You can also edit the notice directly and
+remove inapplicable lines. The templates include the
 selected country, applicable legal references and official source links.
 
 Selecting another country replaces the draft with that template. Typing, opening
@@ -87,7 +89,8 @@ them. YAML front matter accepts `id` (a unique two-letter uppercase code, or `EU
 `title`, `description`, and `order`. Keep identifiers used by saved studies.
 
 The body is the complete editable notice. Placeholders matching the eight shared
-study fields are filled automatically; other placeholders require manual completion:
+study fields are filled automatically; other placeholders create fields in the
+imprint section:
 
 ```markdown
 ---
@@ -118,10 +121,12 @@ Use **Pause intake** when recruitment ends. Keep the host running while particip
 
 ## Configure the privacy notice
 
-Under **Templates → Privacy notice**, select **EU/EEA**,
-**California**, **UK**, **Switzerland**, **Canada**, or **Brazil**. Each option loads
-a complete template into a single editable text area. Replace the descriptive
-`{{placeholders}}` with the study's information, including contacts, data collected,
+Under **Templates → Privacy notice**, select **EU/EEA** or **Germany**.
+The Germany template retains the study disclosures and adds TDDDG browser-storage
+and German research-law guidance. Hosting location alone does not determine the
+institute’s applicable federal or state law. Each option loads
+a complete template with additional fields above its editable text area. Fill these
+fields with the study's information, including contacts, data collected,
 purposes, storage, retention, recipients, cookies and jurisdiction-specific details.
 The eight shared study fields also fill matching placeholders here. Other disclosure
 details remain directly editable in the notice.
@@ -141,9 +146,11 @@ The participant footer links to informed consent, privacy notice and imprint.
 
 Each Markdown file in `rust-server/templates/privacy-notice/` supplies one selector
 option, using `id`, `title`, `description`, and `order` front matter. Its body is
-loaded verbatim; `{{placeholders}}` are instructions to replace directly in the
-editor. Matching placeholders use the existing shared fields; no additional fields
-are created.
+loaded verbatim. Matching placeholders use the existing shared fields; remaining
+placeholders create additional fields in the privacy-notice section. Participant
+request placeholders (action, participant identifier and participation date) remain
+for participants to complete. Additional values are saved with the shared template;
+changing jurisdiction replaces them along with the draft.
 
 The server reads the directory at startup. Restart after changing files, then
 select the template and save a new revision to publish updated copy. Existing

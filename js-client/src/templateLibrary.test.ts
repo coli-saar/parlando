@@ -13,8 +13,8 @@ function unit(file: string, names: string[], values: unknown[], exports: string)
   return new Function(...names, source + `\nreturn { ${exports} };`)(...values);
 }
 const { createConsentEditor } = unit('app/consent_config.mjs', [], [], 'createConsentEditor');
-const imprint = unit('app/imprint_config.mjs', ['IMPRINT_TEMPLATES', 'safeMarkdown'], [[{ id: 'EU', title: 'EU', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.' }, { id: 'DE', title: 'Germany', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.' }], (s: string) => s], 'renderImprintEditor, generateImprint');
-const privacy = unit('app/privacy_notice_config.mjs', ['PRIVACY_TEMPLATES', 'safeMarkdown'], [[{ id: 'EU', title: 'EU/EEA', body: 'Contact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.' }], (s: string) => s], 'renderPrivacyNoticeEditor, generatePrivacyNotice');
+const imprint = unit('app/imprint_config.mjs', ['IMPRINT_TEMPLATES', 'safeMarkdown'], [[{ id: 'EU', title: 'EU', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.\nAddress: {{full postal address}}\nLegal form: {{if applicable}}\nRegister: {{if applicable}}' }, { id: 'DE', title: 'Germany', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.' }], (s: string) => s], 'renderImprintEditor, generateImprint');
+const privacy = unit('app/privacy_notice_config.mjs', ['PRIVACY_TEMPLATES', 'safeMarkdown'], [[{ id: 'EU', title: 'EU/EEA', body: 'Contact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.\n{{DATE_LAST_REVIEWED}}' }], (s: string) => s], 'renderPrivacyNoticeEditor, generatePrivacyNotice');
 const { createTemplateLibrary } = unit('deployment/templates.js', ['createConsentEditor', 'CONSENT_TEMPLATES', 'renderImprintEditor', 'generateImprint', 'renderPrivacyNoticeEditor', 'generatePrivacyNotice', 'PRIVACY_TEMPLATES', 'safeMarkdown'], [createConsentEditor, [{ id: 'study', title: 'Study', description: 'Study text', body: '{{name}} studies games.' }], imprint.renderImprintEditor, imprint.generateImprint, privacy.renderPrivacyNoticeEditor, privacy.generatePrivacyNotice, [], safeMarkdown], 'createTemplateLibrary');
 
 /** Shared saves retain all three documents and editing metadata, without publishing an experiment. */
@@ -84,4 +84,41 @@ it('applies documents to an experiment draft without changing saved configuratio
   expect(state.configValue.direct.enabled).toBe(true);
   expect(state.configValue.session.limit).toBe(10);
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+/** Notice-specific inputs retain independent values and bindings across saves and country changes. */
+it('edits and restores extra notice fields without duplicating shared controls', async () => {
+  document.body.innerHTML = '<section id="templates"></section>';
+  const root = document.querySelector('#templates')!;
+  let saved: any;
+  const request = vi.fn(async (_path: string, options?: any) => {
+    if (options?.method === 'POST') {
+      saved = { id: 1, revision: 1, name: options.body.name, documents: structuredClone(options.body.documents) };
+      return saved;
+    }
+    return { templates: saved ? [saved] : [] };
+  });
+  createTemplateLibrary(root, request, vi.fn());
+  const field = (name: string) => root.querySelector<HTMLTextAreaElement>(`[data-notice-field="notice:${name}"]`)!;
+  const imprintText = () => root.querySelector<HTMLTextAreaElement>('[data-config-path="direct.imprint.text"]')!.value;
+  expect(root.querySelectorAll('[data-notice-fields="imprint"] textarea')).toHaveLength(3);
+  expect(root.querySelectorAll('[data-consent-fact="name"]')).toHaveLength(1);
+  fireEvent.input(field('Address'), { target: { value: 'Example road 1' } });
+  fireEvent.input(field('Legal form'), { target: { value: 'University' } });
+  fireEvent.input(field('Register'), { target: { value: 'Registration 123' } });
+  fireEvent.input(field('Date last reviewed'), { target: { value: '2026-12-01' } });
+  expect(imprintText()).toContain('Legal form: University\nRegister: Registration 123');
+  fireEvent.submit(root.querySelector('form')!);
+  await waitFor(() => expect(root.querySelector('[data-library-status]')!.textContent).toContain('Template saved'));
+  expect(field('Address').value).toBe('Example road 1');
+  expect(field('Date last reviewed').value).toBe('2026-12-01');
+  expect(saved.documents.privacy_notice.text).toContain('2026-12-01');
+  fireEvent.input(field('Legal form'), { target: { value: '' } });
+  expect(imprintText()).toContain('Legal form: {{if applicable}}\nRegister: Registration 123');
+  fireEvent.input(root.querySelector('[data-consent-fact="name"]')!, { target: { value: 'Alex' } });
+  expect(imprintText()).toContain('Example road 1');
+  expect(imprintText()).toContain('Contact Alex');
+  fireEvent.change(root.querySelector('[data-config-path="direct.imprint.country"]')!, { target: { value: 'DE' } });
+  expect(root.querySelectorAll('[data-notice-fields="imprint"] textarea')).toHaveLength(0);
+  expect(imprintText()).toContain('Contact Alex');
 });
