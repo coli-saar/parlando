@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import type { LastRun, View } from "../../game";
 import { Geography } from "../../scene/geography";
-import { INTRO_SECONDS, introFilm, introFrame } from "../intro";
+import { INTRO_ENGINE, INTRO_SECONDS, introFilm } from "../intro";
 import { Timeline } from "../timeline";
 import introRun from "../../../../../server/examples/intro-run.json";
 import planning from "../../../../../server/examples/view-freight-planning.json";
@@ -20,14 +20,14 @@ const FPS = 60;
 const view = planning as unknown as View;
 const run = introRun as unknown as LastRun;
 const geo = new Geography(view.map);
-const tl = new Timeline(run.actual, geo, run.actual.initial.engines.map((e) => e.id));
+const tl = new Timeline(run.actual, geo, run.actual.initial.engines.map((e) => e.id), [INTRO_ENGINE]);
 const film = introFilm(tl, geo);
 const [loadingShot, runShot] = film.shots;
 const dt = 1 / FPS;
 const sample = (shot: (typeof film.shots)[number], index: number) =>
   Array.from({ length: Math.floor(shot.duration * FPS) + 1 }, (_, i) => {
     const f = i * dt;
-    return { f, ...shot.at(f), cam: shot.camera(f), world: introFrame(tl.evaluate(shot.at(f).t)), index };
+    return { f, ...shot.at(f), cam: shot.camera(f), world: tl.evaluate(shot.at(f).t), index };
   });
 const loading = sample(loadingShot, 0), running = sample(runShot, 1);
 const all = [...loading, ...running];
@@ -79,6 +79,27 @@ describe("intro film", () => {
       for (const c of cars) expect(((c.pos.x - a.pos.x) * mx + (c.pos.z - a.pos.z) * mz) / ml).toBeLessThan(0);
     }
     expect(last.t).toBeGreaterThan(6.9);
+  });
+
+  it("hauls the same two boxcars before and after the cut, each standing on the rails", () => {
+    const hauled = (fr: Frame) => [...engineOf(fr, "E1").cars].sort();
+    expect(hauled(loading[0])).toEqual([3, 4]);
+    expect(hauled(loading[loading.length - 1])).toEqual([3, 4]);
+    expect(hauled(running[0])).toEqual([3, 4]);
+    expect(hauled(running[running.length - 1])).toEqual([3, 4]);
+    // The train follows the bends car by car: every coupled car stands on its own track address, and heads the way the rails
+    // run there (within a few degrees).
+    let worstOff = 0, worstYaw = 0;
+    for (const fr of [...loading, ...running].filter((_, i) => i % 6 === 0)) {
+      for (const c of fr.world.cars.filter((x) => x.coupledTo === "E1")) {
+        const at = geo.track(c.track).at(c.s);
+        worstOff = Math.max(worstOff, Math.hypot(at.p.x - c.pos.x, at.p.z - c.pos.z));
+        const along = Math.abs(((c.yaw - at.yaw) % Math.PI + Math.PI) % Math.PI);
+        worstYaw = Math.max(worstYaw, Math.min(along, Math.PI - along));
+      }
+    }
+    expect(worstOff).toBeLessThan(0.05);
+    expect(worstYaw).toBeLessThan((3 * Math.PI) / 180);
   });
 
   it("moves the camera smoothly with its subject, with no jump at any frame of a shot", () => {

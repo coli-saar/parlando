@@ -4,10 +4,10 @@
  *
  * The film follows one train: the engine that loads at Corning. The first shot shows what Freight does: the engine
  * rolls into the Corning yard and its boxcars are loaded with oranges, played at a high multiple of the real loading
- * time so that it fits. A single cut then leads to what Routing does: the same engine leaves with its car, runs the
+ * time so that it fits. A single cut then leads to what Routing does: the same engine leaves with the same two boxcars, runs the
  * line as a time-lapse and brakes into the next station, Bath, where the film ends. The cut stands for the hours
- * between (the other car is left behind). In the simulation this engine runs tail first and pushes its car ahead
- * of it; `introFrame` turns the picture around the engine so that it runs nose first with the car behind it, as a
+ * between . In the simulation this engine runs tail first and pushes its cars ahead
+ * of it; the film's timeline turns the engine round (`faceForward`) so that it runs nose first with its cars behind it, as a
  * viewer expects. Within each shot the camera glides on long eased moves alongside the
  * subject, and everything is a pure function of the film second, like the shots of the replay director, so the
  * player (which only reads `at` and `camera`) never has to smooth anything per frame and the picture is identical
@@ -23,10 +23,12 @@
 import type { Film, Piece, Shot } from "./director";
 import { blur, clamp, consistSampler, makeClip, spline } from "./director";
 import type { Geography, P3 } from "../scene/geography";
-import type { Frame, Leg, Timeline } from "./timeline";
+import type { Leg, Timeline } from "./timeline";
 
 /** The engine that loads at `FROM`, and the engine whose leg from `FROM` to `TO` is shown. */
 const LOADER = "E1";
+/** The engine of the film. The player builds the timeline with it facing forward (`Timeline`'s `faceForward`). */
+export const INTRO_ENGINE = LOADER;
 const RUNNER = "E1";
 const FROM = "corning";
 const TO = "bath";
@@ -110,27 +112,6 @@ function sightClear(geo: Geography, from: P3, to: P3): boolean {
   return true;
 }
 
-/**
- * The frame as the intro shows it: the film's engine always nose first, with its cars behind it.
- *
- * In the simulation the engine may run tail first and push its cars ahead of it (the engine that loads at Corning
- * leaves for Bath that way, which a viewer takes for an engine running backwards). The intro shows the same
- * journey of the same train, only turned around the engine: the engine's heading is reversed and each car it
- * hauls is mirrored through the engine's centre, so that it stands behind it on the same line.
- */
-export function introFrame(frame: Frame): Frame {
-  const e = frame.engines.find((x) => x.id === RUNNER);
-  if (!e || e.lead === 1) return frame;
-  const hauled = new Set(e.cars);
-  return {
-    ...frame,
-    engines: frame.engines.map((x) => (x === e ? { ...x, lead: 1 as const, yaw: x.yaw + Math.PI } : x)),
-    cars: frame.cars.map((c) => hauled.has(c.id)
-      ? { ...c, pos: { x: 2 * e.pos.x - c.pos.x, y: 2 * e.pos.y - c.pos.y, z: 2 * e.pos.z - c.pos.z }, yaw: c.yaw + Math.PI }
-      : c)
-  };
-}
-
 /** Builds one shot: the time warp of `pieces` and a camera that follows the engine's group along `keys`. */
 function buildShot(tl: Timeline, geo: Geography, engine: string, pieces: Piece[], keys: Key[]): Shot {
   const seconds = pieces[pieces.length - 1].f1;
@@ -139,7 +120,7 @@ function buildShot(tl: Timeline, geo: Geography, engine: string, pieces: Piece[]
   const dt = seconds / n;
   const pad = Math.ceil(3 / dt);
   const sec = (s: number) => Math.max(0, Math.round(s / dt));
-  const frames = Array.from({ length: n + 2 * pad + 1 }, (_, j) => introFrame(tl.evaluate(clip.at((j - pad) * dt).t)));
+  const frames = Array.from({ length: n + 2 * pad + 1 }, (_, j) => tl.evaluate(clip.at(clamp((j - pad) * dt, 0, seconds)).t));
   // The subject is the engine with the cars it hauls and the cars its op works on, as in the replay films; the
   // camera looks at the middle of that group and keeps its whole radius in frame.
   const subjects = frames.map(consistSampler(tl, engine));

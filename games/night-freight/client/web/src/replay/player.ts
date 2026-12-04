@@ -15,7 +15,7 @@ import type { Geography } from "../scene/geography";
 import type { NightFreightWorld } from "../scene/world";
 import { cameraAt, direct, type Film, type Shot, type Tone } from "./director";
 import { workLabel } from "./narrate";
-import { introFilm, introFrame } from "./intro";
+import { INTRO_ENGINE, introFilm } from "./intro";
 import { Timeline } from "./timeline";
 
 /** One order row on the film's order sheet. */
@@ -73,7 +73,7 @@ export class ReplayPlayer {
     /** Plays the intro film of the run (loading, then one calm run to the next station) instead of the director's film of it. */
     private readonly intro = false
   ) {
-    this.actual = new Timeline(run.actual, geo, engineOrder);
+    this.actual = new Timeline(run.actual, geo, engineOrder, this.intro ? [INTRO_ENGINE] : []);
     this.film = this.intro ? introFilm(this.actual, geo) : direct(run, this.actual, geo, names);
     world.clearStock();
     world.useFilm();
@@ -121,7 +121,7 @@ export class ReplayPlayer {
     this.lastShot = index;
     const { t, fast } = shot.at(f);
     this.world.setCamera(shot.camera(f));
-    const frame = this.intro ? introFrame(this.actual.evaluate(t)) : this.actual.evaluate(t);
+    const frame = this.actual.evaluate(t);
     this.world.showFrame(frame, cut ? 0 : dt);
     this.cues(t, cut);
     if (!this.ended && this.filmT >= this.film.duration) {
