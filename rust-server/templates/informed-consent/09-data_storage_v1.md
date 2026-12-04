@@ -17,7 +17,7 @@ The data collected and processed by Parlando will be stored as follows:
 :::
 2. _After the study_: After the study ({{end date}}) and after the research team has completed and verified anonymization, the data will be uploaded to {{data platform}} and will become accessible to the general public using following license {{license}}. 
 
-The speech data which is transcribed using Speechmatics further follows their own [privacy policy](https://www.speechmatics.com/legal/privacy-policy) (see 7. Customer Data) as well as their [terms of service](https://www.speechmatics.com/legal/terms-of-service) (data-protection provisions). 
+The speech data which is transcribed using Speechmatics further follows their own [privacy policy](https://www.speechmatics.com/legal/privacy-policy) (see [section 7, Customer Data](https://www.speechmatics.com/legal/privacy-policy)) as well as their [terms of service](https://www.speechmatics.com/legal/terms-of-service) (data-protection provisions). 
 
 Please also read the separately provided privacy notice at {{privacy notice URL}} for details of the data controller and privacy contacts, legal bases, storage locations, hosting logs, retention and backups, authorized recipients and service providers, international transfers, and your rights and complaint options.
 
