@@ -48,7 +48,7 @@ function api() {
     getParticipantState: vi.fn(async () => active),
     getGameSession: vi.fn(async () => ({ websocketUrl: "/ws/game/ROOM1", token: "ticket" })),
     socketUrl: vi.fn(() => "ws://study.test/ws/game/ROOM1?token=ticket"),
-    sendAction: vi.fn(() => true), sendMessage: vi.fn(), postVoiceDiagnostic: vi.fn(), getAudioSession: vi.fn(),
+    sendAction: vi.fn(() => true), sendMessage: vi.fn(), sendLog: vi.fn(() => true), postVoiceDiagnostic: vi.fn(), getAudioSession: vi.fn(),
     leaveSession: vi.fn(async () => ({
       state: "ended", public_session_id: "ROOM1", role: "A",
       result: { outcome: "left_game", reason: "participant_left", completion: null, final_view: { view: "live" }, handoff: null }
@@ -326,6 +326,32 @@ describe("ParticipantApp participant state machine", () => {
     await expect(pending).resolves.toEqual({ status: "superseded" });
     await expect(snapshot.act({ type: "late" })).resolves.toEqual({ status: "superseded" });
     expect(client.sendAction).toHaveBeenCalledTimes(4);
+  });
+
+  it("sends research log entries while active or paused and refuses them otherwise", async () => {
+    const client = api();
+    let snapshot!: GameSnapshot<{ view: string }, { type: string }, string>;
+    render(<ParticipantAppRuntime apiClient={client as never} createAudioController={() => audio as never} renderGame={current => {
+      snapshot = current;
+      return game(current);
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enter waiting room" }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0];
+    act(() => {
+      socket.open();
+      socket.message({ protocol_version: 3, type: "participant_state", participant_state: active });
+    });
+    expect(snapshot.log("intro shown")).toBe(true);
+    expect(client.sendLog).toHaveBeenLastCalledWith(expect.anything(), "intro shown");
+    act(() => socket.message({ protocol_version: 3, type: "participant_state", participant_state: {
+      ...active, state: "paused", reason: { type: "partner_reconnecting", deadline_at: "2099-01-01T00:00:00Z" }, idle_deadline_at: "2099-01-01T00:00:00Z"
+    } }));
+    expect(snapshot.log("during pause")).toBe(true);
+    const stale = snapshot;
+    act(() => socket.close());
+    expect(stale.log("after close")).toBe(false);
+    expect(client.sendLog).toHaveBeenCalledTimes(2);
   });
 
   it("gives every delivered transition a fresh id, even with an identical view", async () => {

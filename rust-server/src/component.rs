@@ -1,6 +1,7 @@
 //! Loads a versioned WebAssembly game component into either Parlando runner.
 //!
-//! Each session has one isolated instance with no host imports. A successful
+//! Each session has one isolated instance whose only host import is the session log
+//! (`parlando:game/logging`), which the host provides to every instance. A successful
 //! step returns role-private views and can optionally include a recovery checkpoint.
 //! The host loads the guest's wire schema before creating any sessions.
 //! Reads use the host's explicitly selected frame, including during SQLite writes.
@@ -15,11 +16,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use wasmtime::{
-    component::{Component, InstancePre, Linker},
+    component::{Component, HasSelf, InstancePre, Linker},
     Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
 };
 
-use crate::{ActionRejection, PlayerRole};
+use crate::{ActionRejection, PlayerRole, SessionLogger};
 
 pub use parlando_game_sdk::{
     ComponentValue, GameSchema, ProjectedValue, Projection, Schema, Selection,
@@ -30,6 +31,28 @@ mod bindings {
 }
 
 use bindings::exports::parlando::game::mechanics::{Frame, Role};
+
+/// Per-instance host state: resource limits plus the session log the guest may write to.
+///
+/// The store owns the logger handle given to [`GameSession`], so every instance of one session
+/// shares one byte budget. `replaying` is set while the host rebuilds a lost instance from
+/// recorded actions; the guest then re-executes turns whose log calls were already recorded.
+struct HostState {
+    limits: StoreLimits,
+    logger: SessionLogger,
+    replaying: bool,
+}
+
+impl bindings::parlando::game::logging::Host for HostState {
+    /// Queues one game-attributed entry without blocking. Replayed executions are discarded
+    /// as successes, and a rejected entry is reported to the guest instead of trapping it.
+    fn log(&mut self, text: String) -> std::result::Result<(), String> {
+        if self.replaying {
+            return Ok(());
+        }
+        self.logger.log(text).map_err(|error| error.to_string())
+    }
+}
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 const CALL_FUEL: u64 = 50_000_000;
@@ -53,7 +76,7 @@ impl WasmMetering {
     }
 
     /// Supply the initial or next call budget only to stores compiled with fuel support.
-    pub(crate) fn begin_call(self, store: &mut Store<StoreLimits>) -> Result<()> {
+    pub(crate) fn begin_call<T>(self, store: &mut Store<T>) -> Result<()> {
         if self.is_fuel() {
             store.set_fuel(CALL_FUEL)?;
         }
@@ -61,13 +84,14 @@ impl WasmMetering {
     }
 }
 
-/// Precompiled, import-free game implementing the `parlando:game@5.0.0` WIT world.
+/// Precompiled game implementing the `parlando:game@5.0.0` WIT world, whose only import is
+/// the session log.
 /// Clone this handle to share compilation across otherwise independent sessions.
 #[derive(Clone)]
 pub struct LoadedGame {
     bytes: Arc<[u8]>,
     metering: WasmMetering,
-    compiled: Arc<InstancePre<StoreLimits>>,
+    compiled: Arc<InstancePre<HostState>>,
     digest: String,
     schema: Arc<GameSchema>,
 }
@@ -112,18 +136,21 @@ impl LoadedGame {
     }
 
     /// Compiles the pinned game bytes with the selected store instrumentation.
-    fn compile_component(bytes: &[u8], metering: WasmMetering) -> Result<InstancePre<StoreLimits>> {
+    fn compile_component(bytes: &[u8], metering: WasmMetering) -> Result<InstancePre<HostState>> {
         let mut config = Config::new();
         config.consume_fuel(metering.is_fuel());
         let engine = Engine::new(&config)?;
         let component = Component::from_binary(&engine, bytes)?;
-        Ok(Linker::new(&engine).instantiate_pre(&component)?)
+        let mut linker = Linker::new(&engine);
+        bindings::Game::add_to_linker::<HostState, HasSelf<HostState>>(&mut linker, |state| state)?;
+        linker.instantiate_pre(&component)
     }
 
     /// Compiles the original bytes and validates the initial description.
     fn compile(bytes: Arc<[u8]>, metering: WasmMetering) -> Result<Self> {
         let compiled = Self::compile_component(&bytes, metering)?;
-        let mut guest = Guest::instantiate(&compiled, metering)?;
+        // Schema discovery runs on a throwaway instance whose log calls are discarded.
+        let mut guest = Guest::instantiate(&compiled, metering, SessionLogger::headless())?;
         guest.metering.begin_call(&mut guest.store)?;
         let description = guest
             .game
@@ -160,11 +187,20 @@ impl LoadedGame {
         Ok(())
     }
 
-    /// Creates the session's execution cache. Initialization or recovery supplies
+    /// Creates the session's execution cache with a logger that validates and discards
+    /// entries, for headless runs and replays. Initialization or recovery supplies
     /// the first actual state before the first action.
     pub fn session(&self) -> GameSession {
+        self.session_with_logger(SessionLogger::headless())
+    }
+
+    /// Creates the session's execution cache whose game instances write to `logger`.
+    /// The runtime passes the session's game-attributed handle here, so entries the
+    /// guest logs from any method reach the session research log.
+    pub(crate) fn session_with_logger(&self, logger: SessionLogger) -> GameSession {
         GameSession {
             loaded_game: self.clone(),
+            logger,
             current: Mutex::new(None),
         }
     }
@@ -414,19 +450,25 @@ fn guest_role(role: PlayerRole) -> Role {
 /// cached. Its state is private until the host installs its returned frame.
 pub struct GameSession {
     loaded_game: LoadedGame,
+    logger: SessionLogger,
     current: Mutex<Option<(Arc<()>, Guest)>>,
 }
 
 /// Store and typed interface for one independently mutable component instance.
 struct Guest {
     metering: WasmMetering,
-    store: Store<StoreLimits>,
+    store: Store<HostState>,
     game: bindings::Game,
 }
 
 impl Guest {
-    /// Allocates a clean instance, including fresh globals and linear memory.
-    fn instantiate(compiled: &InstancePre<StoreLimits>, metering: WasmMetering) -> Result<Self> {
+    /// Allocates a clean instance, including fresh globals and linear memory, whose log
+    /// calls go to `logger`.
+    fn instantiate(
+        compiled: &InstancePre<HostState>,
+        metering: WasmMetering,
+        logger: SessionLogger,
+    ) -> Result<Self> {
         let limits = StoreLimitsBuilder::new()
             .memory_size(MEMORY_LIMIT)
             .table_elements(65_536)
@@ -435,8 +477,15 @@ impl Guest {
             // Language runtimes can bundle several core Wasm modules per session.
             .instances(64)
             .build();
-        let mut store = Store::new(compiled.engine(), limits);
-        store.limiter(|limits| limits);
+        let mut store = Store::new(
+            compiled.engine(),
+            HostState {
+                limits,
+                logger,
+                replaying: false,
+            },
+        );
+        store.limiter(|state| &mut state.limits);
         metering.begin_call(&mut store)?;
         let instance = compiled.instantiate(&mut store)?;
         let game = bindings::Game::new(&mut store, &instance)?;
@@ -449,6 +498,15 @@ impl Guest {
 }
 
 impl GameSession {
+    /// Allocates a clean instance wired to this session's log.
+    fn instantiate_guest(&self) -> Result<Guest> {
+        Guest::instantiate(
+            &self.loaded_game.compiled,
+            self.loaded_game.metering,
+            self.logger.clone(),
+        )
+    }
+
     /// Initializes the guest from public configuration and the recorded seed.
     pub fn init(&self, config: &ComponentValue, seed: u64) -> Result<GameFrame> {
         let config_bytes = config
@@ -458,7 +516,7 @@ impl GameSession {
             .current
             .lock()
             .map_err(|_| anyhow!("component lock poisoned"))?;
-        let mut guest = Guest::instantiate(&self.loaded_game.compiled, self.loaded_game.metering)?;
+        let mut guest = self.instantiate_guest()?;
         guest.metering.begin_call(&mut guest.store)?;
         let frame = guest
             .game
@@ -501,9 +559,12 @@ impl GameSession {
         let mut guest = match current.take() {
             Some((id, guest)) if Arc::ptr_eq(&id, &state.identity) => guest,
             _ => {
-                let mut guest =
-                    Guest::instantiate(&self.loaded_game.compiled, self.loaded_game.metering)?;
-                state.recovery.restore(&mut guest, schema)?;
+                let mut guest = self.instantiate_guest()?;
+                // The replayed turns already logged when they were first accepted.
+                guest.store.data_mut().replaying = true;
+                let restored = state.recovery.restore(&mut guest, schema);
+                guest.store.data_mut().replaying = false;
+                restored?;
                 guest
             }
         };
@@ -655,13 +716,13 @@ mod tests {
         let game =
             LoadedGame::from_bytes(include_bytes!("agent_experiment/tests/headless.wasm")).unwrap();
         let digest = game.digest().to_owned();
-        let guest = Guest::instantiate(&game.compiled, game.metering).unwrap();
+        let guest = Guest::instantiate(&game.compiled, game.metering, SessionLogger::headless()).unwrap();
         assert!(guest.store.get_fuel().unwrap() <= CALL_FUEL);
         let schema = game.schema.clone();
         let game = game.with_metering(WasmMetering::None).unwrap();
         assert!(Arc::ptr_eq(&game.schema, &schema));
         assert_eq!(game.digest(), digest);
-        let guest = Guest::instantiate(&game.compiled, game.metering).unwrap();
+        let guest = Guest::instantiate(&game.compiled, game.metering, SessionLogger::headless()).unwrap();
         assert!(guest.store.get_fuel().is_err());
     }
 

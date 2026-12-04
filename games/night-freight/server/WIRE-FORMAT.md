@@ -470,6 +470,7 @@ for the full, uncut run.
 | File | Content |
 | --- | --- |
 | `view-freight-planning.json`, `view-routing-planning.json` | Tutorial, planning, some notes written. |
+| `intro-run.json` | The run the browser's intro film plays: the corning-juice reference plan, successful. |
 | `view-freight-juice-plan.json`, `view-routing-juice-plan.json` | corning-juice with the reference plan written (Freight's also holds one job that cannot work, for the warning). |
 | `view-freight-after-run.json`, `view-routing-after-run.json` | Just after a failed joint run (phase `replaying`; `last_run` present). |
 | `view-freight-scenario-done.json` | After a successful run, phase `scenario_done`. |

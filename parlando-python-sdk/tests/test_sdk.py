@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import unittest
 
-from parlando_game_sdk import Codec, Game, Observed, Rejection, Role, Session, U8, U64, WireError, mechanics, variant
+from parlando_game_sdk import Codec, Game, Observed, Rejection, Role, Session, U8, U64, WireError, log, mechanics, variant
 
 
 @variant("add")
@@ -245,3 +245,8 @@ class SessionTests(unittest.TestCase):
         """Observed fields default to None and none() builds the empty value."""
         self.assertEqual(Observed.none(), Observed(a=None, b=None))
         self.assertEqual(Observed(b=1).a, None)
+
+    def test_log_outside_a_component_accepts_any_entry(self):
+        """Native tests accept entries up to 64 KiB and report larger ones as dropped."""
+        self.assertTrue(log("diagnostic"))
+        self.assertTrue(log("x" * (64 * 1024 + 1)))

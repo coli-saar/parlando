@@ -1,7 +1,8 @@
 /**
  * Development preview: renders the game from the generated example views in
  * `server/examples/` without a server (`?preview=freight-planning`, `routing-juice-plan`,
- * `freight-failed`, `freight-act2`, `freight-done` and so on).
+ * `freight-failed`, `freight-act2`, `freight-done` and so on). Add `&intro` to a planning
+ * fixture to open with the intro film; without it the preview skips the intro.
  *
  * `*-failed` fixtures are the tutorial's first plan failing (abandoned steps and a missed order).
  * Only for `vite dev`; production builds never load it. Actions are applied minimally:
@@ -98,7 +99,12 @@ function applyEdit(view: View, e: NoteEdit): View {
 
 /** Hosts one example view inside the real GameView. */
 export default function Preview() {
-  const name = new URLSearchParams(window.location.search).get("preview") ?? "freight-planning";
+  const params = new URLSearchParams(window.location.search);
+  const name = params.get("preview") ?? "freight-planning";
+  try {
+    if (params.has("intro")) localStorage.removeItem("night-freight.intro.preview");
+    else localStorage.setItem("night-freight.intro.preview", "1");
+  } catch { /* storage unavailable: the intro shows */ }
   const [view, setView] = useState(() => (fixtures[name] ?? freightPlanning) as unknown as View);
   const act = async (action: Action) => {
     console.info("preview action", action);
@@ -107,5 +113,6 @@ export default function Preview() {
     if (action.type === "edit") setView((o) => applyEdit(o, action.edit));
     return { status: "accepted" as const };
   };
-  return <GameView snapshot={{ view, interactionEnabled: true, act }} />;
+  const log = (text: string) => { console.info("preview log", text); return true; };
+  return <GameView snapshot={{ view, interactionEnabled: true, act, log }} />;
 }

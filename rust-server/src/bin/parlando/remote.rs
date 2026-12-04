@@ -1,11 +1,16 @@
 //! CLI entry points for deploying game and agent packages and operating a deployment host.
 
-use std::{env, net::SocketAddr, path::PathBuf};
+use std::{
+    env,
+    io::{BufRead, IsTerminal, Write},
+    net::SocketAddr,
+    path::PathBuf,
+};
 
 use super::{project, Report};
 use anyhow::{Context, Result};
 use clap::Subcommand;
-use parlando::deployment::{self, credentials, HostOptions};
+use parlando::deployment::{self, credentials, HostOptions, IncompatibleAgents};
 use serde_json::json;
 
 /// Deployment commands exposed at the main Parlando CLI level.
@@ -41,6 +46,16 @@ pub(super) enum RemoteCommand {
         /// Supply the ZIP as a named option.
         #[arg(long, value_name = "ZIP", conflicts_with = "archive")]
         package: Option<PathBuf>,
+        /// If installed agents cannot run on the uploaded game, delete them and continue
+        /// instead of asking. Without this flag an interactive terminal is asked for each upload,
+        /// and a non-interactive run fails.
+        #[arg(long)]
+        delete_incompatible_agents: bool,
+    },
+    /// Delete a deployed game or one of its agents from a deployment host.
+    Delete {
+        #[command(subcommand)]
+        target: DeleteTarget,
     },
     /// Start a deployment host for games and their dashboards.
     ///
@@ -65,12 +80,72 @@ pub(super) enum RemoteCommand {
     },
 }
 
+/// What `parlando delete` removes from a deployment host.
+#[derive(Subcommand)]
+pub(super) enum DeleteTarget {
+    /// Delete a game with all its agents. Research data is kept unless --data is given.
+    Game {
+        /// ID of the deployed game.
+        game: String,
+        /// Also delete the game's research database (participants, sessions, results).
+        #[arg(long)]
+        data: bool,
+        /// Parlando server URL or alias from ~/.parlando/servers.yaml.
+        #[arg(
+            long,
+            alias = "server",
+            value_name = "URL_OR_ALIAS",
+            default_value = "default"
+        )]
+        host: String,
+        /// Delete without asking for confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Delete one agent from a deployed game.
+    Agent {
+        /// ID of the deployed game.
+        game: String,
+        /// ID of the agent to delete.
+        agent: String,
+        /// Parlando server URL or alias from ~/.parlando/servers.yaml.
+        #[arg(
+            long,
+            alias = "server",
+            value_name = "URL_OR_ALIAS",
+            default_value = "default"
+        )]
+        host: String,
+        /// Delete without asking for confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// Asks a yes/no question on the terminal. Fails when the session is not interactive so that
+/// scripts must state their intent with a flag.
+fn confirm(question: &str, flag: &str) -> Result<bool> {
+    anyhow::ensure!(
+        std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+        "{question} Re-run with {flag} to confirm."
+    );
+    eprint!("{question} [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    Ok(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
+}
+
 impl RemoteCommand {
     /// Returns the stable JSON command identifier.
     pub(super) fn name(&self) -> &'static str {
         match self {
             Self::Login { .. } => "login",
             Self::Deploy { .. } => "deploy",
+            Self::Delete { .. } => "delete",
             Self::Serve { .. } => "serve",
         }
     }
@@ -91,22 +166,108 @@ pub(super) async fn execute(command: RemoteCommand) -> Result<Report> {
             host,
             archive,
             package,
+            delete_incompatible_agents,
         } => {
             let package = project::resolve_archive(archive.or(package))?;
             let origin = credentials::resolve_host(&host)?;
-            let receipt = deployment::deploy_with_saved_credentials(&origin, &package).await?;
+            let mut delete = delete_incompatible_agents;
+            let receipt = loop {
+                match deployment::deploy_with_saved_credentials(&origin, &package, delete).await {
+                    Ok(receipt) => break receipt,
+                    Err(error) if !delete => {
+                        let Some(IncompatibleAgents(agents)) = error.downcast_ref() else {
+                            return Err(error);
+                        };
+                        let mut list = String::new();
+                        for agent in agents {
+                            list.push_str(&format!(
+                                "\n  {} ({}): {}",
+                                agent.id,
+                                agent.name.as_deref().unwrap_or("unreadable manifest"),
+                                agent.error
+                            ));
+                        }
+                        let question = format!(
+                            "These agents on {origin} cannot run on the new game:{list}\nDelete them and deploy the game?"
+                        );
+                        if !confirm(&question, "--delete-incompatible-agents")? {
+                            anyhow::bail!("deployment cancelled; the installed agents are incompatible with this game");
+                        }
+                        delete = true;
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
             let mut data = serde_json::to_value(&receipt)?;
             data["server"] = json!(origin);
             let package_name = match receipt.agent.as_deref() {
                 Some(agent) => format!("{agent} for {}", receipt.game),
                 None => receipt.game.clone(),
             };
+            let removed = if receipt.removed_agents.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "\nDeleted incompatible agents: {}",
+                    receipt.removed_agents.join(", ")
+                )
+            };
             Ok(Report::new(
                 format!(
-                    "Deployed {} {} to {origin}.\nRevision: {}\nComponent SHA-256: {}",
+                    "Deployed {} {} to {origin}.\nRevision: {}\nComponent SHA-256: {}{removed}",
                     package_name, receipt.version, receipt.revision, receipt.component_sha256
                 ),
                 data,
+            ))
+        }
+        RemoteCommand::Delete {
+            target:
+                DeleteTarget::Game {
+                    game,
+                    data,
+                    host,
+                    yes,
+                },
+        } => {
+            let origin = credentials::resolve_host(&host)?;
+            let scope = if data { " and its research data" } else { "" };
+            let question = format!("Delete game {game}, its agents{scope} from {origin}?");
+            if !yes && !confirm(&question, "--yes")? {
+                anyhow::bail!("deletion cancelled");
+            }
+            let mut receipt =
+                deployment::delete_game_with_saved_credentials(&origin, &game, data).await?;
+            receipt["server"] = json!(origin);
+            let kept = if data {
+                ""
+            } else {
+                "\nResearch data was kept on the host."
+            };
+            Ok(Report::new(
+                format!("Deleted game {game} from {origin}.{kept}"),
+                receipt,
+            ))
+        }
+        RemoteCommand::Delete {
+            target:
+                DeleteTarget::Agent {
+                    game,
+                    agent,
+                    host,
+                    yes,
+                },
+        } => {
+            let origin = credentials::resolve_host(&host)?;
+            let question = format!("Delete agent {agent} of game {game} from {origin}?");
+            if !yes && !confirm(&question, "--yes")? {
+                anyhow::bail!("deletion cancelled");
+            }
+            let mut receipt =
+                deployment::delete_agent_with_saved_credentials(&origin, &game, &agent).await?;
+            receipt["server"] = json!(origin);
+            Ok(Report::new(
+                format!("Deleted agent {agent} of game {game} from {origin}."),
+                receipt,
             ))
         }
         RemoteCommand::Serve {

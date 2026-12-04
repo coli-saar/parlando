@@ -21,7 +21,7 @@ Install `parlando` and Node.js with npm as in the walkthrough. Install Python 3.
 parlando new beacon --lang python
 cd beacon
 python3 -m venv .venv
-.venv/bin/python -m pip install componentize-py==0.25.1 parlando-game-sdk==0.7.2
+.venv/bin/python -m pip install componentize-py==0.25.1 parlando-game-sdk==0.8.0
 parlando test
 parlando build
 ```

@@ -38,6 +38,18 @@ interface mechanics {
     step: func(actor: role, action: list<u8>) -> result<transition, string>;
 }
 
+// The one capability the host lends to a game. It is imported only by components
+// that call it, so games built before it existed still load unchanged.
+interface logging {
+    // Append one arbitrary UTF-8 text to the session's research log, attributed to the
+    // game. The host queues it without blocking and never traps because of it. An error
+    // means the session's log has already closed; entries have no size or count limit.
+    // Entries written while the host rebuilds a lost instance by replaying accepted
+    // actions are discarded, so each log call is recorded once per accepted execution.
+    log: func(text: string) -> result<_, string>;
+}
+
 world game {
+    import logging;
     export mechanics;
 }

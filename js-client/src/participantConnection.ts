@@ -102,6 +102,16 @@ export class ParticipantConnection<TView, TAction, TCompletion, TObservation = u
     return this.acceptsInput() && this.api.sendMessage(this.socket, text);
   }
 
+  /**
+   * Returns whether the game socket accepted one research log entry. Unlike input, a log entry is
+   * also sent while the session is paused for a reconnecting partner; it is never queued.
+   */
+  log(text: string): boolean {
+    const state = this.current?.participantState.state;
+    return this.socket !== null && this.current?.synchronization === "connected"
+      && (state === "active" || state === "paused") && this.api.sendLog(this.socket, text);
+  }
+
   /** Checks current state at send time, including input from a retained game callback. */
   private acceptsInput(): boolean {
     return this.socket !== null && this.current?.synchronization === "connected"

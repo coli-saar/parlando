@@ -36,10 +36,7 @@ pub use agent_experiment::{
 pub use game::{ActionRejection, GameMetadata, PlayerRole, SecretValues};
 pub use runtime_limits::{bundled_runtime_limits, ParticipantCreationLimit, RuntimeLimits};
 pub use server::Server;
-pub use session_log::{
-    SessionLogError, SessionLogger, MAX_SESSION_LOG_BYTES, MAX_SESSION_LOG_ENTRY_BYTES,
-    SESSION_LOG_QUEUE_CAPACITY,
-};
+pub use session_log::{SessionLogError, SessionLogger};
 
 /// APIs for implementing optional computer-controlled players.
 pub mod agent {

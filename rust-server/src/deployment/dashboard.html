@@ -88,8 +88,20 @@
             </div>
           </form>
         </dialog>
+        <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+          <form method="dialog" id="confirm-form">
+            <h2 id="confirm-title"></h2>
+            <p id="confirm-message"></p>
+            <ul id="confirm-details"></ul>
+            <label id="confirm-option" hidden><input type="checkbox" id="confirm-checkbox"> <span></span></label>
+            <div class="toolbar">
+              <button id="confirm-accept" class="primary" value="accept"></button>
+              <button value="cancel">Cancel</button>
+            </div>
+          </form>
+        </dialog>
         <div class="panel scroll"><table id="game-list">
-          <thead><tr><th scope="col">Game or agent</th><th scope="col">Release</th></tr></thead>
+          <thead><tr><th scope="col">Game or agent</th><th scope="col">Release</th><th scope="col">Manage</th></tr></thead>
         </table></div>
       </section>
 

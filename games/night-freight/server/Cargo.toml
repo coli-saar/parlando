@@ -2,7 +2,7 @@
 name = "parlando-night-freight"
 edition = "2021"
 license = "MIT"
-version = "0.1.8"
+version = "0.1.9"
 publish = false
 
 [lib]

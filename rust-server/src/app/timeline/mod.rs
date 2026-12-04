@@ -151,6 +151,7 @@ fn admin_event_title(event_type: &str, payload: &Value) -> &'static str {
         },
         "log" => match payload.get("source").and_then(Value::as_str) {
             Some("agent") => "Agent log",
+            Some("client") => "Client log",
             _ => "Game log",
         },
         "game_action_accepted" => "Action accepted",

@@ -6,20 +6,30 @@ The format is based on Keep a Changelog, and this project uses semantic versioni
 
 ## Unreleased
 
-## [0.7.2] - 2026-11-30
+## [0.8.0] - 2026-12-04
 
-### Fixed
-
-- A deployment no longer fails with "This game still has unfinished participant sessions". Unfinished sessions that nobody is connected to (abandoned test sessions, sessions of a stopped preview) are ended as technical failures with the recorded reason `game_replaced` right before the new game or agent revision is installed, and stay in the research record. A game with an experiment open for testing or intake, or with participants still connected, is still refused.
-
-## [0.7.1] - 2026-11-30
-
-For upgrade instructions, see the [migration guide](docs/migrating-0.7.0-to-0.7.1.md).
+For upgrade instructions, see the [migration guide](docs/migrating-0.7.0-to-0.8.0.md). Games, agents and browser clients must be ported and rebuilt.
 
 ### Changed
 
 - Python dependency names change from `parlando-python-sdk` to `parlando-game-sdk` and from `parlando-agent-sdk` to `parlando-remote-agent`. Existing Python imports continue to work.
-- All six packages are released together at 0.7.1; the Rust crates, the npm client and both Python distributions share this version.
+- **Breaking:** Participants and agents no longer receive submitted actions. A game reports what each role perceives of an accepted transition as an *observation* (`Game::step` returns `Observed`; the Rust `Game` trait gains `ObservationA` and `ObservationB`, and Python's `Game` takes eight type arguments). The actor is always notified of its accepted action; the other role is notified only when it has an observation or its view changed. Browser snapshots expose `view` and `transition.observation` instead of `observation`, `actor` and `action`, `act()` returns a promise of the outcome, and stored results rename `final_observation` to `final_view`. The game WIT world is still `parlando:game@5.0.0` and the agent world is now `parlando:agent@2.0.0`; the participant protocol is version 3 and the remote-agent gRPC service is `parlando_agent_v6`. Rust agents declare `type Observation` and receive `Delivery` values whose `Transition` carries `own_action`; Python remote agents receive `NO_OBSERVATION` when the game reported none. Games, agents and clients built with 0.7.0 must be rebuilt.
+- **Database schema 18:** The SQLite schema version is now 18. Parlando upgrades older databases automatically at startup, for the standalone server's database and every game's research database on a deployment host. It writes a backup beside each database first, applies each step in its own transaction, then verifies integrity. While the upgrade runs, `/` shows a progress bar, `/health` succeeds, and every other route, including sign-in, answers `503`. A game whose database cannot be upgraded stays offline while other games start. Step 18 renames `final_observation` to `final_view` in stored participant results; no information is lost.
+- A deployment host no longer exits when a stored game cannot be loaded, for example because it was built for an older game ABI. The game is disabled with its error on the dashboard, requests for it answer `503`, and uploading a new build of the same game ID replaces it.
+- Selecting Speech in the dashboard enables speech recognition and warns while it is off.
+- The Rust function `deployment::deploy` takes a new `delete_incompatible_agents` argument.
+
+### Added
+
+- A game's browser code can write to the session's research log at any time during play with `snapshot.log(text)`. Entries are stored privately with `source: "client"` and the sender's role, appear in exports and in the dashboard as "Client log", and have no size or count limit. A host must run this release before it serves a game that uses it. See [Research log entries from the browser](docs/client-protocol.md#research-log-entries-from-the-browser).
+- A game component can write to the session's research log from any `Game` method with `parlando_game_sdk::log(text)` in Rust or `parlando_game_sdk.log(text)` in Python. Entries are stored with `source: "game"`, are fire and forget and have no size or count limit; the host discards log calls made while it replays actions to rebuild a lost instance, so a turn is not logged twice. The WIT world `parlando:game@5.0.0` gains the optional `parlando:game/logging` import; Rust games that never log import nothing new; every Python game and every game that logs needs a host running this release. See [Write to the session log](docs/component-games.md#write-to-the-session-log).
+- Deployment hosts can delete games and agents: **Delete** buttons in the dashboard, `parlando delete game|agent`, and `DELETE /api/hosting/packages/{game}[/agents/{agent}]`. Research data survives a game deletion unless `--data` (`?data=true`) is given.
+- When a game upload fails because installed agents cannot run on it, the host answers `409 Conflict` with the list of those agents. The dashboard offers to delete them and deploy; `parlando deploy` asks in an interactive terminal or accepts `--delete-incompatible-agents`.
+
+### Fixed
+
+- A deployment no longer fails with "This game still has unfinished participant sessions". Unfinished sessions that nobody is connected to (abandoned test sessions, sessions of a stopped preview) are ended as technical failures with the recorded reason `game_replaced` right before the new game or agent revision is installed, and stay in the research record. A game with an experiment open for testing or intake, or with participants still connected, is still refused.
+- A deployment host that is stopped now releases its port and store lock immediately.
 
 ## [0.7.0] - 2026-11-23
 

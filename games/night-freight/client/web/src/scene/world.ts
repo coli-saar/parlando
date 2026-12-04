@@ -32,6 +32,9 @@ interface Shown {
   caster: boolean;
 }
 
+/** Edge length in texels of the sun's shadow map. */
+const SHADOW_MAP_SIZE = 1024;
+
 /** Camera placement for the film. */
 export interface CameraPose { pos: P3; target: P3; fov: number }
 
@@ -77,7 +80,7 @@ export class NightFreightWorld {
     this.sun.autoUpdateExtends = false;
     this.sun.orthoLeft = -140; this.sun.orthoRight = 140; this.sun.orthoTop = 140; this.sun.orthoBottom = -140;
     this.sun.shadowMinZ = 1; this.sun.shadowMaxZ = 1000;
-    this.shadows = new ShadowGenerator(1024, this.sun);
+    this.shadows = new ShadowGenerator(SHADOW_MAP_SIZE, this.sun);
     this.shadows.usePercentageCloserFiltering = true;
     this.shadows.bias = 0.0008;
     this.shadows.normalBias = 0.02;
@@ -208,6 +211,7 @@ export class NightFreightWorld {
     this.filmCamera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
     this.filmCamera.setTarget(new Vector3(pose.target.x, pose.target.y, pose.target.z));
     this.filmCamera.fov = pose.fov;
+    if (import.meta.env.DEV) (window as unknown as { __camlog?: unknown[] }).__camlog?.push({ ms: performance.now(), ...pose });
   }
 
   /** Current film camera position (for sound proximity). */
@@ -220,7 +224,7 @@ export class NightFreightWorld {
     this.sky.update(this.hour, cam.position);
     const focus = this.scene.activeCamera === this.overviewCamera ? (this.overviewCamera.target) : cam.getTarget();
     const toLight = this.sky.state.toLight;
-    this.sun.position = focus.add(toLight.scale(450));
+    this.sun.position = this.snapToShadowTexels(focus, toLight).add(toLight.scale(450));
     for (const l of this.labels) {
       const d = Vector3.Distance(cam.position, l.position);
       l.scaling.setAll(Math.max(1, d * 0.02));
@@ -228,6 +232,20 @@ export class NightFreightWorld {
     this.telegram.rotation.y += dt * 1.4;
     this.telegram.position.y += Math.sin(performance.now() / 400) * 0.01;
     this.cutPending = false;
+  }
+
+  /**
+   * Rounds the point the sun's shadow frustum is centred on to whole texels of the shadow map, measured across the light's
+   * view. A frustum that slides by fractions of a texel makes every shadow edge crawl and shimmer while the camera moves;
+   * snapped, a shadow stays put on the ground and only the frustum steps, between texels that look alike.
+   */
+  private snapToShadowTexels(focus: Vector3, toLight: Vector3): Vector3 {
+    const texel = (this.sun.orthoRight - this.sun.orthoLeft) / SHADOW_MAP_SIZE;
+    const right = Vector3.Cross(Vector3.Up(), toLight).normalize();
+    const up = Vector3.Cross(toLight, right);
+    const dx = Math.round(Vector3.Dot(focus, right) / texel) * texel - Vector3.Dot(focus, right);
+    const dy = Math.round(Vector3.Dot(focus, up) / texel) * texel - Vector3.Dot(focus, up);
+    return focus.add(right.scale(dx)).add(up.scale(dy));
   }
 
   /** Gets or creates the drawn object of an engine or car in a pool. */

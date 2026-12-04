@@ -428,7 +428,7 @@ async fn deployment_browser_accounts_manage_games_and_revoke_sessions() {
 
     let token = pair_cli(&host, &admin_origin, &cookie, &session).await;
     let cli_package = create_package(&directory.path().join("fixture-a"), "fixture-a", "CLI game");
-    deployment::deploy(&host.origin, &cli_package, &token)
+    deployment::deploy(&host.origin, &cli_package, &token, false)
         .await
         .unwrap();
     let browser_package = create_package(
@@ -766,8 +766,8 @@ async fn deployment_replaces_idle_games_and_protects_live_runs() {
     }
 
     let (first, retry) = tokio::join!(
-        deployment::deploy(&host.origin, &package_a, &token),
-        deployment::deploy(&host.origin, &package_a, &token),
+        deployment::deploy(&host.origin, &package_a, &token, false),
+        deployment::deploy(&host.origin, &package_a, &token, false),
     );
     let (first, retry) = (first.unwrap(), retry.unwrap());
     assert_eq!(first.revision, retry.revision);
@@ -940,7 +940,7 @@ async fn deployment_replaces_idle_games_and_protects_live_runs() {
     .expect("the idle game should accept replacement after disconnection");
     assert_eq!(replaced["game"], "fixture-a");
     // Publishing another game is independent and never gives it access to this one's sessions.
-    deployment::deploy(&host.origin, &package_b, &token)
+    deployment::deploy(&host.origin, &package_b, &token, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1158,5 +1158,106 @@ async fn deployment_disables_unloadable_games_at_startup() {
         check_json(request.send().await.unwrap()).await["games"].clone()
     };
     assert_eq!(games[0]["version"], "1.0.1");
+    host.stop().await;
+}
+
+/// Verifies deleting agents and games, and that a game upload blocked by an incompatible agent
+/// is rejected with the agent list until the caller opts in to deleting it.
+#[tokio::test]
+async fn deployment_deletes_agents_and_games() {
+    const GAME: &[u8] =
+        include_bytes!("../../../../rust-server/src/agent_experiment/tests/headless.wasm");
+    const AGENT: &[u8] =
+        include_bytes!("../../../../rust-server/src/agent_experiment/tests/counter-policy.wasm");
+    let root = tempfile::tempdir().unwrap();
+    let address = reserve_address().await.unwrap();
+    let admin = format!("http://{address}");
+    let host = TestHost::start(address, root.path(), Some(admin.clone())).await;
+    let (cookie, session) = claim_admin(&host, &admin).await;
+    let token = pair_cli(&host, &admin, &cookie, &session).await;
+    let scope = format!("{PATH}/packages/tiny");
+    let game = |version| {
+        let manifest = format!("id: tiny\nname: Tiny\nversion: {version}\ncomponent: game.wasm\n");
+        crafted_zip(&[("game.yaml", manifest.as_bytes()), ("game.wasm", GAME)])
+    };
+    let policy = crafted_zip(&[
+        (
+            "agent.yaml",
+            b"game: tiny\nid: tiny.agent\nname: Counter policy fixture\nversion: 1.0.0\ncomponent: agent.wasm\n",
+        ),
+        ("agent.wasm", AGENT),
+    ]);
+    let delete = |path: String| {
+        host.client
+            .delete(format!("{}{path}", host.origin))
+            .bearer_auth(&token)
+            .send()
+    };
+    let dashboard_url = format!("{admin}{PATH}/dashboard");
+    let games = || {
+        let request = host.client.get(&dashboard_url).header(COOKIE, &cookie);
+        async move { check_json(request.send().await.unwrap()).await["games"].clone() }
+    };
+
+    check_json(host.upload(&scope, &token, game("1.0.0")).await).await;
+    let receipt = check_json(host.upload(&scope, &token, policy.clone()).await).await;
+    assert_eq!(games().await[0]["agents"].as_array().unwrap().len(), 1);
+
+    // Deleting an agent removes it from the runtime and from disk; unknown agents are 404.
+    let agent_files = root.path().join("agents/tiny/tiny.agent");
+    assert!(agent_files.is_dir());
+    let deleted = delete(format!("{scope}/agents/tiny.agent")).await.unwrap();
+    assert_eq!(deleted.status(), StatusCode::OK);
+    assert_eq!(games().await[0]["agents"], json!([]));
+    assert!(!agent_files.exists());
+    let missing = delete(format!("{scope}/agents/tiny.agent")).await.unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    // An installed agent that cannot load blocks a game upload until the caller opts in.
+    check_json(host.upload(&scope, &token, policy).await).await;
+    let revision = receipt["revision"].as_str().unwrap();
+    std::fs::write(agent_files.join(revision).join("agent.wasm"), GAME).unwrap();
+    let rejected = host.upload(&scope, &token, game("1.0.1")).await;
+    assert_eq!(rejected.status(), StatusCode::CONFLICT);
+    let body: Value = rejected.json().await.unwrap();
+    assert_eq!(body["incompatible_agents"][0]["id"], "tiny.agent");
+    assert_eq!(games().await[0]["version"], "1.0.0");
+    assert_eq!(games().await[0]["agents"].as_array().unwrap().len(), 1);
+    let accepted = check_json(
+        host.upload(
+            &format!("{scope}?delete_incompatible_agents=true"),
+            &token,
+            game("1.0.1"),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(accepted["removed_agents"], json!(["tiny.agent"]));
+    assert_eq!(games().await[0]["version"], "1.0.1");
+    assert_eq!(games().await[0]["agents"], json!([]));
+    assert!(!agent_files.exists());
+
+    // Deleting a game keeps its research data unless asked to purge it.
+    let data = root.path().join("games/tiny");
+    assert!(data.is_dir());
+    let deleted = delete(scope.clone()).await.unwrap();
+    assert_eq!(deleted.status(), StatusCode::OK);
+    assert_eq!(games().await, json!([]));
+    assert!(!root.path().join("packages/tiny").exists());
+    assert!(data.is_dir());
+    assert_eq!(
+        delete(scope.clone()).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    check_json(host.upload(&scope, &token, game("1.0.2")).await).await;
+    let deleted = delete(format!("{scope}?data=true")).await.unwrap();
+    assert_eq!(deleted.status(), StatusCode::OK);
+    assert!(!data.exists());
+    host.stop().await;
+
+    // The deletion survives a restart.
+    let host = TestHost::start(address, root.path(), Some(admin)).await;
+    let request = host.client.get(&dashboard_url).header(COOKIE, &cookie);
+    assert_eq!(check_json(request.send().await.unwrap()).await["games"], json!([]));
     host.stop().await;
 }

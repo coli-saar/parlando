@@ -152,7 +152,7 @@ describe("ParticipantClient room helpers", () => {
     expect(fetchMock).toHaveBeenLastCalledWith("http://server.test/api/sessions/ROOM1/leave", expect.objectContaining({ method: "POST" }));
   });
 
-  it("drops actions and chat on non-open or concurrently closing sockets", () => {
+  it("drops actions, chat and log entries on non-open or concurrently closing sockets", () => {
     vi.stubGlobal("WebSocket", { OPEN: 1 });
     const client = new ParticipantClient({ baseUrl: "http://server.test" });
     const closedSend = vi.fn();
@@ -161,8 +161,13 @@ describe("ParticipantClient room helpers", () => {
     expect(client.sendAction({ readyState: 3, send: closedSend } as unknown as WebSocket, {}, 0)).toBe(false);
     expect(client.sendAction({ readyState: 1, send: throwingSend } as unknown as WebSocket, {}, 1)).toBe(false);
     expect(() => client.sendMessage({ readyState: 1, send: throwingSend } as unknown as WebSocket, "hi")).not.toThrow();
+    expect(client.sendLog({ readyState: 3, send: closedSend } as unknown as WebSocket, "note")).toBe(false);
+    expect(client.sendLog({ readyState: 1, send: throwingSend } as unknown as WebSocket, "note")).toBe(false);
     expect(closedSend).not.toHaveBeenCalled();
-    expect(throwingSend).toHaveBeenCalledTimes(2);
+    expect(throwingSend).toHaveBeenCalledTimes(3);
+    const openSend = vi.fn();
+    expect(client.sendLog({ readyState: 1, send: openSend } as unknown as WebSocket, "intro shown")).toBe(true);
+    expect(openSend).toHaveBeenCalledWith(JSON.stringify({ type: "log", text: "intro shown" }));
   });
 
   it("coalesces concurrent registration calls into one participant lifecycle", async () => {
@@ -327,7 +332,8 @@ describe("shared participant protocol fixtures", () => {
       "ready",
       "action",
       "message",
-      "heartbeat"
+      "heartbeat",
+      "log"
     ]);
     const messages = fixtures.server_messages.map((message) => decodeServerMessage(message));
     expect(messages.map((message) => message.type)).toEqual([

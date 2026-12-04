@@ -89,7 +89,8 @@ Other durable records can include:
 - accepted and rejected actions;
 - accepted transitions with their action, each role's observation, the roles that were notified, and role-neutral metadata;
 - typed and final spoken conversation messages, each stored once with modality metadata;
-- agent startup, proposals, messages, and errors; and
+- agent startup, proposals, messages, and errors;
+- research log entries, each with its `source`: `game` or `agent` for entries written by the session's components, and `client` for entries the game's browser code sent for one participant (see [Research log entries from the browser](client-protocol.md#research-log-entries-from-the-browser)); and
 - bounded TTS operational events.
 
 Rejected actions use bounded analytical records rather than retaining arbitrary

@@ -63,6 +63,7 @@ impl Game for Fixture {
 
     /// Adds one counter increment or accepts a finish, private or signal request.
     ///
+    /// `{"log": text}` writes the text to the session log and changes nothing else.
     /// `{"private": true}` changes nothing either role can see and is observed by nobody.
     /// `{"signal": text}` leaves both views unchanged and is observed by the partner only.
     fn step(&mut self, actor: Role, action: Value) -> Result<Observed<String, String>, Rejection> {
@@ -77,6 +78,10 @@ impl Game for Fixture {
         } else {
             if action["invalid"] == true {
                 return Err(Rejection::new("invalid_tiny_action"));
+            }
+            if let Some(text) = action["log"].as_str() {
+                let _ = parlando_game_sdk::log(text);
+                return Ok(Observed::none());
             }
             if action["private"] == true {
                 return Ok(Observed::none());

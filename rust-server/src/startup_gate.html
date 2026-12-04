@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parlando is starting</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f7f7f5; --fg: #1d1d1b; --muted: #6b6b66; --track: #e2e2dd; --bar: #2f6f5e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #ececea; --muted: #a3a39e; --track: #2c2c2a; --bar: #5fb39b; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { width: min(32rem, calc(100% - 2rem)); }
+  h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 .5rem; }
+  p { margin: 0 0 1rem; color: var(--muted); }
+  .track { height: .75rem; border-radius: .375rem; background: var(--track); overflow: hidden; }
+  .bar { height: 100%; width: 0; background: var(--bar); transition: width .4s ease; }
+  .indeterminate .bar { width: 30%; animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  #detail { margin-top: .75rem; font-size: .875rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Parlando is upgrading its databases</h1>
+  <p>Sign-in and games will be available when the upgrade is complete. This page updates itself.</p>
+  <div id="track" class="track indeterminate" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+    <div id="bar" class="bar"></div>
+  </div>
+  <p id="detail">Checking databases…</p>
+</main>
+<script>
+  const track = document.getElementById("track");
+  const bar = document.getElementById("bar");
+  const detail = document.getElementById("detail");
+
+  // Renders one progress snapshot from the startup gate.
+  function render(progress) {
+    const migrating = progress.phase === "migrating" && progress.databases_total > 0;
+    track.classList.toggle("indeterminate", !migrating);
+    const percent = Math.round(progress.fraction * 100);
+    bar.style.width = migrating ? percent + "%" : "";
+    if (migrating) track.setAttribute("aria-valuenow", String(percent));
+    else track.removeAttribute("aria-valuenow");
+    if (progress.phase === "checking") {
+      detail.textContent = "Checking databases…";
+    } else if (migrating) {
+      const position = Math.min(progress.databases_done + 1, progress.databases_total);
+      detail.textContent = `${percent}% · database ${position} of ${progress.databases_total}` +
+        (progress.database ? ` (${progress.database})` : "") +
+        (progress.step ? ` · ${progress.step}` : "");
+    } else {
+      detail.textContent = "Databases are up to date. Starting games…";
+    }
+  }
+
+  // Polls the gate until the real server answers, then reloads into it.
+  async function poll() {
+    try {
+      const response = await fetch("/_parlando/startup", { cache: "no-store" });
+      const type = response.headers.get("content-type") || "";
+      const progress = response.ok && type.includes("json") ? await response.json() : null;
+      if (!progress || !progress.phase) {
+        location.reload();
+        return;
+      }
+      render(progress);
+    } catch (_) {
+      // The server may be restarting; keep polling.
+    }
+    setTimeout(poll, 1000);
+  }
+  poll();
+</script>
+</body>
+</html>
