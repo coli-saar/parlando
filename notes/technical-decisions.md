@@ -6106,3 +6106,123 @@ Use disposable Beacon Relay studies for participant and dashboard illustrations 
 - Package files and the game's research database stay untouched while disabled.
 
 **Tradeoffs and risks.** A disabled game silently drops its agent registrations when replaced; agents must be redeployed against the new game anyway. The host's `/health` reports ok while a game is disabled, so monitoring must read the dashboard or logs to notice. Test: `deployment_disables_unloadable_games_at_startup` in `rust-server-tests/src/bin/runtime_stress/deployment_tests.rs`. The `runtime-stress` binary currently does not compile because of unrelated agent-API changes (`observe_transition`, `observation`), so the test was run through a temporary harness that included only `deployment_tests.rs`.
+
+## 2026-11-30 · Automatic schema migrations at startup
+
+**Context.** Alexander reversed the earlier rule against runtime migrations: Parlando must upgrade old database schemas automatically on startup, for the standalone server's database and every hosted game's research database (`<store>/games/<id>/game.sqlite`). While upgrades run, `/` shows a progress bar and nobody can sign in; Railway's `/health` check must still pass so a long migration does not fail the deploy. The store previously refused any version other than 18 ("convert it explicitly").
+
+**Decision.**
+- `rust-server/src/storage/migration.rs` holds an ordered, contiguous chain `MIGRATIONS` (one `Migration { to, description, apply }` per version). `CURRENT_SCHEMA_VERSION` is the last step's `to`; the oldest upgradable version is the first step's `to - 1` (currently 17). A unit test asserts contiguity.
+- `migrate_databases(labelled paths, progress)` inspects each file (missing or empty → nothing; tables without `schema_migrations` → error; newer than current or older than the chain → error, file untouched), writes a `VACUUM INTO` backup `<stem>.schema<from>-backup-<UTC timestamp>.sqlite` beside it, applies each step in its own transaction that also inserts the step's version row, then runs `integrity_check` and `foreign_key_check`. Per-step transactions mean an interrupted upgrade resumes at the last committed version. It returns failures per label instead of aborting, so the host can keep other games running.
+- Step 17 → 18 renames the structural key `final_observation` → `final_view` in `session_participants.terminal_result_json`, inside `participant_results` of `sessions.session_end_json`, and of `session_ended` event payloads. Rows are prefiltered with `instr(…, '"final_observation"')` and rewritten with serde_json, so game-defined values that happen to contain the same key are untouched. Rewritten objects are re-serialized with sorted keys (serde_json without `preserve_order`); values are unchanged.
+- `SqliteExperimentStore::connect` still accepts only the current version; it shares `stored_schema_version` with the runner. Only server startup migrates.
+- `rust-server/src/startup_gate.rs` binds the listener first and serves a gate router while a startup future runs: `/health` → 200 `{"status":"starting","startup":…}`, `/` → self-contained progress page (`startup_gate.html`, polls `/_parlando/startup`), everything else → 503 with `Retry-After: 5`. When startup returns its router, the gate forwards every request to it (`Router::oneshot`, so `ConnectInfo` and WebSocket upgrade extensions pass through) and the page reloads into the real UI. A startup error closes the listener and is returned, as before.
+- `deployment::serve_on_listener` now acquires the store lock, then runs migration of all game databases, opens the dashboard, and restores games inside the gate. A game whose migration failed is disabled through the existing disabled-games mechanism with the reason. `serve_game` (standalone) migrates its `database.url` file the same way.
+- Test harnesses that waited for any `/health` success (`runtime_stress`, `deployment_tests`, `prolific_test_runner`) now wait for `"ok"` in the body.
+
+**Tradeoffs and risks.** A backup temporarily doubles the database's disk use; if the volume is too full, `VACUUM INTO` fails and that database is not upgraded (the game stays offline on a host; the standalone server exits). Backups are never pruned automatically. `/health` reports success during migration, so a migration that hangs would not be noticed by the platform; the log and the progress page show it. The dashboard account database (`dashboard.sqlite3`) is not versioned (it uses `CREATE TABLE IF NOT EXISTS`), so it has nothing to migrate; bringing it into a versioned chain would be a separate change. Tests: `storage::migration::tests`, `storage::tests::schema::startup_migration_*`, `startup_gate::tests`, `deployment::tests::host_startup_migrates_every_game_database`.
+
+## Dashboard: speech recognition defaults on with Speech (2026-11-30)
+
+**Context.** An experiment in Speech mode with `transcription.enabled: false` lets participants talk but records no transcripts and gives agents no participant text. Operators switching an experiment to Speech easily missed the separate recognition checkbox.
+
+**Choice.** The dashboard (`rust-server/src/app/communication_config.mjs`, `bindSpeechSettings`) checks "Enable speech recognition" whenever the operator switches the communication mode to Speech, and shows a warning beneath that checkbox while Speech is selected and recognition is off, including for saved configurations loaded in that state. The operator can still turn recognition off deliberately.
+
+**Tradeoffs.** The server-side default `TranscriptionConfig::enabled` stays `false`; flipping it would change the meaning of existing game YAML that selects Speech without naming transcription, and would make activation require a Speechmatics key for those experiments. The default is therefore a dashboard affordance, not a schema default.
+
+## Research log entries from the game's browser code (2026-12-03)
+
+Context: games need to record internal notes for later analysis at any time
+(first case: whether a player watched or skipped the Night Freight intro), without
+changing game actions, which would also change the game's layouts and force every
+installed agent to be rebuilt.
+
+Choice: a new participant WebSocket message `{"type":"log","text":...}`, exposed in
+the JS client as `snapshot.log(text): boolean`. The server writes the text through
+the session's existing `SessionLogger`, using a new source `client` attributed to
+the sending participant (`SessionLogger::for_client`), so it lands in the same
+`log` session events as game and agent log entries, shares their limits (64 KiB per
+entry, 8 MiB per session, bounded queue), appears in exports and in the dashboard
+timeline as "Client log". Entries are accepted only while the session runs, are
+never broadcast, and get no reply; refused entries are dropped with a server-side
+warning. The client never queues entries while disconnected (returns false), so a
+reconnect cannot replay stale notes. The corpus export schema now allows
+`source: "client"`. Protocol version stays 3 because the change is additive.
+
+Tradeoffs and risks: an entry is stamped when it reaches the server, not when the
+browser produced it. A whole socket message is limited to 64 KiB, so an entry near
+the per-entry limit closes the socket like any other oversized message. Old servers
+(0.7.2 and earlier) answer `log` with a nonfatal `invalid_message` error that the
+standard client shows, so games that log must be deployed only to 0.8.0+ hosts.
+Open question: game WASM components still cannot log from `step` (only agents get a
+logger); "the game logs anything at any time" is complete for browser code only
+until a host log import is added to the game SDK.
+
+## Night Freight intro film in the browser only (2026-12-03)
+
+Context: an intro film should show before the first scenario only when a human is
+present, and its use must be logged, without changing the game's actions (an
+earlier version added an `intro` phase and an `intro_finished` action; deploying it
+failed because the installed Routing partner no longer matched the game layouts).
+
+Choice: the intro is browser-only. `GameView` shows it at the start of the first
+planning phase, once per session per browser (`localStorage`), and plays a 3D film
+of the corning-juice reference run (`server/examples/intro-run.json`, kept current
+by `tests/wire_examples.rs`) with a pre-rendered ElevenLabs MP3
+(`client/web/scripts/make-narration.py`, bundled via `import.meta.glob` so a missing
+file never breaks the build) and captions that run without sound. It writes
+`intro_started`, `intro_audio_tapped` and `intro_ended` JSON entries through
+`snapshot.log`. Game and agent are unchanged, so the installed partner 2.0.3 binds
+to game 0.1.9 as is (checked by rebuilding the agent against the new game ZIP).
+
+Tradeoffs: the partner can greet during the film, since it does not know about it.
+Game start stays at session start; measure planning from `intro_ended`. Players
+plan independently, so one may start planning while the other still watches.
+ElevenLabs is synthesized once offline because the server only exposes TTS to agent
+speech and its key must not reach the browser.
+
+## Deleting games and agents; incompatible agents on game upload
+
+- Context: the host had no delete route, and a game upload that no installed agent could run on failed with an opaque 400 ("invalid agent component or incompatible game layouts"), leaving no way to proceed except hand-editing the store (Night Freight 0.1.9 vs partner 2.0.3).
+- `DELETE /api/hosting/packages/:game` removes `packages/<id>` and `agents/<id>`, and `games/<id>` (research database) only with `?data=true`. Default keeps data so a redeploy of the same ID restores it. Works for disabled games. `DELETE .../:game/agents/:agent` rewrites the pins, rebuilds the runtime without the agent and removes `agents/<game>/<agent>`. Both require an idle game like a replacement, end unfinished sessions (`game_deleted` / `game_replaced`), hold the publication lock, and are audited (`delete-game`, `delete-agent`).
+- `build_game_with` collects every installed agent that fails to load. Without `?delete_incompatible_agents=true` the upload fails with `409` and JSON `{error, incompatible_agents:[{id,name,error}]}`; nothing is changed. With it, the incompatible agents are dropped from the staged build's pins before publishing, their files are removed after the pointer commit, and the receipt lists `removed_agents`. The 409 is also used by `require_idle`; clients only treat a 409 as the agent conflict when the body parses as that JSON.
+- The offer is client-side: dashboard popup (re-uploads with the flag) and CLI prompt on a TTY, otherwise `--delete-incompatible-agents`. Deleting is never implicit.
+- `deployment::deploy` gained a `delete_incompatible_agents` parameter (breaking for library callers; tests updated).
+- Known limitation: a request that obtained a game's `Arc` just before deletion can still be served by the removed runtime until it drops.
+- Risk noted while testing: `rust-server-tests` runtime_stress (`component_tests.rs`, `observe_transition` impl) does not compile at HEAD against the current `Agent` trait; unrelated to this change, run the deployment tests by temporarily excluding those.
+
+## Game-side session logging (2026-12-03, release 0.8.0)
+
+- Context: agents and browser clients could write to the session research log, game components could not. Release 0.8.0 also carries client logging and game/agent deletion, so all six packages share 0.8.0 and the CHANGELOG has one dated section.
+- Choice: `parlando:game@5.0.0` gains an `interface logging { log: func(text) -> result<_, string> }` that the `game` world imports. The package version stays `5.0.0`: component export and import names embed it, so bumping it would invalidate every installed game. A component's import list is driven by what its code calls (the wit-bindgen/`wasm-tools component new` output of Night Freight shows no import), so Rust games that never log keep loading, on old and new hosts. componentize-py, in contrast, imports every function of the world: every Python game built with 0.8.0 imports `parlando:game/logging` (verified with `wasm-tools component wit`) and needs a 0.8.0 host. A game that logs needs a 0.8.0 host; an older one rejects it for the unknown import. Both copies of `game.wit` (`parlando-game-sdk/wit`, `rust-server/wit`) must stay identical.
+- Host: `component.rs` stores `HostState { limits, logger, replaying }` per instance and always adds the logging interface to the linker, so a component that imports it instantiates. `LoadedGame::session_with_logger` receives the session's game-attributed `SessionLogger` (live sessions: construction.rs; `session()` keeps the headless logger for replay, scenarios and agent experiments). All instances of one session share the logger's byte budget with agents and clients. Errors map `SessionLogError` to the guest's `Err(string)`; the guest is never trapped.
+- Replay: when the host rebuilds a lost instance (`Recovery::restore`) it sets `replaying`, and log calls then return `Ok` without recording, so replayed turns do not duplicate entries. Consequence: a log call made in a step whose instance is later rebuilt is recorded exactly once, at first execution; a rejected action keeps entries it logged before rejecting. A game's `init` called again in recovery is also muted.
+- SDKs: Rust `parlando_game_sdk::log(impl AsRef<str>) -> Result<(), LogError>` (native builds check the 64 KiB entry limit and discard); Python `parlando_game_sdk.log(text) -> bool` imports `wit_world.imports.logging` lazily. The Python binding name follows componentize-py's naming for exports (`wit_world.exports.mechanics`) and was verified under componentize-py 0.25.1. The import must happen at module load: the built component has no filesystem (`--stub-wasi`), and a first `import` during a game call traps (`unreachable` in `filesystem_preopens_get_directories`). `log.py` therefore imports `wit_world.imports.logging` at the top, inside `try/except ImportError`.
+- Test: `game_log_entries_are_persisted_with_the_game_as_source` uses the rebuilt live-game fixture (`{"log": text}` action). The replay muting has no automated test because the headless logger records nothing observable.
+
+## Night Freight intro film: one calm shot (2026-12-03)
+
+- Context: the intro played the director's film of the corning-juice run, whose first 21 s held ten shots of two seconds each. Measured at 30 fps through `cameraAt`: ten hard cuts, eight of them with camera jumps of 0.5-1.75 km, travel and shunting time-lapsed at up to 170x, and cameras 1-2 stations away from the narration. It felt choppy and stressful, and rarely showed an engine doing anything at a readable size.
+- Choice: `client/web/src/replay/intro.ts` builds the intro as one `Shot` of 26 s (`ReplayPlayer` takes an `intro` flag; the director and the replay films are unchanged apart from exporting helpers). It follows E1 (arrival at Corning, loading oranges, starting to pull out) with a single orbit-and-dolly camera: a spline of eased keys, looking at the middle of the engine and its cars (`consistSampler`), distance widened to keep the group in frame, zero cuts. The clock plays arrival and the loading time-lapse at the run's own rates and the yard move at 2.2x real shunting speed, tapering to rest in the last 4 s so the held last frame never freezes a moving picture.
+- Measured at 60 fps: camera speed at most 16 m/s, yaw rate at most 4.1 deg/s, camera acceleration at most 5 m/s^2, no discontinuity; engine speed on screen at most 24 m/s. `__tests__/intro.test.ts` enforces these bounds.
+- Frame-rate independence: the camera and the clock are pure functions of the film second, so nothing is smoothed per frame; the intro cost per frame in JS is 0.005 ms (timeline) plus 0.001 ms (camera). The sun's shadow frustum followed the camera target by arbitrary fractions of a shadow texel, so shadow edges crawled whenever the camera moved; `NightFreightWorld` now snaps the frustum centre to whole texels of the shadow map in light space, which also steadies the regular replays.
+- Limits: frame pacing on a real GPU was not measured here (the headless renderer is software); only JS cost and the pure motion were. The film is tied to the reference run's times (`PIECES`); if `intro-run.json` is regenerated differently, re-pick the windows and rerun `intro.test.ts`.
+
+
+## Release 0.8.0 consolidates everything since 0.7.0 (2026-12-04)
+
+- Context: crates.io, npm and PyPI show nothing newer than 0.7.0. The interim versions 0.7.1 to 0.7.3 were never published, so Alexander chose to release the accumulated work as 0.8.0.
+- Choice: one dated 0.8.0 CHANGELOG section, and `docs/migrating-0.7.0-to-0.8.0.md` as the only upgrade guide. The earlier 0.7.0-to-0.7.1 guide's claim that nothing but the Python names changed was false after the observation, ABI and schema-18 changes.
+- Risk: the 0.8.0 heading date is a placeholder until publication.
+
+## Session log has no limits (2026-12-04)
+
+- Context: the session log capped entries at 64 KiB, a session at 8 MiB, and its write queue at 256 entries, silently dropping anything over; nobody asked for that.
+- Choice: `SessionLogger::log` uses an unbounded queue and fails only when the sink has closed. The writer's shutdown waits for every queued entry instead of aborting after five seconds. The Rust and Python SDK `log` functions no longer check a size.
+- Risk: a game that logs without bound grows its research database without bound; the participant socket's own message-size limit still applies to browser entries.
+
+## Startup gate stops its server when dropped (2026-12-04)
+
+- Context: the release gate failed five deployment tests: a host aborted by a test kept serving, because `startup_gate::serve_after_startup` spawned the server detached, so the port and store lock survived and a restart on the same address failed while the old host still answered /health.
+- Choice: an `AbortOnDrop` guard owns the server task, so dropping the host future closes the listener.
+- Risk: the abort takes effect at the task's next poll, not synchronously.
