@@ -16,8 +16,8 @@ const CONSENT_FACTS = [
 ];
 
 // Facts that the editor fills itself and therefore never renders as inputs.
-// `last_reviewed` receives the date on which a document draft is created.
-const AUTOMATIC_FACTS = [['last_reviewed', ['date_last_reviewed', 'date last reviewed']]];
+// `last_updated` receives the date on which a document draft is created.
+const AUTOMATIC_FACTS = [['last_updated', ['date_last_updated', 'date last updated']]];
 
 // Locates supported placeholders in a new body; offsets use JavaScript UTF-16 units.
 function consentFactBindings(body, noticeFields = false) {
@@ -25,7 +25,7 @@ function consentFactBindings(body, noticeFields = false) {
     const spelling = match[1].trim().toLowerCase();
     let key = CONSENT_FACTS.find(([, , aliases]) => aliases.includes(spelling))?.[0]
       ?? AUTOMATIC_FACTS.find(([, aliases]) => aliases.includes(spelling))?.[0];
-    if (!key && noticeFields && !['the action to take', 'participant identifier', 'participation date'].includes(match[1].trim().toLowerCase())) {
+    if (!key && noticeFields) {
       const line = body.slice(body.lastIndexOf('\n', match.index - 1) + 1, match.index).trim();
       const context = line.match(/^([^:]{1,80}):\s*$/)?.[1];
       const label = context || match[1].trim().replace(/^TODO:\s*/i, '').replaceAll('_', ' ').toLowerCase();

@@ -20,7 +20,7 @@ const NOTICES = {
   privacy_notice: { title: 'Privacy notice', templates: PRIVACY_TEMPLATES, generate: generatePrivacyNotice, selector: 'jurisdiction', maxlength: 100000 },
 };
 
-// Returns the local calendar date as YYYY-MM-DD for the automatic "last reviewed" value.
+// Returns the local calendar date as YYYY-MM-DD for the automatic "last updated" value.
 function today() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -35,7 +35,7 @@ function noticeTemplate(key, jurisdiction, hosting) {
 // Owns shared document drafts; saving never writes an experiment configuration.
 // The page has one input section whose values fill every document, followed by one
 // preview per document. `values` is the single source for every field: consent facts,
-// notice-only fields (keyed `notice:<label>`) and the automatic `last_reviewed` date.
+// notice-only fields (keyed `notice:<label>`) and the automatic `last_updated` date.
 export function createTemplateLibrary(root, request, notify) {
   let records = [];
   let current = null;
@@ -120,7 +120,7 @@ export function createTemplateLibrary(root, request, notify) {
   // Applies every shared value, e.g. after a document was regenerated from its template.
   function applyAllValues() {
     for (const [key, value] of Object.entries(values)) applyValue(key, value);
-    editors.querySelector('[data-last-reviewed]').textContent = values.last_reviewed;
+    editors.querySelector('[data-last-updated]').textContent = values.last_updated;
   }
 
   // Shows applicability guidance for the chosen jurisdiction without changing content.
@@ -147,7 +147,7 @@ export function createTemplateLibrary(root, request, notify) {
     // Saved documents each stored their own copy of shared values; merge the non-empty ones.
     const stored = [documents.notice_fields?.privacy_notice, documents.notice_fields?.imprint, documents.consents?.[0]?.editor_data];
     values = Object.assign({}, ...stored.map(data => Object.fromEntries(Object.entries(data?.values || {}).filter(([, value]) => value))));
-    values.last_reviewed ||= today();
+    values.last_updated ||= today();
     name.value = draft?.name ?? record?.name ?? 'Default template';
     select.value = record ? String(record.id) : '';
     const options = [['', 'Select jurisdiction'], ...JURISDICTIONS].map(([id, title]) =>
@@ -158,7 +158,7 @@ export function createTemplateLibrary(root, request, notify) {
         <div class="template-fields"><label><span>Jurisdiction</span><select data-template-jurisdiction>${options}</select></label><label class="template-check"><input type="checkbox" data-template-hosting ${chosenHosting === 'railway' ? 'checked' : ''}><span>External hosting (Railway)</span></label>${consent.renderConsentFacts(values)}</div>
         <p class="config-help" data-privacy-scope></p>
         <div class="template-fields" data-notice-fields></div>
-        <p class="config-help">Last reviewed: <strong data-last-reviewed></strong>, set automatically to the date this document was created.</p>
+        <p class="config-help">Last updated: <strong data-last-updated></strong>, set automatically to the date this document was created.</p>
         ${consent.renderConsentEditor({ path: 'direct.consents' }, documents.consents || [], chosenHosting)}
         ${textEditor('imprint')}${textEditor('privacy_notice')}
         <p class="config-help">Changing the jurisdiction replaces both notice drafts with its templates. Changing external hosting also replaces the informed consent, including edits to its data-collection sections. The informed consent’s {{privacy notice URL}} is filled in automatically with each experiment’s own privacy notice page. Replace any other remaining {{placeholders}} directly in the text. Save this template to reuse it in experiments.</p>
@@ -201,7 +201,7 @@ export function createTemplateLibrary(root, request, notify) {
       consent.initializeConsentEditor(editors.querySelector('[data-consent-editor]'), renderPreviews);
     }
     for (const key of Object.keys(NOTICES)) notices[key] = consent.createLinkedText(noticeTemplate(key, jurisdiction(), hosting()), undefined, true);
-    values.last_reviewed = today();
+    values.last_updated = today();
     applyAllValues();
     updateScope();
     renderNoticeFields();
