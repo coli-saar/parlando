@@ -160,7 +160,7 @@ async fn speech_agent_startup() -> Result<()> {
             let factory = parlando::deployment::load_agent_package(
                 archive,
                 &game,
-                &parlando::deployment::package_game(archive)?,
+                &parlando::deployment::package_identity(archive)?.game,
                 parlando::component::WasmMetering::Fuel,
             )?;
             anyhow::ensure!(

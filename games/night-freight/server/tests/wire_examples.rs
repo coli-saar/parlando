@@ -138,6 +138,18 @@ fn documents() -> Vec<(&'static str, Value)> {
     docs.push(("view-freight-juice-plan.json", freight));
     docs.push(("view-routing-juice-plan.json", routing));
 
+    // The film of the browser's intro: the corning-juice reference plan, run once with a
+    // one-run budget so that no disruption cuts it (see client/web/src/briefing/Intro.tsx).
+    let mut g = NightFreight::init(
+        Config { scenarios: Some(vec!["corning-juice".into()]), freight_seat: None, max_runs: Some(1) },
+        1,
+    )
+    .unwrap();
+    drive(&mut g, &sc.reference_plan);
+    let run = g.view_a().last_run.expect("the reference plan runs");
+    assert!(run.success, "the intro film shows a successful night");
+    docs.push(("intro-run.json", serde_json::to_value(run).unwrap()));
+
     // Action payloads.
     docs.push((
         "actions.json",

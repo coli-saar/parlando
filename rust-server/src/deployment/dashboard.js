@@ -102,6 +102,59 @@ function action(label, operation) {
   return button;
 }
 
+// Asks the user to confirm a destructive operation in a modal dialog. `details` are listed under
+// the message and `option` adds a checkbox. Resolves to null when cancelled, otherwise to
+// { checked } with the state of the checkbox.
+function confirmDialog({ title, message, details = [], option, acceptLabel }) {
+  const dialog = byId("confirm-dialog");
+  byId("confirm-title").textContent = title;
+  byId("confirm-message").textContent = message;
+  byId("confirm-details").replaceChildren(...details.map(text => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+  byId("confirm-option").hidden = !option;
+  byId("confirm-option").querySelector("span").textContent = option ?? "";
+  byId("confirm-checkbox").checked = false;
+  byId("confirm-accept").textContent = acceptLabel;
+  dialog.returnValue = "";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => {
+      resolve(dialog.returnValue === "accept" ? { checked: byId("confirm-checkbox").checked } : null);
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
+// Deletes a game after confirmation. Its research data is deleted only if the user opts in.
+async function deleteGame(game) {
+  const choice = await confirmDialog({
+    title: `Delete ${game.name ?? game.id}?`,
+    message: `This removes the game and all of its agents from the host. Participants can no longer open it.`,
+    option: "Also delete the game's research data (participants, sessions, results)",
+    acceptLabel: "Delete game",
+  });
+  if (!choice) return;
+  await request(`/packages/${encodeURIComponent(game.id)}${choice.checked ? "?data=true" : ""}`, { method: "DELETE" });
+  state.expandedGames.delete(game.id);
+  await refreshGames();
+  notice(choice.checked ? `Deleted ${game.id} and its research data.` : `Deleted ${game.id}. Its research data was kept.`);
+}
+
+// Deletes one agent of a game after confirmation.
+async function deleteAgent(game, agent) {
+  const choice = await confirmDialog({
+    title: `Delete agent ${agent.name}?`,
+    message: `This removes ${agent.id} from ${game.id}. Experiments that use it must choose another agent.`,
+    acceptLabel: "Delete agent",
+  });
+  if (!choice) return;
+  await request(`/packages/${encodeURIComponent(game.id)}/agents/${encodeURIComponent(agent.id)}`, { method: "DELETE" });
+  await refreshGames();
+  notice(`Deleted agent ${agent.id} from ${game.id}.`);
+}
+
 // Shows complete package digests while keeping the visible table compact.
 function digest(value) {
   const element = document.createElement("code");
@@ -191,12 +244,20 @@ function gameRows(game, uploaded) {
   const identity = document.createElement("div");
   identity.className = "game-identity";
   identity.append(stacked(link, game.id));
-  const parent = row([identity, stacked(game.version, digest(game.revision))]);
+  const parent = row([
+    identity,
+    stacked(game.version, digest(game.revision)),
+    action("Delete", () => deleteGame(game)),
+  ]);
   parent.className = "game-row";
   if (!game.agents.length) return [parent];
 
   const children = game.agents.map(agent => {
-    const child = row([stacked(agent.name, agent.id), stacked(agent.version, digest(agent.revision))]);
+    const child = row([
+      stacked(agent.name, agent.id),
+      stacked(agent.version, digest(agent.revision)),
+      action("Delete", () => deleteAgent(game, agent)),
+    ]);
     child.className = "agent-row";
     child.hidden = !state.expandedGames.has(game.id);
     if (uploaded?.game === game.id && uploaded.agent === agent.id && uploaded.revision === agent.revision) {
@@ -240,13 +301,17 @@ function disabledGameRows(game) {
   const identity = document.createElement("div");
   identity.className = "game-identity";
   identity.append(warning, stacked(name, game.id));
-  const parent = row([identity, stacked(game.version ?? "—", "Disabled")]);
+  const parent = row([
+    identity,
+    stacked(game.version ?? "—", "Disabled"),
+    action("Delete", () => deleteGame(game)),
+  ]);
   parent.className = "game-row disabled-game";
 
   const message = document.createElement("tr");
   message.className = "game-error";
   const cell = message.insertCell();
-  cell.colSpan = 2;
+  cell.colSpan = 3;
   const text = document.createElement("p");
   text.textContent = "This game could not be loaded and is offline. Deploy a compatible package to restore it.";
   const detail = document.createElement("code");
@@ -270,7 +335,7 @@ async function refreshGames() {
     group.setAttribute("aria-label", game.name ?? game.id);
     group.append(...(entry.disabled ? disabledGameRows(game) : gameRows(game, uploaded)));
   }
-  if (!games.length) emptyTable(table.createTBody(), 2, "No games have been deployed.");
+  if (!games.length) emptyTable(table.createTBody(), 3, "No games have been deployed.");
   const revealed = table.querySelector(".uploaded-agent");
   if (revealed && !byId("games").hidden) {
     revealed.focus({ preventScroll: true });
@@ -469,14 +534,42 @@ async function uploadPackage(archive) {
   if (!archive || !/\.zip$/i.test(archive.name)) throw new Error("Choose a game or agent ZIP file.");
   if (archive.size > UPLOAD_LIMIT) throw new Error("The ZIP exceeds the 64 MiB upload limit.");
   notice("Uploading and validating the build ZIP…");
-  const result = await request("/packages", { method: "PUT", body: archive, contentType: "application/zip" });
+  const upload = query => request(`/packages${query}`, { method: "PUT", body: archive, contentType: "application/zip" });
+  let result;
+  try {
+    result = await upload("");
+  } catch (error) {
+    // The host lists installed agents that cannot run on the new game and waits for a decision.
+    const incompatible = error.status === 409 ? incompatibleAgents(error.message) : null;
+    if (!incompatible) throw error;
+    const choice = await confirmDialog({
+      title: "Delete incompatible agents?",
+      message: "These installed agents cannot run on the game you are uploading. Delete them to deploy the game.",
+      details: incompatible.map(agent => `${agent.name ?? agent.id} (${agent.id}): ${agent.error}`),
+      acceptLabel: "Delete agents and deploy",
+    });
+    if (!choice) throw new Error("Upload cancelled. The installed agents are incompatible with this game.");
+    notice("Deleting incompatible agents and deploying the game…");
+    result = await upload("?delete_incompatible_agents=true");
+  }
   resetUpload();
   if (result.agent) {
     state.expandedGames.add(result.game);
     state.uploadedAgent = result;
   }
   await refreshGames();
-  notice(`Deployed ${result.name || result.agent || result.game} ${result.version} (${result.revision.slice(0, 12)}).`);
+  const removed = result.removed_agents?.length ? ` Deleted incompatible agents: ${result.removed_agents.join(", ")}.` : "";
+  notice(`Deployed ${result.name || result.agent || result.game} ${result.version} (${result.revision.slice(0, 12)}).${removed}`);
+}
+
+// Reads the agent list from a host's incompatible-agents rejection, or returns null for any other error.
+function incompatibleAgents(body) {
+  try {
+    const { incompatible_agents: agents } = JSON.parse(body);
+    return Array.isArray(agents) && agents.length ? agents : null;
+  } catch {
+    return null;
+  }
 }
 
 onSubmit("publish-form", form => uploadPackage(form.elements.archive.files[0]));

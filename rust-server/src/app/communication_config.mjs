@@ -55,23 +55,43 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 
+const TRANSCRIPTION_ENABLED_PATH = 'transcription.enabled';
+
+// Warns that a speech experiment without recognition records no transcripts and gives agents no participant text.
+const TRANSCRIPTION_OFF_WARNING = `<p class="warning" data-transcription-off-warning role="status" hidden><strong>Speech recognition is off.</strong> Participants can talk to each other, but their speech is not transcribed: no transcripts are recorded, and agents never receive what participants say.</p>`;
+
 // Renders speech-only controls inside a fieldset so disabling it preserves every draft value.
+// The recognition toggle is followed by a warning that bindSpeechSettings shows while speech runs without transcription.
 export function renderSpeechSettings(config) {
-  return `<fieldset class="speech-settings" data-speech-settings ${configAt(config, 'communication.mode') === 'speech' ? '' : 'disabled'}>
+  return `<fieldset class="speech-settings" data-speech-settings ${configAt(config, COMMUNICATION_MODE_FIELD.path) === 'speech' ? '' : 'disabled'}>
     <legend>Speech settings</legend>
     ${SPEECH_CONFIG_SECTIONS.map(section => `
       <section class="config-fields">
         <div class="config-group-copy"><h4>${escapeHtml(section.title)}</h4><p class="muted small">${escapeHtml(section.description)}</p></div>
-        ${section.fields.map(field => renderStandardConfigField(field, config)).join('')}
+        ${section.fields.map(field => renderStandardConfigField(field, config) + (field.path === TRANSCRIPTION_ENABLED_PATH ? TRANSCRIPTION_OFF_WARNING : '')).join('')}
       </section>`).join('')}
   </fieldset>`;
 }
 
 // Makes the selected mode control the speech fieldset without clearing input values.
+// Switching to Speech turns speech recognition on as the default; the operator may still turn it off,
+// in which case the transcription warning stays visible for as long as Speech remains selected.
 export function bindSpeechSettings(form) {
-  const mode = form.querySelector('[data-config-path="communication.mode"]');
+  const mode = form.querySelector(`[data-config-path="${COMMUNICATION_MODE_FIELD.path}"]`);
   const fields = form.querySelector('[data-speech-settings]');
-  mode.addEventListener('change', () => { fields.disabled = mode.value !== 'speech'; });
+  const transcription = form.querySelector(`[data-config-path="${TRANSCRIPTION_ENABLED_PATH}"]`);
+  const warning = form.querySelector('[data-transcription-off-warning]');
+  const refreshWarning = () => { warning.hidden = mode.value !== 'speech' || transcription.checked; };
+  mode.addEventListener('change', () => {
+    fields.disabled = mode.value !== 'speech';
+    if (mode.value === 'speech' && !transcription.checked) {
+      transcription.checked = true;
+      transcription.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    refreshWarning();
+  });
+  transcription.addEventListener('change', refreshWarning);
+  refreshWarning();
 }
 
 // Renders one control with the value and constraints given by its field definition.

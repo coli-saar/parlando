@@ -33,13 +33,15 @@ Whenever a logo includes the name “Parlando”, use the [official Parlando wor
 - Existence of a test for a piece of code does not justify keeping that code around. Consider deleting both the test and the piece of code.
 - Aim for clean generalizations over ad-hoc patches.
 
-## Breaking database schema changes
-- Do not add runtime migrations, compatibility readers, fallback paths, legacy schema branches, or export/import detours unless the user explicitly requests them.
-- When a clean schema change makes a populated workspace database incompatible, treat updating that database as part of the implementation: identify the database actually used by the affected application, make a consistent backup beside it, and convert the live database in place with a one-off transactional operation.
-- Preserve all information that has a clean correspondence in the new model. When old data is genuinely less expressive, derive the new value from durable records such as events where possible and document any unavoidable loss or interpretation.
-- Remove superseded columns and representations after conversion. The finished application and database must expose only the new design; the backup is the recovery mechanism, not a second supported format.
-- Before conversion, verify the source schema and that the database is not open by a running process. After conversion, verify the schema version, integrity, foreign keys, row counts, and validity and completeness of newly structured values.
-- Record the backup path, conversion correspondence, validation results, and any historical-data limitations in `notes/technical-decisions.md`.
+## Database schema changes
+- Parlando migrates old database schemas automatically on startup. Every schema change must ship as a migration step; never ask operators to convert a database by hand.
+- Migrations live in `rust-server/src/storage/migration.rs` as an ordered, contiguous chain with one step per schema version. To change the schema, update the table definitions in `rust-server/src/storage/schema.rs` to the new design and append exactly one step whose target is the next version. Do not edit a step that has shipped.
+- Startup migrates every database the server will open: the standalone server's database and, on a deployment host, each game's research database under `<store>/games/<id>/game.sqlite`. Before migrating, the runner writes a consistent backup beside the database; each step then runs in its own transaction that also records its version, and the result is checked for integrity and foreign-key violations.
+- While migrations run, the server already listens: `/` shows a progress bar that stays until migrations are complete, `/health` succeeds so platform health checks pass, and every other route, including login, answers `503`. A game whose database cannot be migrated stays offline on the host; the other games start normally.
+- A migration step must preserve all information that has a clean correspondence in the new model. When old data is less expressive, derive the new value from durable records such as events where possible, and document any unavoidable loss or interpretation in the step's comment.
+- Remove superseded columns and representations in the step itself. The finished database exposes only the new design; the backup is the recovery mechanism, not a second supported format. Do not add compatibility readers, fallback paths, or legacy schema branches outside the migration chain.
+- Every migration step needs a test that writes a database at the previous version, migrates it, and checks the converted values, the schema version, and that the store opens it.
+- Record each new schema version, its correspondence, and any historical-data limitations in `notes/technical-decisions.md`.
 
 <!-- graft:start -->
 ## Graft — repo context graph

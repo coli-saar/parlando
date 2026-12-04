@@ -8,7 +8,7 @@ const experiment: Promise<ExperimentInfo> = client.getExperiment();
 export function Consumer({ snapshot }: { snapshot: GameSnapshot<{ turn: number }, { type: "pass" }> }) {
   void experiment;
   return (
-    <span>{snapshot.observation.turn}<button onClick={() => snapshot.act({ type: "pass" })}>Pass</button></span>
+    <span>{snapshot.view.turn}<button onClick={() => snapshot.act({ type: "pass" })}>Pass</button></span>
   );
 }
 

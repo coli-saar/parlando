@@ -14,6 +14,7 @@ mod admin_auth;
 mod events;
 mod experiments;
 mod game_settings;
+mod migration;
 mod participant_deletion;
 mod participants;
 mod schema;
@@ -28,6 +29,7 @@ pub(crate) use events::{TransitionCommit, TransitionCommitUnknown};
 pub use experiments::ExperimentRecord;
 pub(crate) use game_settings::GameSettingsUpdate;
 pub use game_settings::StoredGameSettings;
+pub(crate) use migration::{migrate_database_url, migrate_databases, MigrationProgress};
 pub use participants::{ConsentDeclarationRecord, ParticipantRecord, ProlificSubmissionRecord};
 pub use sessions::{SessionParticipantRecord, SessionRecord};
 

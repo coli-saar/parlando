@@ -1,0 +1,5 @@
+id: great-tree
+name: The Great Tree
+version: 0.1.0
+component: game.wasm
+client_dist: client

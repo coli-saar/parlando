@@ -467,3 +467,175 @@ async fn completed_rooms_reject_late_game_channel_input() {
     );
     server.abort();
 }
+
+/// A game component's own log call, made inside `step`, reaches the export as source "game"
+/// with no participant attribution, and does not disturb the accepted action.
+#[tokio::test]
+async fn game_log_entries_are_persisted_with_the_game_as_source() {
+    let router = build_router(live_game(), step_five_config(), ServeOptions::default())
+        .await
+        .unwrap();
+    let (a, b, public_session_id) = create_joined_room(router.clone()).await;
+    let (base_url, server) = spawn_test_server(router.clone()).await;
+    let (mut socket_a, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &a).await)
+            .await
+            .unwrap();
+    let (mut socket_b, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &b).await)
+            .await
+            .unwrap();
+    let _assigned_a = read_participant_state(&mut socket_a, "active").await;
+    let _assigned_b = read_participant_state(&mut socket_b, "active").await;
+
+    send_ws_json(
+        &mut socket_a,
+        json!({"type": "action", "action": {"log": "the game says hello"}, "submission_id": 1}),
+    )
+    .await;
+    send_ws_json(
+        &mut socket_a,
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 2}),
+    )
+    .await;
+    let _ = read_participant_state(&mut socket_a, "ended").await;
+    let _ = read_participant_state(&mut socket_b, "ended").await;
+
+    let (export_status, export) = admin_json_request(
+        router,
+        http::Method::GET,
+        "/api/admin/export?variant=full",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(export_status, StatusCode::OK);
+    let logs = export["session_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["event_type"] == "log")
+        .collect::<Vec<_>>();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    assert_eq!(logs[0]["payload"]["source"], "game");
+    assert_eq!(logs[0]["payload"]["text"], "the game says hello");
+    assert!(logs[0]["actor_role"].is_null());
+    server.abort();
+}
+
+/// A Python game built with componentize-py can log through `parlando_game_sdk.log`.
+///
+/// Set `PARLANDO_PYTHON_LOG_COMPONENT` to a component built from a Beacon Relay starter
+/// whose `init` logs "python game init" and whose accepted `step` logs "pulse N by ROLE"
+/// (`scripts/test_python_game_log.sh` builds one and runs this test). Without the variable
+/// the test is skipped, because building a Python component needs componentize-py.
+#[tokio::test]
+async fn python_game_log_entries_are_persisted_with_the_game_as_source() {
+    let Some(path) = std::env::var_os("PARLANDO_PYTHON_LOG_COMPONENT") else {
+        eprintln!("skipped: PARLANDO_PYTHON_LOG_COMPONENT is not set");
+        return;
+    };
+    let game = LoadedGame::load(std::path::Path::new(&path)).expect("load Python component");
+    let router = build_router(game, step_five_config(), ServeOptions::default())
+        .await
+        .unwrap();
+    let (a, b, public_session_id) = create_joined_room(router.clone()).await;
+    let (base_url, server) = spawn_test_server(router.clone()).await;
+    let (mut socket_a, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &a).await)
+            .await
+            .unwrap();
+    let (mut socket_b, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &b).await)
+            .await
+            .unwrap();
+    let _ = read_participant_state(&mut socket_a, "active").await;
+    let _ = read_participant_state(&mut socket_b, "active").await;
+    send_ws_json(
+        &mut socket_a,
+        json!({"type": "action", "action": {"ticks": 1}, "submission_id": 1}),
+    )
+    .await;
+
+    // The session is still running, so entries become visible as the writer drains them.
+    let mut texts = Vec::new();
+    for _ in 0..100 {
+        let (status, export) = admin_json_request(
+            router.clone(),
+            http::Method::GET,
+            "/api/admin/export?variant=full",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        texts = export["session_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["event_type"] == "log")
+            .inspect(|event| assert_eq!(event["payload"]["source"], "game"))
+            .map(|event| event["payload"]["text"].as_str().unwrap().to_owned())
+            .collect();
+        if texts.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(texts, ["python game init", "pulse 1 by A"]);
+    server.abort();
+}
+
+#[tokio::test]
+async fn client_log_entries_are_persisted_privately_with_their_sender() {
+    let router = build_router(live_game(), step_five_config(), ServeOptions::default())
+        .await
+        .unwrap();
+    let (a, b, public_session_id) = create_joined_room(router.clone()).await;
+    let (base_url, server) = spawn_test_server(router.clone()).await;
+    let (mut socket_a, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &a).await)
+            .await
+            .unwrap();
+    let (mut socket_b, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &b).await)
+            .await
+            .unwrap();
+    let _assigned_a = read_participant_state(&mut socket_a, "active").await;
+    let _assigned_b = read_participant_state(&mut socket_b, "active").await;
+
+    // A log entry has no reply and reaches nobody: the next packet B sees is A's chat.
+    send_ws_json(&mut socket_a, json!({"type": "log", "text": "{\"intro\":\"shown\"}"})).await;
+    send_ws_json(&mut socket_a, json!({"type": "message", "text": "after the log"})).await;
+    let chat_a = read_ws_type(&mut socket_a, "message").await;
+    let chat_b = read_ws_type(&mut socket_b, "message").await;
+    assert_eq!(chat_a["message"]["text"], "after the log");
+    assert_eq!(chat_b["message"]["text"], "after the log");
+    send_ws_json(
+        &mut socket_a,
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
+    )
+    .await;
+    let _ = read_participant_state(&mut socket_a, "ended").await;
+    let _ = read_participant_state(&mut socket_b, "ended").await;
+    // A log entry after the session ended is dropped too.
+    send_ws_json(&mut socket_a, json!({"type": "log", "text": "too late"})).await;
+
+    let (export_status, export) = admin_json_request(
+        router,
+        http::Method::GET,
+        "/api/admin/export?variant=full",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(export_status, StatusCode::OK);
+    let logs = export["session_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["event_type"] == "log")
+        .collect::<Vec<_>>();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    assert_eq!(logs[0]["actor_role"], "A");
+    assert_eq!(logs[0]["payload"]["source"], "client");
+    assert_eq!(logs[0]["payload"]["text"], "{\"intro\":\"shown\"}");
+    server.abort();
+}

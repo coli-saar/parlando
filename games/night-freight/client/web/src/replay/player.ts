@@ -13,8 +13,9 @@
 import type { LastRun, OrderState } from "../game";
 import type { Geography } from "../scene/geography";
 import type { NightFreightWorld } from "../scene/world";
-import { direct, type Film, type Shot, type Tone } from "./director";
+import { cameraAt, direct, type Film, type Shot, type Tone } from "./director";
 import { workLabel } from "./narrate";
+import { introFilm } from "./intro";
 import { Timeline } from "./timeline";
 
 /** One order row on the film's order sheet. */
@@ -67,15 +68,20 @@ export class ReplayPlayer {
     engineOrder: string[],
     names: (id: string) => string,
     private readonly onView: (v: ReplayView) => void,
-    private readonly onEnd: () => void
+    private readonly onEnd: () => void,
+    /** Plays the calm intro film of the run (one unbroken shot) instead of the director's film of it. */
+    intro = false
   ) {
     this.actual = new Timeline(run.actual, geo, engineOrder);
-    this.film = direct(run, this.actual, geo, names);
+    this.film = intro ? introFilm(this.actual, geo) : direct(run, this.actual, geo, names);
     world.clearStock();
     world.useFilm();
     world.setTicker((dt) => this.tick(dt));
     if (import.meta.env.DEV) (window as unknown as { __replay?: unknown }).__replay = {
       film: this.film,
+      timeline: this.actual,
+      /** Development-only: the pure camera at film second `t` (used to measure smoothness without rendering). */
+      cameraAt: (t: number) => cameraAt(this.film, t),
       /** Development-only: jumps the film clock to `t` seconds and freezes it there (`seek(null)` resumes). */
       seek: (t: number | null) => { this.frozenAt = t; if (t !== null) this.filmT = t; }
     };

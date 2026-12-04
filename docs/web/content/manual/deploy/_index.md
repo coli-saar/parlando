@@ -25,6 +25,22 @@ After updating a game, select the existing experiment and start a local preview 
 
 Keep the exact ZIP and its revision alongside the study records when you need to reproduce earlier results. The host serves the current package after an update.
 
+## Delete games and agents
+
+In **Games**, choose **Delete** beside a game to remove it and all of its agents from the host, or beside an agent to remove only that agent. Deleting a game keeps its research database on the host, so uploading a package with the same game ID later restores its participants and results. Tick **Also delete the game's research data** to remove the database as well; this cannot be undone. Parlando refuses deletion while the game has an experiment open for testing or intake, or participants still connected.
+
+From the terminal, use the same host and credentials as `parlando deploy`:
+
+```sh
+parlando delete agent hotel hotel.porter
+parlando delete game hotel          # keeps research data
+parlando delete game hotel --data   # also deletes research data
+```
+
+Each command asks for confirmation. Pass `--yes` in scripts.
+
+When you upload a game, the host rebuilds every installed agent against it. If an agent cannot run on the new game, for example because the game's action or observation layout changed, the upload is rejected and nothing is changed. The dashboard then lists the incompatible agents and offers to delete them and deploy the game. `parlando deploy` asks the same question in an interactive terminal. Pass `--delete-incompatible-agents` to answer yes in advance, which is the way to deploy from CI.
+
 ## Define host aliases
 
 Create `~/.parlando/servers.yaml`. Give each server a name and set `default` to the alias you usually use.
@@ -86,6 +102,7 @@ agents and must pass their payload layout checks. Record both package revisions 
 Use `parlando deploy` for terminal and CI uploads. A custom client can send
 `PUT /api/hosting/packages/{game_id}` with an account deployment credential in the bearer
 authorization header. Set `Content-Type: application/zip` and send the ZIP bytes as the request body.
+Add `?delete_incompatible_agents=true` to a game upload to delete installed agents that the new game cannot run; without it the host answers `409 Conflict` with a JSON body whose `incompatible_agents` lists them. `DELETE /api/hosting/packages/{game_id}` deletes a game (add `?data=true` for its research data) and `DELETE /api/hosting/packages/{game_id}/agents/{agent_id}` deletes one agent.
 A game upload contains `game.yaml`, the game component, and its declared
 browser assets. An agent upload contains `agent.yaml` and the policy component
 for the same game ID. The host limits both the upload and the combined

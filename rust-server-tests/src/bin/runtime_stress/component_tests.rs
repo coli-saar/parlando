@@ -64,7 +64,8 @@ fn component_recovers_the_caller_checkpoint_after_an_abandoned_step_and_trap() {
     let abandoned = game
         .step(&initial, &mark_a, PlayerRole::A)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(
         json_view(abandoned.observation(PlayerRole::A))["counts"],
         json!([1, 0])
@@ -83,7 +84,8 @@ fn component_recovers_the_caller_checkpoint_after_an_abandoned_step_and_trap() {
     let recovered = game
         .step(&initial, &mark_a, PlayerRole::A)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(json_view(recovered.observation(PlayerRole::A))["role"], "A");
     assert_eq!(json_view(recovered.observation(PlayerRole::B))["role"], "B");
     assert_eq!(
@@ -115,7 +117,8 @@ fn component_recovers_the_caller_checkpoint_after_an_abandoned_step_and_trap() {
     let malformed = game
         .step(&recovered, &failure("malformed_view"), PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert!(serde_json::to_value(malformed.observation(PlayerRole::B)).is_err());
 
     // Metadata is also lazy. An invalid value from a nonconforming guest
@@ -124,7 +127,8 @@ fn component_recovers_the_caller_checkpoint_after_an_abandoned_step_and_trap() {
     let malformed = game
         .step(&recovered, &action, PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(malformed.transition_metadata(), None);
 
     // Fuel exhaustion must invalidate the partially mutated instance just like
@@ -138,7 +142,8 @@ fn component_recovers_the_caller_checkpoint_after_an_abandoned_step_and_trap() {
     let terminal = game
         .step(&recovered, &mark_b, PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(total_actions(terminal.completion()), Some(2));
     assert_eq!(
         json_view(terminal.observation(PlayerRole::B))["last_sequence"],
@@ -166,7 +171,8 @@ fn component_recovers_the_caller_checkpoint_after_an_abandoned_step_and_trap() {
     let rebuilt = new_game
         .step(&checkpoint, &mark_b, PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(
         total_actions(rebuilt.completion()),
         total_actions(terminal.completion())
@@ -195,16 +201,14 @@ impl Agent for SingleMark {
         Ok(())
     }
 
-    /// Checks the accepted sequence exposed to this seat on every transition.
-    async fn observe_transition(
-        &mut self,
-        actor: PlayerRole,
-        _: ComponentValue,
-        observation: ComponentValue,
-    ) -> Result<()> {
-        let observed = observed_sequence(&observation, self.role)?;
-        anyhow::ensure!(observed == self.sequence + u64::from(actor == self.role));
-        self.sequence = observed;
+    /// Checks the accepted sequence exposed to this seat on every perceived transition:
+    /// it advances by one for the seat's own action and stays put for the partner's.
+    async fn observe(&mut self, delivery: AgentDelivery) -> Result<()> {
+        if let Some(transition) = delivery.transition {
+            let observed = observed_sequence(&transition.view, self.role)?;
+            anyhow::ensure!(observed == self.sequence + u64::from(transition.own_action));
+            self.sequence = observed;
+        }
         Ok(())
     }
 
@@ -331,7 +335,8 @@ fn component_restores_a_periodic_guest_checkpoint() {
         selected = game
             .step(&selected, &mark(sequence, false), PlayerRole::A)
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .frame;
     }
 
     let persisted = serde_json::to_value(&selected).unwrap();
@@ -362,7 +367,8 @@ fn component_restores_a_periodic_guest_checkpoint() {
     let terminal = replacement
         .step(&restored, &mark(1, true), PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     let a = json_view(terminal.observation(PlayerRole::A));
     let b = json_view(terminal.observation(PlayerRole::B));
     assert_eq!(a["role"], "A");
@@ -434,7 +440,8 @@ fn component_canonical_abi_supports_an_independent_guest() {
     let terminal_first = first
         .step(&initial_first, &action, PlayerRole::A)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(read(&a, &terminal_first.observation(PlayerRole::A)), [1]);
     assert_eq!(read(&b, &terminal_first.observation(PlayerRole::B)), [1]);
     assert_eq!(read(&a, &view_a), [0]);
@@ -470,7 +477,8 @@ fn component_canonical_abi_supports_an_independent_guest() {
     let terminal_second = second
         .step(&initial_second, &action, PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert!(terminal_second
         .completion()
         .unwrap()
@@ -506,7 +514,8 @@ fn one_host_runs_distinct_game_schemas() {
         let state = game
             .step(&initial, &action, PlayerRole::A)
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .frame;
         let observation = state.observation(PlayerRole::A);
         let public = serde_json::to_value(&observation).unwrap();
         assert!(public.get(field).is_some());
@@ -552,7 +561,8 @@ fn sdk_encoding_trap_recovers_the_last_accepted_state() {
     let accepted = game
         .step(&initial, &increment, PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(json_view(accepted.observation(PlayerRole::B)), 8);
 
     let broken = payload(&"invalid_view");
@@ -561,6 +571,7 @@ fn sdk_encoding_trap_recovers_the_last_accepted_state() {
     let recovered = game
         .step(&accepted, &increment, PlayerRole::B)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .frame;
     assert_eq!(json_view(recovered.observation(PlayerRole::B)), 9);
 }

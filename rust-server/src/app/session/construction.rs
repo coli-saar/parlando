@@ -152,7 +152,11 @@ pub(in crate::app) async fn create_live_session_locked(
     let membership = SessionParticipant::human(&participant, role, &state.context.config);
     let mut failure_reason = "game_state_initialization_failed";
     let initialization: Result<_, AppError> = async {
-        let game = state.context.installation.loaded_game.session();
+        let game = state
+            .context
+            .installation
+            .loaded_game
+            .session_with_logger(logger.clone());
         let game_config = state
             .game_config
             .as_ref()

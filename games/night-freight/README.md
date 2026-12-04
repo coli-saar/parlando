@@ -19,6 +19,46 @@ job found no engine, or which car was missing, and why.
 
 All times are 24-hour clock times.
 
+## The intro film
+
+A session opens with a 20-second intro: a narrated, unbroken shot of the
+corning-juice reference night. A slow camera glides around one engine as it
+rolls into the Corning yard, loads oranges at the factory and pulls out again,
+while the narration explains the two roles and the Run button. The film has no
+cuts, plays the yard work at a small multiple of real speed, and comes to rest
+when it ends (`client/web/src/replay/intro.ts`). Each human player watches or skips it in their browser, once per
+session, and then presses *Start planning*. The intro happens only in the
+browser: the game and the partner see an ordinary planning phase from the start,
+so the scripted Routing partner is not affected and needs no new build. Later
+scenarios start without it.
+
+The browser writes what the player did to the session's research log (Parlando
+0.8.0 and later, `source: "client"`), one JSON entry per event:
+
+| Entry | Meaning |
+| --- | --- |
+| `{"event":"intro_started","audio":"playing","muted":false}` | The intro began; `audio` is `playing`, `needs_tap` (the browser blocked sound until a tap) or `captions_only` (no narration file or it failed). |
+| `{"event":"intro_audio_tapped"}` | The player pressed *Play the intro* after the browser blocked sound. |
+| `{"event":"intro_ended","how":"skipped","progress":0.4,"elapsed_ms":8123}` | The intro ended; `how` is `skipped` or `finished`, `progress` the share of the narration reached. |
+
+Each entry carries the player's role and the game time it reached the server.
+Parlando records the game start when the session begins, so first planning
+times include the intro; use `intro_ended` to measure from the end of the intro.
+A host older than 0.8.0 answers these entries with an error message, so deploy
+this game only to a host that runs 0.8.0 or later.
+
+The narration is a recorded MP3 bundled with the client
+(`client/web/src/briefing/narration.mp3`), rendered with ElevenLabs from
+`client/web/src/briefing/narration.json`:
+
+```sh
+cd client/web && python3 scripts/make-narration.py --config ../../../../rust-server/config/<experiment>.yaml
+```
+
+The script reads the `tts` key and voice from the configuration (or
+`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`). Without the MP3, or when the
+browser refuses to play sound, the captions run on their own.
+
 ## How a plan runs
 
 Both halves are written in whole hours and meet only on the clock.

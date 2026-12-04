@@ -250,7 +250,8 @@ function ParticipantSession<
       transition: session.transition,
       availableActions: participantState.available_actions,
       interactionEnabled: participantState.state === "active" && session.synchronization === "connected",
-      act: (action) => connection.act(action)
+      act: (action) => connection.act(action),
+      log: (text) => connection.log(text)
     };
     return (
       <CommunicationContext.Provider value={enabled ? {

@@ -308,6 +308,64 @@ test('typed communication disables speech settings and preserves their values wh
   await expect(voiceId).toHaveValue('voice-2');
 });
 
+test('switching to speech enables recognition by default and warns while it is off', async ({ page }) => {
+  const entry = { ...experiment('study'), prolific_setup_url: 'http://dashboard.test/study/?PROLIFIC_PID={{%PROLIFIC_PID%}}' };
+  let config = {
+    communication: { mode: 'typed' },
+    voice: { sample_rate_hz: 24000, frame_duration_ms: 20, jitter_buffer_ms: 120, post_completion_seconds: 20 },
+    transcription: { enabled: false, language: 'en', model: 'enhanced', provider: 'speechmatics' },
+    speechmatics: { realtime_url: 'wss://speech.example/v2', max_delay: 2, end_of_utterance_silence_trigger: 1.2 },
+    tts: { enabled: false, model: 'eleven_flash_v2_5', provider: 'elevenlabs', output_format: 'pcm_24000' },
+    capacity: { max_transcription_streams: 4 }
+  };
+  await page.route('http://dashboard.test/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (files[path]) {
+      const [name, contentType] = files[path];
+      return route.fulfill({ path: fileURLToPath(new URL(name, assets)), contentType });
+    }
+    if (path === '/api/admin/experiments') {
+      return route.fulfill({ json: { experiments: [entry], game: { name: 'Fixture', version: '1.0' } } });
+    }
+    if (path.endsWith('/config')) {
+      if (route.request().method() === 'POST') {
+        config = route.request().postDataJSON().config;
+        entry.config_revision++;
+      }
+      return route.fulfill({ json: { experiment: { ...entry, config } } });
+    }
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('http://dashboard.test/admin/');
+  await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+
+  const mode = page.locator('[data-config-path="communication.mode"]');
+  const transcription = page.locator('[data-config-path="transcription.enabled"]');
+  const warning = page.locator('[data-transcription-off-warning]');
+  await expect(transcription).not.toBeChecked();
+  await expect(warning).toBeHidden();
+
+  await mode.selectOption('speech');
+  await expect(transcription).toBeChecked();
+  await expect(warning).toBeHidden();
+
+  await transcription.uncheck();
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText('Speech recognition is off');
+
+  await mode.selectOption('typed');
+  await expect(warning).toBeHidden();
+  await mode.selectOption('speech');
+  await expect(transcription).toBeChecked();
+  await transcription.uncheck();
+
+  const save = page.waitForResponse(response => response.url().endsWith('/config') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Save new revision' }).click();
+  await (await save).finished();
+  expect(config).toMatchObject({ communication: { mode: 'speech' }, transcription: { enabled: false } });
+  await expect(warning).toBeVisible();
+});
+
 test('the hosted game dashboard validates IDs and creates experiments in its own namespace', async ({ page }) => {
   const prefix = '/game';
   const catalogue = `${prefix}/api/admin/experiments`;

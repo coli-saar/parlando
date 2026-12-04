@@ -208,3 +208,4 @@ Choose the profile below. Each lists its own settings. The final section gives t
 - **Sample rate hz** — `24000`
 beacon/
 parlando-host/
+notes/technical-decisions.md

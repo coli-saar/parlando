@@ -91,7 +91,8 @@ export function ReplayPlayer<TView, TAction, TCompletion = Record<string, unknow
     transition: frame.transition && { ...frame.transition, id: frame.event_index },
     availableActions: frame.available_actions,
     interactionEnabled: false,
-    act: () => Promise.resolve({ status: "superseded" })
+    act: () => Promise.resolve({ status: "superseded" }),
+    log: () => false
   };
   return (
     <div className="parlando-replay">

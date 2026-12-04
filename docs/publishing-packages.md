@@ -11,7 +11,7 @@ maintainers package, verify, and publish the CLI and SDKs.
 | PyPI | `parlando-game-sdk` | Builds Python game components through the Python SDK. |
 | PyPI | `parlando-remote-agent` | Runs the Python service for a remote agent. |
 
-Before version 0.7.1 these PyPI distributions were named `parlando-python-sdk` and `parlando-agent-sdk`, respectively. The import names `parlando_game_sdk` and `parlando_agent_sdk` did not change.
+Before version 0.8.0 these PyPI distributions were named `parlando-python-sdk` and `parlando-agent-sdk`, respectively. The import names `parlando_game_sdk` and `parlando_agent_sdk` did not change.
 
 Use `cargo install --locked parlando --bin parlando` for the CLI. New games
 get matching SDK dependencies from `parlando new`. Commit the project

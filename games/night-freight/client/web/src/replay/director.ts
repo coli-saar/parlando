@@ -36,7 +36,7 @@ import { describeAbandon, describeMiss, finishedText, narrate } from "./narrate"
 import { ANIM_HOURS, CAR_LENGTH, ENGINE_LENGTH, SECONDS_PER_HOUR, type Frame, type Leg, type OpSpan, type Timeline } from "./timeline";
 
 /** `shunt` is a coupling or uncoupling seen from high over the whole station; `yard` is every other shot at a stand. */
-export type ShotKind = "crane" | "yard" | "shunt" | "lapse" | "pass" | "orders" | "disruption" | "chase";
+export type ShotKind = "intro" | "crane" | "yard" | "shunt" | "lapse" | "pass" | "orders" | "disruption" | "chase";
 
 /** Tone of a caption: failures are drawn in warning colours, met orders in success colours. */
 export type Tone = "info" | "fail" | "good";
@@ -102,7 +102,7 @@ interface Ctx { geo: Geography; tl: Timeline; names: Names }
 
 const lerp = (a: P3, b: P3, t: number): P3 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
 const smooth = (u: number) => u * u * (3 - 2 * u);
-const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+export const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 /** Distance in metres in 3-D a camera keeps from the centre of every vehicle that is not its subject (the tests demand 20 m). */
 const VEHICLE_CLEARANCE = 29;
@@ -120,7 +120,7 @@ const CENTRAL_SHARE = 0.75;
  * piece). `centre` is the point the camera looks at (at eye height of the stock), `R` the
  * radius that contains every filmed vehicle end, `heading` the yaw of the engine (forward = (sin, cos)).
  */
-interface Sub { centre: P3; R: number; heading: number }
+export interface Sub { centre: P3; R: number; heading: number }
 
 /** Gives the subject in a world frame. */
 type Sampler = (frame: Frame) => Sub;
@@ -131,7 +131,7 @@ type Sampler = (frame: Frame) => Sub;
  * never jump when a yard car far away starts to matter. Cars of ops that do not move them (loading, delivering) are
  * always coupled and need no such treatment.
  */
-function consistSampler(tl: Timeline, id: string): Sampler {
+export function consistSampler(tl: Timeline, id: string): Sampler {
   const moves = tl.spans.filter((sp) => sp.engine === id && sp.cars.length);
   /** Weight 0..1 of a car at time `t`: 1 inside a move that handles it, fading in and out over 6% of the move at its ends. */
   const weight = (car: number, t: number): number => {
@@ -171,7 +171,7 @@ function fixedSampler(centre: P3, R: number, heading = 0): Sampler {
 }
 
 /** Moving average with clamped edges, applied `passes` times (three box passes give a piecewise-cubic, C2 result) (zero lag, so smoothed paths stay on the subject). */
-function blur(a: number[], radius: number, passes = 3): number[] {
+export function blur(a: number[], radius: number, passes = 3): number[] {
   let cur = a;
   for (let p = 0; p < passes; p++) {
     const out = new Array<number>(cur.length);
@@ -195,7 +195,7 @@ function softMax(a: number, b: number): number {
 function norm3(x: number, y: number, z: number): P3 { const l = Math.hypot(x, y, z) || 1; return { x: x / l, y: y / l, z: z / l }; }
 
 /** Catmull-Rom interpolation (C1) of an evenly spaced series at fractional index `g`. */
-function spline(a: number[], g: number): number {
+export function spline(a: number[], g: number): number {
   const n = a.length - 1;
   const i = clamp(Math.floor(g), 0, n - 1), k = clamp(g - i, 0, 1);
   const p0 = a[Math.max(0, i - 1)], p1 = a[i], p2 = a[i + 1], p3 = a[Math.min(n, i + 2)];
@@ -203,14 +203,14 @@ function spline(a: number[], g: number): number {
 }
 
 /** The film clock of one shot: film second to sim time, as the rigs and the shot itself read it (defined a few seconds beyond both ends too). */
-interface Clip { duration: number; at(f: number): { t: number; fast: boolean } }
+export interface Clip { duration: number; at(f: number): { t: number; fast: boolean } }
 
 /**
  * Builds the time warp of a shot from its constant-speed pieces. The speed profile is smoothed over about a second so
  * that the world never lurches where a slow activity meets a fast stretch; the warp still starts at the first piece's
  * `t0`, ends at the last piece's `t1` and is strictly increasing. `fast` is read from the unsmoothed piece.
  */
-function makeClip(pieces: Piece[]): Clip {
+export function makeClip(pieces: Piece[]): Clip {
   const duration = pieces[pieces.length - 1].f1;
   const rate = 60, m = Math.max(2, Math.ceil(duration * rate));
   const at = (f: number) => pieces.find((p) => f < p.f1) ?? pieces[pieces.length - 1];

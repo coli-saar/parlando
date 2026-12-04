@@ -6,8 +6,9 @@ package. This reference is for authors who need to implement or inspect
 the interface directly.
 
 Parlando loads a binary WebAssembly component that exports the `game`
-world of [`parlando:game@5.0.0`](../rust-server/wit/game.wit). The component
-has no host imports. Each session gets a separate guest instance. The guest
+world of [`parlando:game@5.0.0`](../rust-server/wit/game.wit). The only host
+import is [`parlando:game/logging`](#write-to-the-session-log), which a
+component declares only if it calls it. Each session gets a separate guest instance. The guest
 owns the task state. The host owns connections, scheduling, and the research
 record.
 
@@ -46,6 +47,45 @@ when a role never observes anything) and return
 return `Observed(a=..., b=...)`. A scenario step can assert the notices with
 `notices: { a: …, b: … }`, where `null` means the role is sent nothing, `{}` a
 notice without observation, and `{ observation: … }` a notice with one.
+
+### Write to the session log
+
+A game can record diagnostic text in the session's research log while it runs.
+Call `parlando_game_sdk::log(text)` in Rust or `parlando_game_sdk.log(text)` in
+Python from any `Game` method: `init`, `step`, `restore`, the view methods or
+`completion`. The text is arbitrary UTF-8 with no required structure; a game
+that wants structure encodes it, for example as JSON. The host stores each
+accepted entry as a `log` event with `source: "game"` and no participant, so
+exports and the dashboard show it beside the entries that agents and browser
+clients write.
+
+```rust
+use parlando_game_sdk::log;
+
+// Inside Game::step: record a decision that no view or observation shows.
+let _ = log(format!("dealt {card} to {}", actor.as_str()));
+```
+
+A log call is fire and forget. The host queues the entry without blocking and
+never traps the game because of it. Rust's `log` returns `Result<(), LogError>`
+and Python's returns `False` only when the session's log has already closed; most
+games ignore the result. Entries have no size or count limit, and the host
+persists every entry in order.
+
+Logging is a side effect outside the deterministic game state, so it follows
+the recovery rules. When the host loses a game instance, for example after a
+rejected action rolls back or the guest traps, it rebuilds the instance by
+replaying the accepted actions and discards log calls made during that replay.
+A replayed turn therefore does not log a second time. A rejected action keeps
+any entries it logged before it was rejected. In ordinary native unit tests
+`log` discards the text.
+
+A component that imports the logging interface loads only on a host that
+supports it (Parlando 0.8.0 or later). A Rust component imports it only if its
+code calls `log`, so Rust games that never log load on every host that supports
+their world. componentize-py imports every function of the world, so every
+Python component built with this SDK version needs a 0.8.0 or later host,
+whether or not the game calls `log`.
 
 ### Declare the interface for your game
 

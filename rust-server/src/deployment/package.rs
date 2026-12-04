@@ -78,6 +78,9 @@ pub struct Deployment {
     pub component_sha256: String,
     /// Version declared inside the package.
     pub version: semver::Version,
+    /// Agents that were deleted from the host because the new game build could not run them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_agents: Vec<String>,
 }
 
 /// Directory entry kind as declared by its path and, when present, its Unix mode.
@@ -318,6 +321,7 @@ impl Package {
                 "{:x}",
                 Sha256::digest(&self.files[self.manifest.component()])
             ),
+            removed_agents: Vec::new(),
         }
     }
 

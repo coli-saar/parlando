@@ -327,6 +327,10 @@ pub enum ClientMessage {
     Action { action: Value, submission_id: u64 },
     /// Sends text to the other player without changing game state.
     Message { text: String },
+    /// Records free text from the game's browser code in the session's research log, attributed
+    /// to the sending participant. It changes no game state, reaches no other player and receives
+    /// no reply. Accepted only while the session runs, within the session log's byte limits.
+    Log { text: String },
     /// Maintains transport liveness without recording research activity.
     Heartbeat,
 }
@@ -447,7 +451,7 @@ mod tests {
 
     use super::{ClientMessage, ServerMessage, ServerPayload};
 
-    /// Confirms the game channel accepts only the current four operation names.
+    /// Confirms the game channel accepts only the current five operation names.
     #[test]
     fn client_message_protocol_has_no_legacy_consent_variant() {
         for payload in [
@@ -455,6 +459,7 @@ mod tests {
             r#"{"type":"action","action":{"move":1},"submission_id":1}"#,
             r#"{"type":"message","text":"hello"}"#,
             r#"{"type":"heartbeat"}"#,
+            r#"{"type":"log","text":"intro shown"}"#,
         ] {
             serde_json::from_str::<ClientMessage>(payload).unwrap();
         }

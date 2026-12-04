@@ -159,8 +159,8 @@ th { background: var(--surface); color: var(--muted); }
   cursor: pointer;
 }
 #package-drop-zone small { color: var(--muted); font-weight: 400; }
-#publish-game { width: min(28rem, 92vw); padding: 1.5rem; border: 1px solid var(--border); border-radius: 10px; }
-#publish-game::backdrop { background: rgb(32 38 44 / 35%); }
+#publish-game, #confirm-dialog { width: min(28rem, 92vw); padding: 1.5rem; border: 1px solid var(--border); border-radius: 10px; }
+#publish-game::backdrop, #confirm-dialog::backdrop { background: rgb(32 38 44 / 35%); }
 #publish-game h2, #upload-notice { margin: 0; }
 #upload-notice.error { color: var(--parlando-brick); }
 #package-drop-zone.dragging, #package-drop-zone:hover, #package-drop-zone:focus-visible {
@@ -299,3 +299,8 @@ th { background: var(--surface); color: var(--muted); }
   .agent-row td:first-child::after { width: 1.5rem; }
   #games td[colspan] { padding: 0.75rem; }
 }
+#confirm-dialog { width: min(32rem, 92vw); padding: 1.5rem; border: 1px solid var(--border); border-radius: 10px; }
+#confirm-dialog h2 { margin: 0 0 0.75rem; }
+#confirm-dialog ul { margin: 0.5rem 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+#confirm-option { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 1rem; }
+#games .game-row td:last-child, #games .agent-row td:last-child { text-align: right; white-space: nowrap; }

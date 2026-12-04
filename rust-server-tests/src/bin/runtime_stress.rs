@@ -35,8 +35,8 @@ use clap::{Parser, ValueEnum};
 use futures_util::{SinkExt, StreamExt};
 use parlando::{
     agent::{
-        Agent, Context as AgentContext, Definition as AgentDefinition, Factory as AgentFactory,
-        Identity as AgentIdentity, Response as AgentResponse,
+        Agent, Context as AgentContext, Definition as AgentDefinition, Delivery as AgentDelivery,
+        Factory as AgentFactory, Identity as AgentIdentity, Response as AgentResponse,
     },
     bundled_runtime_limits,
     component::{ComponentValue, LoadedGame},
@@ -152,11 +152,10 @@ impl Agent for StressAgent {
     /// Refreshes the action sequence from the committed role view.
     async fn observe_transition(
         &mut self,
-        _actor: PlayerRole,
-        _: ComponentValue,
-        observation: ComponentValue,
+        _: Option<ComponentValue>,
+        view: ComponentValue,
     ) -> Result<()> {
-        self.sequence = observed_sequence(&observation, self.role)?;
+        self.sequence = observed_sequence(&view, self.role)?;
         self.pending = false;
         Ok(())
     }
@@ -1435,6 +1434,9 @@ async fn read_typed_message(
 }
 
 /// Checks a role-specific view of the mark submitted by the human in seat A.
+///
+/// Transitions no longer reveal the action. A's own transition carries its submission ID
+/// and B's carries none; both views must show A's new sequence on an unfinished game.
 async fn read_typed_mark(
     socket: &mut Socket,
     room: &str,
@@ -1442,15 +1444,12 @@ async fn read_typed_mark(
     sequence: u32,
 ) -> Result<()> {
     let mark = read_type(socket, "transition").await?;
-    let action = &mark["action"];
-    let observation = &mark["observation"];
+    let view = &mark["view"];
     if mark["public_session_id"] != room
-        || mark["actor"] != "A"
-        || action["type"] != "mark"
-        || action["finish"] != false
-        || action["sequence"] != sequence
-        || observation["role"] != viewer
-        || observation["last_sequence"][0] != sequence
+        || mark["submission_id"].is_null() == (viewer == "A")
+        || view["complete"] != false
+        || view["role"] != viewer
+        || view["last_sequence"][0] != sequence
     {
         bail!("room {room} expected role {viewer}'s view of A's mark {sequence}, received {mark}");
     }
@@ -1671,19 +1670,18 @@ async fn read_steady_observations(
     }
 }
 
-/// Identifies a nonterminal A mark from its action and resulting role-A observation.
+/// Identifies role A's own accepted, nonterminal mark from the resulting role-A view.
+/// Only the actor's transition carries a submission ID, and A's view reports A's latest
+/// sequence, which is the sequence of the mark just accepted.
 fn observed_action_sequence(room: &str, payload: &Value) -> Option<u64> {
-    let action = &payload["action"];
-    let observation = &payload["observation"];
-    let sequence = action["sequence"].as_u64()?;
+    let view = &payload["view"];
     (payload["type"] == "transition"
         && payload["public_session_id"] == room
-        && payload["actor"] == "A"
-        && action["type"] == "mark"
-        && action["finish"] == false
-        && observation["role"] == "A"
-        && observation["last_sequence"][0].as_u64() == Some(sequence))
-    .then_some(sequence)
+        && !payload["submission_id"].is_null()
+        && view["role"] == "A"
+        && view["complete"] == false)
+        .then(|| view["last_sequence"][0].as_u64())
+        .flatten()
 }
 
 /// Keeps both participants connected until the server durably accepts session completion.
@@ -2693,16 +2691,20 @@ async fn wait_readiness(path: &Path, child: &mut Child) -> Result<ProviderReady>
     }
 }
 
-/// Polls the production health route until SQLite is writable.
+/// Polls the production health route until startup has finished and SQLite is writable.
 async fn wait_health(base: &str, child: &mut Child) -> Result<()> {
     let deadline = time::Instant::now() + Duration::from_secs(20);
     loop {
-        if reqwest::get(format!("{base}/health"))
-            .await
-            .map(|r| r.status().is_success())
-            .unwrap_or(false)
-        {
-            return Ok(());
+        if let Ok(response) = reqwest::get(format!("{base}/health")).await {
+            // During database migration the server reports "starting" with a success status.
+            if response.status().is_success()
+                && response
+                    .text()
+                    .await
+                    .is_ok_and(|body| body.contains("\"ok\""))
+            {
+                return Ok(());
+            }
         }
         if let Some(status) = child.try_wait()? {
             bail!("server child exited during startup: {status}");
@@ -2929,25 +2931,24 @@ async fn shutdown_signal() {
 mod tests {
     use super::*;
 
-    /// Requires a matching action and observation on the expected room and role.
+    /// Requires role A's own unfinished transition on the expected room.
     #[test]
     fn correlates_steady_observations_with_exact_actions() {
         let mut payload = json!({
             "type": "transition",
             "public_session_id": "room",
-            "actor": "A",
-            "action": {"type": "mark", "sequence": 12, "finish": false},
-            "observation": {"role": "A", "last_sequence": [12, 9]},
+            "submission_id": 3,
+            "view": {"role": "A", "complete": false, "last_sequence": [12, 9]},
         });
         assert_eq!(observed_action_sequence("room", &payload), Some(12));
         assert_eq!(observed_action_sequence("other", &payload), None);
-        payload["actor"] = json!("B");
+        payload["submission_id"] = Value::Null;
         assert_eq!(observed_action_sequence("room", &payload), None);
-        payload["actor"] = json!("A");
-        payload["observation"]["last_sequence"][0] = json!(13);
+        payload["submission_id"] = json!(3);
+        payload["view"]["complete"] = json!(true);
         assert_eq!(observed_action_sequence("room", &payload), None);
+        payload["view"]["complete"] = json!(false);
         payload["type"] = json!("participant_state");
-        payload["observation"]["last_sequence"][0] = json!(12);
         assert_eq!(observed_action_sequence("room", &payload), None);
     }
 

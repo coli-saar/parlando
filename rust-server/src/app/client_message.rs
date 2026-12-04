@@ -1,8 +1,9 @@
 //! Dispatches decoded browser messages to the live session operations.
 //!
 //! The game socket supplies a decoded message and the authenticated occupant's role.
-//! Ready declarations update the seat, actions go to the action coordinator, and typed
-//! messages go to conversation storage and delivery. The socket counts heartbeats before
+//! Ready declarations update the seat, actions go to the action coordinator, typed
+//! messages go to conversation storage and delivery, and client log entries go to the
+//! session log attributed to the sender. The socket counts heartbeats before
 //! dispatch. A heartbeat leaves the room's idle deadline untouched.
 
 use super::{
@@ -10,7 +11,7 @@ use super::{
     internal_error_message, json, persist_rejected_action, persist_rejected_input,
     persist_session_event_required, presence_message, submit_action, touch_transport_activity,
     voice_message, ActionRejection, AppState, Arc, ClientMessage, ConversationOrigin, PlayerRole,
-    ServerMessage, SessionParticipant, SubmissionRejection, TokenBucket, Value,
+    ServerMessage, SessionLifecycle, SessionParticipant, SubmissionRejection, TokenBucket, Value,
 };
 
 /// Applies a decoded browser message according to session and input policy.
@@ -149,6 +150,27 @@ pub(super) async fn handle_client_message(
                     "message_rejected",
                     false,
                 ));
+            }
+        }
+        ClientMessage::Log { text } => {
+            // Best effort, like the game's own log: a refused entry is dropped without a reply,
+            // so logging can never disturb the participant's interaction.
+            let logger = {
+                let memory = state.memory.read().await;
+                memory.sessions.get(public_session_id).and_then(|session| {
+                    (*session.lifecycle() == SessionLifecycle::Running)
+                        .then_some(())
+                        .and_then(|()| session.participants.get(participant_session_id))
+                        .map(|participant| session.logger.for_client(participant.participant_id, role))
+                })
+            };
+            match logger {
+                Some(logger) => {
+                    if let Err(error) = logger.log(text) {
+                        tracing::warn!(%error, public_session_id, "client log entry was refused");
+                    }
+                }
+                None => tracing::debug!(public_session_id, "client log entry outside a running session"),
             }
         }
         ClientMessage::Action {

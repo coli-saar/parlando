@@ -535,6 +535,18 @@ export class ParticipantClient {
     }
   }
 
+  /** @internal Returns whether the current socket accepted one research log entry for sending. */
+  sendLog(socket: WebSocket | null, text: string): boolean {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    try {
+      socket.send(JSON.stringify({ type: "log", text }));
+      return true;
+    } catch {
+      // A close may race the ready-state check; logging is best-effort.
+      return false;
+    }
+  }
+
   /** @internal Resolves the standard participant application's game-channel URL. */
   socketUrl(plan: GameSessionPlan): string {
     return socketUrl(plan.websocketUrl, plan.token);

@@ -1,36 +1,27 @@
 //! Schema initialization and validation for the SQLite experiment database.
 //!
 //! Opening the SQLite store initializes an empty database in a transaction. For a populated
-//! database it checks the supported schema before normal reads or writes. All other storage
-//! modules rely on the resulting tables and constraints.
+//! database it checks that the schema is current before normal reads or writes; the migration
+//! module upgrades older databases at server startup. All other storage modules rely on the
+//! resulting tables and constraints.
 
+use super::migration::{stored_schema_version, CURRENT_SCHEMA_VERSION};
 use super::{now_iso, SqliteExperimentStore};
 use anyhow::{bail, Result};
 
 impl SqliteExperimentStore {
     /// Validates an existing schema before writes, or initializes a new database atomically.
+    ///
+    /// A populated database must already be at [`CURRENT_SCHEMA_VERSION`]. Server startup
+    /// upgrades older databases with `migration::migrate_databases` before opening them.
     pub(crate) async fn initialize_or_validate_schema(&self) -> Result<()> {
-        // Version 18 renamed participant results' `final_observation` to `final_view`.
-        const CURRENT_SCHEMA_VERSION: i64 = 18;
-        let existing_tables = sqlx::query_scalar::<_, String>(
-            "select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        if !existing_tables.is_empty() {
-            if !existing_tables
-                .iter()
-                .any(|table| table == "schema_migrations")
-            {
-                bail!("database has no Parlando schema version; convert it explicitly before opening it with this release");
-            }
-            let version =
-                sqlx::query_scalar::<_, Option<i64>>("select max(version) from schema_migrations")
-                    .fetch_one(&self.pool)
-                    .await?
-                    .unwrap_or(0);
+        let version = {
+            let mut connection = self.pool.acquire().await?;
+            stored_schema_version(&mut connection).await?
+        };
+        if let Some(version) = version {
             if version != CURRENT_SCHEMA_VERSION {
-                bail!("database schema version {version} is unsupported; convert it explicitly to version {CURRENT_SCHEMA_VERSION} before opening it");
+                bail!("database schema version {version} is not the current version {CURRENT_SCHEMA_VERSION}; starting the Parlando server upgrades it automatically");
             }
             return Ok(());
         }

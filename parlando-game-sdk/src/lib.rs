@@ -17,8 +17,10 @@ pub mod agent;
 mod encoder;
 mod export;
 pub mod game;
+mod log;
 
 pub use game::{Game, Observed, Rejection, Role};
+pub use log::{log, LogError};
 
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]

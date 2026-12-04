@@ -153,7 +153,7 @@
         "index": {"type": "integer", "minimum": 1},
         "game_time_ms": {"type": "integer", "minimum": 0},
         "kind": {"const": "log"},
-        "source": {"enum": ["game", "agent"]},
+        "source": {"enum": ["game", "agent", "client"]},
         "participant_id": {"type": ["string", "null"], "minLength": 1},
         "role": {"type": ["string", "null"], "minLength": 1},
         "text": {"type": "string"}

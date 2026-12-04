@@ -4,6 +4,7 @@
 //! participant and administration handlers to Axum.
 
 use super::*;
+use crate::storage::{migrate_database_url, MigrationProgress};
 use tokio::sync::Semaphore;
 mod hosted_replay;
 pub(super) mod mount_lock;
@@ -418,6 +419,9 @@ pub(crate) async fn build_hosted_game(
 }
 
 /// Builds and runs one game component's multi-experiment HTTP and WebSocket server.
+///
+/// The server listens immediately and first upgrades its database to the current schema;
+/// until that finishes it shows a progress page and answers only health checks.
 pub async fn serve_game<F>(
     loaded_game: LoadedGame,
     bootstrap: ExperimentConfig,
@@ -428,15 +432,19 @@ pub async fn serve_game<F>(
 where
     F: Fn(&ExperimentConfig) -> Result<ServeOptions> + Send + Sync + 'static,
 {
-    let router = build_game_router(loaded_game, bootstrap, descriptor, options_factory).await?;
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
-    axum::serve(
+    let progress = Arc::new(MigrationProgress::default());
+    let startup_progress = progress.clone();
+    crate::startup_gate::serve_after_startup(
         listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
+        progress,
+        async move {
+            migrate_database_url(&bootstrap.database.url, &startup_progress).await?;
+            build_game_router(loaded_game, bootstrap, descriptor, options_factory).await
+        },
+        || {},
     )
-    .with_graceful_shutdown(termination_signal())
-    .await?;
-    Ok(())
+    .await
 }
 
 /// Resolves ordinary process termination signals into Axum graceful shutdown.

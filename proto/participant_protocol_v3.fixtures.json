@@ -3,7 +3,8 @@
     { "type": "ready" },
     { "type": "action", "action": { "move": 1 }, "submission_id": 7 },
     { "type": "message", "text": "Hello" },
-    { "type": "heartbeat" }
+    { "type": "heartbeat" },
+    { "type": "log", "text": "{\"intro\":\"shown\"}" }
   ],
   "server_messages": [
     { "protocol_version": 3, "type": "participant_state", "participant_state": { "state": "waiting", "recruitment_source": "direct", "public_session_id": "SESSION1", "role": "A", "waiting_started_at": "2026-08-27T10:00:00Z", "waiting_deadline_at": "2026-08-27T10:10:00Z", "presence": {} } },

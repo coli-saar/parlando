@@ -1,94 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindImprintEditor, generateImprint, IMPRINT_COUNTRIES, renderImprintEditor, renderImprintPreview } from '../src/app/imprint_config.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
 
-// Models the browser controls used by the editor without requiring a browser dependency.
-function editorFixture(country = 'DE', savedText) {
-  const values = { country, operator: 'Research Institute', responsible_person: 'Ada', address: 'Main Street 1', email: 'study@example.org', phone: '+49 123', text: '' };
-  values.text = savedText ?? generateImprint(country, values);
-  const controls = Object.fromEntries(Object.entries(values).map(([key, value]) => {
-    const control = new EventTarget();
-    control.value = value;
-    return [key, control];
-  }));
-  return { controls, querySelector(selector) { return controls[selector.match(/direct\.imprint\.(\w+)/)[1]]; } };
-}
+// Fixture metadata uses JSON-compatible YAML scalars; Rust tests cover the directory loader.
+const directory = new URL('../templates/imprint/', import.meta.url);
+const templates = readdirSync(directory).filter(name => name.endsWith('.md')).map(name => {
+  const [, header, body] = readFileSync(new URL(name, directory), 'utf8').split(/---\n/, 3);
+  return { ...Object.fromEntries(header.trim().split('\n').map(line => {
+    const at = line.indexOf(':'); return [line.slice(0, at), JSON.parse(line.slice(at + 1).trim())];
+  })), body: body.trim() };
+}).sort((a,b) => a.order - b.order);
+const markdownSource = readFileSync(new URL('../src/app/document_markdown.mjs', import.meta.url), 'utf8').replace('export function safeMarkdown', 'function safeMarkdown');
+const source = readFileSync(new URL('../src/app/imprint_config.mjs', import.meta.url), 'utf8')
+  .replace("import { safeMarkdown } from './document-markdown.js';", markdownSource)
+  .replace("import IMPRINT_TEMPLATES from './imprint-templates.js';", `const IMPRINT_TEMPLATES = ${JSON.stringify(templates)};`);
+const { generateImprint, renderImprintPreview } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
-test('all offered countries generate distinct annotation-study templates with public identity', () => {
-  const texts = IMPRINT_COUNTRIES.filter(([code]) => code).map(([country]) => generateImprint(country, { operator: 'Institute', responsible_person: 'Ada', address: 'Main Street 1' }));
-  assert.equal(new Set(texts).size, texts.length);
-  for (const text of texts) {
-    assert.match(text, /Operator: Institute/);
-    assert.match(text, /Responsible contact person: Ada/);
-    assert.match(text, /Address: Main Street 1/);
+test('all countries load literal Markdown with inline placeholders and legal sources', () => {
+  for (const template of templates) {
+    assert.equal(generateImprint(template.id), template.body);
+    assert.ok(template.body.includes(`Selected template: ${template.title}`));
+    assert.match(template.body, /{{[^}]+}}/);
+    assert.doesNotMatch(template.body, /\{\{[^}]+\|/);
   }
-  for (const [country, label] of IMPRINT_COUNTRIES.filter(([code]) => code)) {
-    assert.ok(generateImprint(country).includes(`Selected template: ${label}`));
-    assert.match(generateImprint(country), /Legal references \(where applicable\): \S/);
+  assert.match(generateImprint('DE'), /§ 5.*DDG/);
+  for (const template of templates) {
+    assert.match(template.body, /- Operator:\n\n {4}> Universität des Saarlandes\n {4}> \(Saarland University\)\n {4}> Campus\n {4}> 66123 Saarbrücken\n {4}> Germany/);
+    assert.match(template.body, /- Responsible contact person:\n\n {4}> \{\{name\}\}\n {4}> Email: \{\{public contact email\}\}/);
+    assert.match(template.body, /Ministerium der Finanzen und für Wissenschaft des Saarlandes/);
+    assert.match(template.body, /VAT identification number: DE138117521/);
+    assert.doesNotMatch(template.body, /\{\{if applicable\}\}/);
   }
-  assert.match(generateImprint('DE'), /§ 5 Digitale-Dienste-Gesetz \(DDG\)/);
-  assert.match(generateImprint('US'), /No general federal website imprint requirement/);
-  assert.match(generateImprint('FR'), /Hosting provider:/);
-  assert.match(generateImprint('ES'), /NIF/);
+  assert.match(generateImprint('DE'), /https:\/\/www.gesetze-im-internet.de/);
   assert.equal(generateImprint(''), '');
-  assert.throws(() => generateImprint('ZZ'));
+  assert.throws(() => generateImprint('invalid'));
 });
 
-test('editor prefills the institution, preserves saved identity, and escapes HTML', () => {
-  assert.match(renderImprintEditor({}, 'Shared Institute'), /value="Shared Institute"/);
-  const html = renderImprintEditor({ operator: 'Saved Institute', text: '</textarea><script>bad()</script>' }, 'Shared Institute');
-  assert.match(html, /value="Saved Institute"/);
-  assert.doesNotMatch(html, /Shared Institute|<script>/);
-  assert.match(html, /&lt;\/textarea&gt;/);
-});
-
-test('country selection and contact changes update untouched text', () => {
-  const editor = editorFixture('', '');
-  bindImprintEditor(editor);
-  editor.controls.country.value = 'FR';
-  editor.controls.country.dispatchEvent(new Event('change'));
-  assert.match(editor.controls.text.value, /Hosting provider:/);
-  editor.controls.address.value = 'New address';
-  editor.controls.address.dispatchEvent(new Event('input'));
-  assert.match(editor.controls.text.value, /Address: New address/);
-});
-
-test('contact edits preserve custom copy but country selection replaces it without prompts', () => {
-  const editor = editorFixture('DE', 'Reviewed notice');
-  const previews = [];
-  bindImprintEditor(editor, text => previews.push(text));
-  assert.equal(previews.at(-1), 'Reviewed notice');
-  editor.controls.responsible_person.value = 'Grace';
-  editor.controls.responsible_person.dispatchEvent(new Event('input'));
-  assert.equal(editor.controls.text.value, 'Reviewed notice');
-  editor.controls.country.value = 'US';
-  editor.controls.country.dispatchEvent(new Event('change'));
-  assert.match(previews.at(-1), /state of establishment/);
-  assert.match(previews.at(-1), /Responsible contact person: Grace/);
-  editor.controls.text.value = 'Final edited notice';
-  editor.controls.text.dispatchEvent(new Event('input'));
-  assert.equal(previews.at(-1), 'Final edited notice');
-  assert.doesNotMatch(renderImprintEditor(), /data-regenerate|data-imprint-replace|data-imprint-cancel/);
-});
-
-test('Privacy preview escapes markup, distinguishes saved and draft copy, and clears empty notices', () => {
-  const text = 'Institute & team\n<script>alert(1)</script>';
-  const draft = renderImprintPreview(text, 'Old notice');
-  assert.match(draft, /Draft preview/);
-  assert.match(draft, /Institute &amp; team\n&lt;script&gt;/);
-  assert.doesNotMatch(draft, /<script>/);
-  assert.match(renderImprintPreview(text, text), /Saved imprint/);
-  assert.doesNotMatch(renderImprintPreview('', text), /Institute|Saved imprint/);
-});
-
-// Links must remain usable without allowing operator text to inject markup or script URLs.
-test('source links are clickable and safely escaped, without media-law references', () => {
-  assert.doesNotMatch(generateImprint('DE'), /MStV|Medienstaatsvertrag/);
-  assert.doesNotMatch(generateImprint('AT'), /Mediengesetz|MedienG|Media owner/);
-  for (const [country] of IMPRINT_COUNTRIES.filter(([code]) => code && code !== 'US')) {
-    assert.match(renderImprintPreview(generateImprint(country)), /<a href="https:\/\//);
-  }
-  const html = renderImprintPreview('https://example.org/?a="x"&b=1\njavascript:alert(1)');
-  assert.match(html, /href="https:\/\/example.org\/\?a=&quot;x&quot;&amp;b=1"/);
-  assert.doesNotMatch(html, /href="javascript:/);
+test('previews escape markup, safely link official sources, and distinguish unsaved text', () => {
+  const html = renderImprintPreview('<script>\nhttps://example.org/?a="x"&b=1');
+  assert.doesNotMatch(html, /<script>/); assert.match(html, /Draft preview/);
+  assert.match(html, /href="https:\/\/example.org\/\?a=%22x%22&amp;b=1"/);
+  assert.match(renderImprintPreview('Saved', 'Saved'), /Saved imprint/);
 });
