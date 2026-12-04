@@ -1,0 +1,253 @@
+{
+  "act": 1,
+  "briefing": {
+    "announcement": null,
+    "capacities": [
+      {
+        "capacity": 3,
+        "engine": "E1"
+      },
+      {
+        "capacity": 3,
+        "engine": "E2"
+      },
+      {
+        "capacity": 3,
+        "engine": "E3"
+      }
+    ],
+    "restrictions": [],
+    "travel_times": [
+      {
+        "a": "avon",
+        "b": "dansville",
+        "hours": 3
+      },
+      {
+        "a": "avon",
+        "b": "bath",
+        "hours": 4
+      },
+      {
+        "a": "dansville",
+        "b": "corning",
+        "hours": 1
+      },
+      {
+        "a": "bath",
+        "b": "corning",
+        "hours": 2
+      },
+      {
+        "a": "corning",
+        "b": "elmira",
+        "hours": 2
+      }
+    ],
+    "type": "routing"
+  },
+  "continue": {
+    "me": false,
+    "partner": false
+  },
+  "last_run": null,
+  "map": {
+    "edges": [
+      {
+        "a": "avon",
+        "b": "dansville"
+      },
+      {
+        "a": "avon",
+        "b": "bath"
+      },
+      {
+        "a": "dansville",
+        "b": "corning"
+      },
+      {
+        "a": "bath",
+        "b": "corning"
+      },
+      {
+        "a": "corning",
+        "b": "elmira"
+      }
+    ],
+    "engines": [
+      {
+        "available_from": 0,
+        "failed": false,
+        "id": "E1",
+        "station": "avon"
+      },
+      {
+        "available_from": 0,
+        "failed": false,
+        "id": "E2",
+        "station": "elmira"
+      },
+      {
+        "available_from": 0,
+        "failed": false,
+        "id": "E3",
+        "station": "elmira"
+      }
+    ],
+    "horizon": 16,
+    "start_hour": 0,
+    "stations": [
+      {
+        "factory": false,
+        "id": "avon",
+        "name": "Avon"
+      },
+      {
+        "factory": false,
+        "id": "bath",
+        "name": "Bath"
+      },
+      {
+        "factory": false,
+        "id": "corning",
+        "name": "Corning"
+      },
+      {
+        "factory": false,
+        "id": "dansville",
+        "name": "Dansville"
+      },
+      {
+        "factory": true,
+        "id": "elmira",
+        "name": "Elmira"
+      }
+    ]
+  },
+  "max_runs": 6,
+  "notes": {
+    "engines": {
+      "E1": [
+        {
+          "depart": 0,
+          "to": "dansville"
+        },
+        {
+          "depart": 3,
+          "to": "corning"
+        },
+        {
+          "depart": 5,
+          "to": "bath"
+        }
+      ],
+      "E2": [
+        {
+          "depart": 0,
+          "to": "corning"
+        },
+        {
+          "depart": 5,
+          "to": "elmira"
+        },
+        {
+          "depart": 8,
+          "to": "corning"
+        },
+        {
+          "depart": 10,
+          "to": "dansville"
+        },
+        {
+          "depart": 11,
+          "to": "avon"
+        }
+      ],
+      "E3": []
+    },
+    "projection": {
+      "engines": {
+        "E1": [
+          {
+            "arrive": 0,
+            "depart": 0,
+            "station": "avon"
+          },
+          {
+            "arrive": 3,
+            "depart": 3,
+            "station": "dansville"
+          },
+          {
+            "arrive": 4,
+            "depart": 5,
+            "station": "corning"
+          },
+          {
+            "arrive": 7,
+            "depart": null,
+            "station": "bath"
+          }
+        ],
+        "E2": [
+          {
+            "arrive": 0,
+            "depart": 0,
+            "station": "elmira"
+          },
+          {
+            "arrive": 2,
+            "depart": 5,
+            "station": "corning"
+          },
+          {
+            "arrive": 7,
+            "depart": 8,
+            "station": "elmira"
+          },
+          {
+            "arrive": 10,
+            "depart": 10,
+            "station": "corning"
+          },
+          {
+            "arrive": 11,
+            "depart": 11,
+            "station": "dansville"
+          },
+          {
+            "arrive": 14,
+            "depart": null,
+            "station": "avon"
+          }
+        ],
+        "E3": [
+          {
+            "arrive": 0,
+            "depart": null,
+            "station": "elmira"
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "type": "routing"
+  },
+  "phase": "planning",
+  "ready": {
+    "me": false,
+    "partner": false
+  },
+  "replay_finished": {
+    "me": false,
+    "partner": false
+  },
+  "role": "routing",
+  "runs_used": 0,
+  "scenario_count": 1,
+  "scenario_id": "corning-juice",
+  "scenario_index": 0,
+  "scenario_summary": "Oranges to Bath by 07:00, juice to Avon by 14:00.",
+  "scenario_title": "Corning juice",
+  "scores": []
+}

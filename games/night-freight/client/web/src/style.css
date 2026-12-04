@@ -386,7 +386,13 @@ button:focus-visible, select:focus-visible { outline: 2px solid #2b7bd4; outline
 .nf-intro-title { font-size: 22px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 2px 8px #000; }
 .nf-intro-skip { background: #0e1116b0; color: #f0ead6; border: 1px solid #f0ead655; border-radius: 8px; padding: 7px 14px; cursor: pointer; }
 .nf-intro-skip:hover { background: #0e1116e0; }
-.nf-intro-play { align-self: center; font-size: 18px; padding: 14px 26px; }
+.nf-intro-gated { background: radial-gradient(ellipse at center, #05070bcc 0%, #05070b99 55%, #05070b66 100%); pointer-events: auto; }
+.nf-intro-gate { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 20px; width: min(92%, 760px); }
+.nf-intro-play { background: #ffc233; color: #1a1205; border: 3px solid #fff3c4; border-radius: 16px; padding: 24px 46px; font-size: clamp(26px, 4vw, 40px); font-weight: 800; letter-spacing: .01em; cursor: pointer; box-shadow: 0 0 0 6px #ffc23344, 0 10px 40px #000c, 0 0 60px #ffc23399; animation: nf-intro-pulse 1.8s ease-in-out infinite; }
+.nf-intro-play:hover, .nf-intro-play:focus-visible { background: #ffd35e; outline: 4px solid #fff; outline-offset: 3px; }
+.nf-intro-gate .nf-intro-skip { font-size: clamp(18px, 2.4vw, 24px); padding: 16px 28px; border-radius: 12px; border: 2px solid #f0ead6cc; background: #0e1116e6; color: #fff; font-weight: 600; }
+@keyframes nf-intro-pulse { 50% { box-shadow: 0 0 0 12px #ffc23322, 0 10px 40px #000c, 0 0 80px #ffc233cc; } }
+@media (prefers-reduced-motion: reduce) { .nf-intro-play { animation: none; } }
 .nf-intro-bottom { display: flex; align-items: flex-end; gap: 16px; }
 .nf-intro-caption { flex: 1; margin: 0; max-width: 60em; font-size: clamp(16px, 2.1vw, 22px); line-height: 1.4; background: #0e1116b8; border-radius: 8px; padding: 10px 14px; text-shadow: 0 1px 4px #000; }
 .nf-intro-start { font-size: 17px; padding: 12px 22px; white-space: nowrap; }

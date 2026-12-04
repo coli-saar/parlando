@@ -162,12 +162,12 @@ class CodecTests(unittest.TestCase):
             with self.subTest(annotation=annotation, value=value), self.assertRaises(WireError):
                 Codec(annotation).encode(value)
 
-    def test_encoding_budget(self):
-        """Bound shared nested input and oversized UTF-8 output before crossing WIT."""
-        with self.assertRaisesRegex(WireError, "complexity"):
-            Codec(list[list[int]]).encode([[1] * 1024] * 1024)
-        with self.assertRaisesRegex(WireError, "byte limit"):
-            Codec(str).encode("é" * (4 * 1024 * 1024))
+    def test_encoding_has_no_size_limit(self):
+        """Large payloads encode and decode; only nesting depth is bounded."""
+        wide = [[1] * 1024] * 1024
+        self.assertEqual(Codec(list[list[int]]).decode(Codec(list[list[int]]).encode(wide)), wide)
+        text = "é" * (4 * 1024 * 1024)
+        self.assertEqual(Codec(str).decode(Codec(str).encode(text)), text)
 
 
 class SessionTests(unittest.TestCase):
@@ -247,6 +247,6 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(Observed(b=1).a, None)
 
     def test_log_outside_a_component_accepts_any_entry(self):
-        """Native tests accept entries up to 64 KiB and report larger ones as dropped."""
+        """Native tests accept entries of any size."""
         self.assertTrue(log("diagnostic"))
         self.assertTrue(log("x" * (64 * 1024 + 1)))

@@ -2,7 +2,7 @@
 
 Dieses Dokument beschreibt die implementierten Datenschutzfunktionen des Plattformkerns. Es ergänzt
 die [`datenschutz-pruefvorlage.md`](datenschutz-pruefvorlage.md) und die maßgeblichen
-[`security-ground-rules.md`](../security-ground-rules.md). Organisatorische Entscheidungen der
+[`security-ground-rules.md`](../development/security-ground-rules.md). Organisatorische Entscheidungen der
 betreibenden Einrichtung, insbesondere Rechtsgrundlage, Aufbewahrung und Freigabe, bleiben außerhalb
 des Plattformkerns.
 

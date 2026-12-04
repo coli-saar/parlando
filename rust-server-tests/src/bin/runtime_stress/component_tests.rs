@@ -277,9 +277,6 @@ schedule:
   kind: alternate_every_response
   first: player_a
 limits:
-  callback_timeout_seconds: 2
-  shutdown_timeout_seconds: 1
-  session_timeout_seconds: 5
   decisions: 4
   accepted_actions: 2
   messages: 2

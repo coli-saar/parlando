@@ -5,13 +5,12 @@ use std::{borrow::Cow, collections::HashSet, fmt};
 use rmp::encode::{self, ByteBuf};
 use serde::{ser, Serialize, Serializer};
 
-use crate::wire::{BYTE_LIMIT, DEPTH_LIMIT, NODE_LIMIT};
+use crate::wire::DEPTH_LIMIT;
 
 /// Encodes the value in one pass, enforcing the wire constraints during serialization.
 pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, String> {
     let mut encoder = Encoder {
         bytes: ByteBuf::new(),
-        nodes_left: NODE_LIMIT,
     };
     value
         .serialize(Value {
@@ -19,18 +18,12 @@ pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, String
             depth: 0,
         })
         .map_err(|error| error.0.into_owned())?;
-    if encoder.len() > BYTE_LIMIT {
-        return Err("component payload exceeds byte limit".to_owned());
-    }
     Ok(encoder.bytes.into_vec())
 }
 
-/// Bounds a potentially large string before writing its UTF-8 body.
+/// Writes a string's UTF-8 body.
 #[inline]
 fn write_string(bytes: &mut ByteBuf, value: &str) -> Result<(), Error> {
-    if value.len() > BYTE_LIMIT.saturating_sub(bytes.as_slice().len()) {
-        return Err(Error::wire("component payload exceeds byte limit"));
-    }
     let _ = encode::write_str(bytes, value);
     Ok(())
 }
@@ -65,25 +58,12 @@ impl ser::Error for Error {
 /// Proof that this serializer consumed one complete value.
 struct Written;
 
-/// Owns the typed serialization buffer and remaining node quota.
+/// Owns the typed serialization buffer.
 struct Encoder {
     bytes: ByteBuf,
-    nodes_left: usize,
 }
 
 impl Encoder {
-    /// Counts a value or key toward the payload limit.
-    /// Together with the bound on string writes, this limits working memory
-    /// until the final byte-size check.
-    #[inline]
-    fn charge(&mut self) -> Result<(), Error> {
-        self.nodes_left = self
-            .nodes_left
-            .checked_sub(1)
-            .ok_or_else(|| Error::wire("component payload exceeds node limit"))?;
-        Ok(())
-    }
-
     /// Reports the encoded length so far.
     #[inline]
     fn len(&self) -> usize {
@@ -116,13 +96,8 @@ impl<'a> Value<'a> {
     /// Starts a container, reserving a count field for an unknown-length input.
     #[inline]
     fn container(self, len: Option<usize>, map: bool) -> Result<Compound<'a>, Error> {
-        self.encoder.charge()?;
         if self.depth >= DEPTH_LIMIT {
             return Err(Error::wire("component payload exceeds nesting limit"));
-        }
-        let entries_left = self.encoder.nodes_left / if map { 2 } else { 1 };
-        if len.is_some_and(|len| len > entries_left) {
-            return Err(Error::wire("component payload exceeds node limit"));
         }
         let header = match len {
             Some(len) => {
@@ -150,7 +125,6 @@ impl<'a> Value<'a> {
     #[inline]
     fn variant(self, name: &'static str) -> Result<Self, Error> {
         let wrapper = self.container(Some(1), true)?;
-        wrapper.encoder.charge()?;
         write_string(&mut wrapper.encoder.bytes, name)?;
         Ok(Self {
             encoder: wrapper.encoder,
@@ -165,7 +139,6 @@ macro_rules! scalar {
         #[doc = "Emits the scalar in its MessagePack wire representation."]
         #[inline]
         fn $method(self $(, $value: $ty)?) -> Result<Written, Error> {
-            self.encoder.charge()?;
             let _ = encode::$write(&mut self.encoder.bytes $(, $value)?);
             Ok(Written)
         }
@@ -213,7 +186,6 @@ impl<'a> Serializer for Value<'a> {
     /// Emits a finite single-precision float.
     #[inline]
     fn serialize_f32(self, value: f32) -> Result<Written, Error> {
-        self.encoder.charge()?;
         if !value.is_finite() {
             return Err(Error::wire("nonfinite MessagePack number"));
         }
@@ -224,7 +196,6 @@ impl<'a> Serializer for Value<'a> {
     /// Emits a finite double-precision float.
     #[inline]
     fn serialize_f64(self, value: f64) -> Result<Written, Error> {
-        self.encoder.charge()?;
         if !value.is_finite() {
             return Err(Error::wire("nonfinite MessagePack number"));
         }
@@ -240,7 +211,6 @@ impl<'a> Serializer for Value<'a> {
     /// Encodes a UTF-8 string value.
     #[inline]
     fn serialize_str(self, value: &str) -> Result<Written, Error> {
-        self.encoder.charge()?;
         write_string(&mut self.encoder.bytes, value)?;
         Ok(Written)
     }
@@ -382,9 +352,7 @@ impl<'a> Serializer for Value<'a> {
 }
 
 /// Captures a key using only the Serde forms that encode as strings.
-struct Key {
-    bytes_left: usize,
-}
+struct Key;
 
 /// Defines the remaining Serializer methods that cannot yield a string key.
 macro_rules! reject_key {
@@ -438,9 +406,6 @@ impl Serializer for Key {
     /// Owns an accepted key for duplicate detection in its containing map.
     #[inline]
     fn serialize_str(self, value: &str) -> Result<String, Error> {
-        if value.len() > self.bytes_left {
-            return Err(Error::wire("component payload exceeds byte limit"));
-        }
         Ok(value.to_owned())
     }
 
@@ -617,7 +582,6 @@ impl Map<'_> {
             if self.pending_key {
                 return Err(Error::wire("MessagePack map key is missing its value"));
             }
-            self.core.encoder.charge()?;
             write_string(&mut self.core.encoder.bytes, &key)?;
             if !self.keys.insert(key) {
                 return Err(Error::wire("duplicate MessagePack object key"));
@@ -658,9 +622,7 @@ impl ser::SerializeMap for Map<'_> {
     /// Captures only string-shaped keys from arbitrary Serialize implementations.
     #[inline]
     fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), Error> {
-        match key.serialize(Key {
-            bytes_left: BYTE_LIMIT.saturating_sub(self.core.encoder.len()),
-        }) {
+        match key.serialize(Key) {
             Ok(key) => self.key(key),
             Err(error) => self.core.record(Err(error)),
         }
@@ -726,7 +688,6 @@ impl Struct<'_> {
             if !self.keys.insert(key, self.core.count) {
                 return Err(Error::wire("duplicate MessagePack object key"));
             }
-            self.core.encoder.charge()?;
             write_string(&mut self.core.encoder.bytes, key)?;
             self.core.child(value)
         });

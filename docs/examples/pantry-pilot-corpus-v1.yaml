@@ -1,0 +1,331 @@
+content_review_required: true
+data_inventory:
+  actions: 12
+  events: 23
+  logs: 0
+  messages: 11
+  participants: 6
+  sessions: 3
+export_schema_version: parlando.corpus.v1
+export_variant: corpus
+privacy_contract_version: '2'
+release_status: corpus_candidate
+experiment:
+  configuration:
+    slots: 3
+  experiment_id: pantry-pilot
+  game:
+    version: 0.1.0
+  participants:
+    - agent_identity: null
+      kind: human
+      participant_id: tenderly-cedar-meerkat
+    - agent_identity: null
+      kind: human
+      participant_id: briskly-tidy-weasel
+    - agent_identity: null
+      kind: human
+      participant_id: smoothly-clear-penguin
+    - agent_identity: null
+      kind: human
+      participant_id: proudly-fern-whale
+    - agent_identity: null
+      kind: human
+      participant_id: rarely-ruby-goat
+    - agent_identity: null
+      kind: human
+      participant_id: proudly-breezy-chipmunk
+  sessions:
+    - completion:
+        correct: 3
+        moves: 3
+        shelf:
+        - green jar
+        - blue jar
+        - green tin
+        slots: 3
+        target:
+        - green jar
+        - blue jar
+        - green tin
+      metadata:
+        config_revision: 2
+        duration_ms: 9343
+        game_version: 0.1.0
+        mode: direct
+        status: completed
+        time_to_start_ms: 2093
+      participants:
+      - participant_id: tenderly-cedar-meerkat
+        role: A
+      - participant_id: briskly-tidy-weasel
+        role: B
+      session_id: softly-autumn-mesa
+      events:
+        - game_time_ms: 2541
+          index: 8
+          kind: message
+          origin: typed
+          participant_id: tenderly-cedar-meerkat
+          role: A
+          text: 'Left slot: green jar.'
+        - action:
+            item: green jar
+            slot: 0
+            type: place
+          game_time_ms: 3408
+          index: 9
+          kind: action
+          participant_id: briskly-tidy-weasel
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 1
+        - game_time_ms: 4257
+          index: 10
+          kind: message
+          origin: typed
+          participant_id: tenderly-cedar-meerkat
+          role: A
+          text: 'Middle: the blue one.'
+        - game_time_ms: 5107
+          index: 11
+          kind: message
+          origin: typed
+          participant_id: briskly-tidy-weasel
+          role: B
+          text: Jar or tin?
+        - game_time_ms: 5957
+          index: 12
+          kind: message
+          origin: typed
+          participant_id: tenderly-cedar-meerkat
+          role: A
+          text: jar.
+        - action:
+            item: blue jar
+            slot: 1
+            type: place
+          game_time_ms: 6807
+          index: 13
+          kind: action
+          participant_id: briskly-tidy-weasel
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 2
+        - game_time_ms: 7658
+          index: 14
+          kind: message
+          origin: typed
+          participant_id: tenderly-cedar-meerkat
+          role: A
+          text: 'Right: green tin.'
+        - action:
+            item: green tin
+            slot: 2
+            type: place
+          game_time_ms: 8525
+          index: 15
+          kind: action
+          participant_id: briskly-tidy-weasel
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 3
+        - action:
+            type: finish
+          game_time_ms: 9342
+          index: 16
+          kind: action
+          participant_id: briskly-tidy-weasel
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 3
+    - completion:
+        correct: 3
+        moves: 3
+        shelf:
+        - red tin
+        - blue jar
+        - green jar
+        slots: 3
+        target:
+        - red tin
+        - blue jar
+        - green jar
+      metadata:
+        config_revision: 2
+        duration_ms: 6843
+        game_version: 0.1.0
+        mode: direct
+        status: completed
+        time_to_start_ms: 2109
+      participants:
+      - participant_id: smoothly-clear-penguin
+        role: A
+      - participant_id: proudly-fern-whale
+        role: B
+      session_id: plainly-winter-constellation
+      events:
+        - game_time_ms: 2569
+          index: 8
+          kind: message
+          origin: typed
+          participant_id: smoothly-clear-penguin
+          role: A
+          text: We need red tin, blue jar, green jar from left to right.
+        - action:
+            item: red tin
+            slot: 0
+            type: place
+          game_time_ms: 3429
+          index: 9
+          kind: action
+          participant_id: proudly-fern-whale
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 1
+        - action:
+            item: blue jar
+            slot: 1
+            type: place
+          game_time_ms: 4293
+          index: 10
+          kind: action
+          participant_id: proudly-fern-whale
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 2
+        - action:
+            item: green jar
+            slot: 2
+            type: place
+          game_time_ms: 5160
+          index: 11
+          kind: action
+          participant_id: proudly-fern-whale
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 3
+        - game_time_ms: 6010
+          index: 12
+          kind: message
+          origin: typed
+          participant_id: proudly-fern-whale
+          role: B
+          text: All three are in.
+        - action:
+            type: finish
+          game_time_ms: 6842
+          index: 13
+          kind: action
+          participant_id: proudly-fern-whale
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 3
+    - completion:
+        correct: 2
+        moves: 3
+        shelf:
+        - green tin
+        - blue tin
+        - red tin
+        slots: 3
+        target:
+        - green tin
+        - blue tin
+        - red jar
+      metadata:
+        config_revision: 2
+        duration_ms: 8538
+        game_version: 0.1.0
+        mode: direct
+        status: completed
+        time_to_start_ms: 2114
+      participants:
+      - participant_id: rarely-ruby-goat
+        role: A
+      - participant_id: proudly-breezy-chipmunk
+        role: B
+      session_id: calmly-mint-wave
+      events:
+        - game_time_ms: 2560
+          index: 8
+          kind: message
+          origin: typed
+          participant_id: rarely-ruby-goat
+          role: A
+          text: Put the green tin first.
+        - action:
+            item: green tin
+            slot: 0
+            type: place
+          game_time_ms: 3418
+          index: 9
+          kind: action
+          participant_id: proudly-breezy-chipmunk
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 1
+        - game_time_ms: 4280
+          index: 10
+          kind: message
+          origin: typed
+          participant_id: rarely-ruby-goat
+          role: A
+          text: Then the blue tin.
+        - action:
+            item: blue tin
+            slot: 1
+            type: place
+          game_time_ms: 5135
+          index: 11
+          kind: action
+          participant_id: proudly-breezy-chipmunk
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 2
+        - game_time_ms: 5987
+          index: 12
+          kind: message
+          origin: typed
+          participant_id: rarely-ruby-goat
+          role: A
+          text: And the red one at the end.
+        - action:
+            item: red tin
+            slot: 2
+            type: place
+          game_time_ms: 6851
+          index: 13
+          kind: action
+          participant_id: proudly-breezy-chipmunk
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 2
+        - game_time_ms: 7707
+          index: 14
+          kind: message
+          origin: typed
+          participant_id: proudly-breezy-chipmunk
+          role: B
+          text: Okay, red tin at the end.
+        - action:
+            type: finish
+          game_time_ms: 8538
+          index: 15
+          kind: action
+          participant_id: proudly-breezy-chipmunk
+          role: B
+          state: null
+          transition_metadata:
+            correct_slots: 2

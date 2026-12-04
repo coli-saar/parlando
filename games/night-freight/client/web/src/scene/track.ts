@@ -28,6 +28,21 @@ export interface Signals {
 /** Everything the world needs from the track builder. */
 export interface Track { signals: Signals; casters: Mesh[] }
 
+/**
+ * Every laid track as a polyline of rail-height points: the edges, and the station tracks (running line, engine
+ * tracks and sidings) as far as each is laid. Shared with the terrain, which must not rise above any of them.
+ */
+export function trackPolylines(geo: Geography): P3[][] {
+  const lines: P3[][] = geo.edges.map((e) => e.path.points);
+  for (const site of geo.stations.values()) {
+    for (let level = -MAX_LEVEL; level <= MAX_LEVEL; level++) {
+      const reach = level === 0 ? STATION_EXTENT : mergeEnd(Math.abs(level));
+      lines.push(trackPoints(site, level, -reach, reach));
+    }
+  }
+  return lines;
+}
+
 /** Builds the tracks, bridge, signals and poles. */
 export function createTrack(scene: Scene, geo: Geography): Track {
   const parts = new PartBuilder(scene);
@@ -66,20 +81,13 @@ export function createTrack(scene: Scene, geo: Geography): Track {
     }
   };
 
-  // Edges.
-  for (const e of geo.edges) lay(e.path.points);
-  // Station yards: the running line (which runs on beyond both throats as the neck and the headshunt; the
+  // Edges, and the station yards: the running line (which runs on beyond both throats as the neck and the headshunt; the
   // edges leave it at the junctions), the engine tracks beside it and the sidings. Every track runs parallel in the
   // middle of the station and merges into its inner neighbour through a turnout of radius 160 m
   // at both throats, exactly where `trackLateral` puts it, so rolling stock that follows
   // `trackPoint` stays on the drawn rails. A track is laid only as far as it differs from its
   // neighbour, so merged rails are not drawn twice.
-  for (const site of geo.stations.values()) {
-    for (let level = -MAX_LEVEL; level <= MAX_LEVEL; level++) {
-      const reach = level === 0 ? STATION_EXTENT : mergeEnd(Math.abs(level));
-      lay(trackPoints(site, level, -reach, reach));
-    }
-  }
+  for (const line of trackPolylines(geo)) lay(line);
   const ballastMesh = ballast.length ? Mesh.MergeMeshes(ballast, true, true)! : null;
   const railMesh = rails.length ? Mesh.MergeMeshes(rails, true, true)! : null;
   if (ballastMesh) { ballastMesh.material = ballastMat; ballastMesh.receiveShadows = true; ballastMesh.freezeWorldMatrix(); }

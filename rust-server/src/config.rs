@@ -315,7 +315,6 @@ impl Default for TtsConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct HumanVsAgentConfig {
     pub factory: Option<String>,
-    pub act_timeout_seconds: f64,
     pub invalid_action_limit: usize,
     pub seed: Option<u64>,
     pub config: Value,
@@ -325,7 +324,6 @@ impl Default for HumanVsAgentConfig {
     fn default() -> Self {
         Self {
             factory: None,
-            act_timeout_seconds: 10.0,
             invalid_action_limit: 3,
             seed: None,
             config: Value::Object(Default::default()),
@@ -654,9 +652,6 @@ impl ExperimentConfig {
             }
         }
         if let Some(agent) = &self.agents.human_vs_agent {
-            if !agent.act_timeout_seconds.is_finite() || agent.act_timeout_seconds <= 0.0 {
-                bail!("agents.human_vs_agent.act_timeout_seconds must be finite and positive");
-            }
             if agent.invalid_action_limit == 0 {
                 bail!("agents.human_vs_agent.invalid_action_limit must be positive");
             }
@@ -823,21 +818,6 @@ mod tests {
         let mut config = ExperimentConfig::default();
         config.database.url = "sqlite:///:memory:".to_string();
         config
-    }
-
-    /// Confirms invalid floating-point agent timeouts are rejected before Duration conversion.
-    #[test]
-    fn validation_rejects_nonfinite_agent_timeout() {
-        let mut config = ExperimentConfig::default();
-        config.database.url = "sqlite:///:memory:".to_string();
-        config.agents.human_vs_agent = Some(HumanVsAgentConfig {
-            act_timeout_seconds: f64::NAN,
-            ..HumanVsAgentConfig::default()
-        });
-
-        let error = config.validate().expect_err("nonfinite timeout fails");
-
-        assert!(error.to_string().contains("act_timeout_seconds"));
     }
 
     /// Confirms incomplete hosted-service drafts remain editable but cannot accept participants.
@@ -1063,15 +1043,6 @@ mod tests {
         unexpected.agents.human_vs_agent = Some(HumanVsAgentConfig::default());
         assert!(unexpected.validate().is_err());
 
-        for timeout in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            let mut config = valid_config();
-            config.agents.mode = AgentsMode::HumanVsAgent;
-            config.agents.human_vs_agent = Some(HumanVsAgentConfig {
-                act_timeout_seconds: timeout,
-                ..HumanVsAgentConfig::default()
-            });
-            assert!(config.validate().is_err());
-        }
         let mut zero_limit = valid_config();
         zero_limit.agents.mode = AgentsMode::HumanVsAgent;
         zero_limit.agents.human_vs_agent = Some(HumanVsAgentConfig {

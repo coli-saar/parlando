@@ -6,7 +6,6 @@
 //! paths as other live input.
 
 use crate::agent::{Decision, Reason, WakeupRequest};
-use crate::agents::with_callback_timeout;
 use tokio::time::Instant;
 
 use super::{
@@ -14,23 +13,12 @@ use super::{
     expire_live_session, json, maybe_start_game, mpsc, persist_session_event, protocol_json,
     session_transition_lock, shutdown_session_log, speak_agent_message, submit_action,
     ActionRejection, Agent, AgentObservation, AgentTaskInput, AppState, Arc, ConversationOrigin,
-    Duration, PlayerRole, Result, SessionLifecycle,
+    PlayerRole, Result, SessionLifecycle,
 };
 
 /// Builds the stable map key used for one session-local agent instance.
 fn agent_key(public_session_id: &str, participant_session_id: &str) -> String {
     format!("{public_session_id}:{participant_session_id}")
-}
-
-/// Converts an agent timeout result into a normal anyhow result.
-fn flatten_agent_timeout<T>(
-    result: std::result::Result<Result<T>, tokio::time::error::Elapsed>,
-    timeout_message: &str,
-) -> Result<T> {
-    match result {
-        Ok(result) => result,
-        Err(_) => anyhow::bail!("{timeout_message}"),
-    }
 }
 
 /// Selects one decision after draining observations, consuming an overdue one-shot timer.
@@ -108,13 +96,10 @@ async fn request_agent_decision(
     state: Arc<AppState>,
     agent: &mut dyn Agent,
     seat: &AgentSeat<'_>,
-    timeout: f64,
     reason: Reason,
     wakeup: &mut Option<Instant>,
 ) -> Result<()> {
-    let result =
-        with_callback_timeout(Duration::from_secs_f64(timeout), agent.decide(reason)).await;
-    let mut decision = flatten_agent_timeout(result, "agent respond timeout")?;
+    let mut decision = agent.decide(reason).await?;
     match decision.wakeup.take() {
         Some(WakeupRequest::After(delay)) => {
             *wakeup = Some(Instant::now().checked_add(delay).ok_or_else(|| {
@@ -137,12 +122,11 @@ pub(super) async fn start_agent_task(
 ) {
     let key = agent_key(&public_session_id, &participant_session_id);
     if !state.started_agents.write().await.insert(key.clone()) {
-        let _ = with_callback_timeout(Duration::from_secs(5), pending.agent.shutdown()).await;
+        let _ = pending.agent.shutdown().await;
         return;
     }
     tokio::spawn(async move {
         let mut agent = pending.agent;
-        let timeout = pending.timeout;
         let limit = pending.invalid_action_limit;
         let role_name = role.as_str().to_string();
         let agent_metadata = pending.metadata;
@@ -158,12 +142,7 @@ pub(super) async fn start_agent_task(
             let Some(initial_observation) = initial_observation else {
                 return;
             };
-            let started = with_callback_timeout(
-                Duration::from_secs_f64(timeout),
-                agent.start(initial_observation),
-            )
-            .await;
-            if let Err(error) = flatten_agent_timeout(started, "agent start timeout") {
+            if let Err(error) = agent.start(initial_observation).await {
                 persist_session_event(
                     &state,
                     &public_session_id,
@@ -243,7 +222,6 @@ pub(super) async fn start_agent_task(
                             state.clone(),
                             agent.as_mut(),
                             &seat,
-                            timeout,
                             decision_reason,
                             &mut wakeup,
                         )
@@ -311,23 +289,13 @@ pub(super) async fn start_agent_task(
                 };
                 let observed = delivery.is_some();
                 if let Some(delivery) = delivery {
-                    let result = with_callback_timeout(
-                        Duration::from_secs_f64(timeout),
-                        agent.observe(delivery),
-                    )
-                    .await;
-                    if let Err(error) = flatten_agent_timeout(result, "agent observe timeout") {
+                    if let Err(error) = agent.observe(delivery).await {
                         last_error = Some(error.to_string());
                         invalid_actions += 1;
                     }
                 }
                 if let Some(completion) = completion {
-                    let finished = with_callback_timeout(
-                        Duration::from_secs_f64(timeout),
-                        agent.finish(completion),
-                    )
-                    .await;
-                    if let Err(error) = flatten_agent_timeout(finished, "agent finish timeout") {
+                    if let Err(error) = agent.finish(completion).await {
                         persist_session_event(
                             &state,
                             &public_session_id,
@@ -367,10 +335,8 @@ pub(super) async fn start_agent_task(
         {
             session.agent_inbox.take();
         }
-        match with_callback_timeout(Duration::from_secs(5), agent.shutdown()).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!(%error, public_session_id, "agent shutdown failed"),
-            Err(error) => tracing::warn!(%error, public_session_id, "agent shutdown timed out"),
+        if let Err(error) = agent.shutdown().await {
+            tracing::warn!(%error, public_session_id, "agent shutdown failed");
         }
         state.started_agents.write().await.remove(&key);
         shutdown_session_log(&state, &public_session_id).await;

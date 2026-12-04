@@ -148,16 +148,10 @@ fn rejects_malformed_slots() {
     assert!(decode_declared::<serde_json::Value>(duplicates).is_err());
 }
 
-/// Checks byte and node ceilings and preserves physical nesting across dynamic slots.
+/// Enforces the nesting ceiling across dynamic slots.
 #[test]
-fn rejects_resource_limit_violations() {
-    use crate::wire::{BYTE_LIMIT, DEPTH_LIMIT, NODE_LIMIT};
-
-    assert!(decode_declared::<()>(&vec![0xc0; BYTE_LIMIT + 1]).is_err());
-    let mut too_many_nodes = vec![0xdd];
-    too_many_nodes.extend((NODE_LIMIT as u32).to_be_bytes());
-    too_many_nodes.extend(vec![0xc0; NODE_LIMIT]);
-    assert!(decode_declared::<Vec<()>>(&too_many_nodes).is_err());
+fn rejects_excessive_nesting() {
+    use crate::wire::DEPTH_LIMIT;
 
     let mut nested = vec![0x91; DEPTH_LIMIT];
     nested.push(0xc0);

@@ -6,7 +6,7 @@ WebAssembly component owns the rules and the observations for each seat. The
 browser displays those observations and sends actions through Parlando.
 
 ![Space Game participant interface with role-specific information, action
-controls, station state, and communication](../docs/images/space-game-interface.jpg)
+controls, station state, and communication](../docs/images/screenshots/space-game-interface.jpg)
 
 ## Build and deploy
 
@@ -36,7 +36,7 @@ The deterministic agent also answers typed or spoken questions about its visible
 
 Add Speechmatics and ElevenLabs credentials explicitly under Game settings, then configure both exact provider endpoints and the ElevenLabs voice in the experiment form. The browser only receives public capability metadata and a short-lived credential for Parlando's audio relay.
 
-The shared SDK owns PCM framing, output-rate interpolation, jitter buffering, and underrun recovery; the demo game contains no media transport code. See [`docs/audio-transport.md`](../docs/audio-transport.md) for the protocol and operational model.
+The shared SDK owns PCM framing, output-rate interpolation, jitter buffering, and underrun recovery; the demo game contains no media transport code. See [audio transport reference](../docs/reference/audio-transport.md) for the protocol and operational model.
 
 ## Using SDK widgets
 
@@ -58,4 +58,4 @@ The client expects a Parlando-compatible server that exposes experiment-scoped `
 
 ## Deploy to Railway
 
-Build the game ZIP from this directory and upload it to your shared host. See [Deploy Parlando on Railway](../docs/web/content/manual/deploy/railway.md) for server setup and package uploads.
+Build the game ZIP from this directory and upload it to your shared host. See [Run Parlando on a server](../docs/guides/run/run-parlando-on-a-server.md) for server setup and package uploads.

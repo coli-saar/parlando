@@ -19,11 +19,6 @@ use crate::{
     GameMetadata,
 };
 
-/// Maximum compressed size of either a game or an agent ZIP.
-pub const UPLOAD_LIMIT: usize = 64 * 1024 * 1024;
-const EXPANDED_LIMIT: usize = 64 * 1024 * 1024;
-const FILE_LIMIT: usize = 4096;
-const MANIFEST_LIMIT: usize = 64 * 1024;
 const GAME_MANIFEST: &str = "game.yaml";
 const AGENT_MANIFEST: &str = "agent.yaml";
 
@@ -99,10 +94,6 @@ impl Package {
 
     /// Decodes a single-disk ZIP and rejects ambiguous names, special files, and excess expansion.
     pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
-        ensure!(
-            bytes.len() <= UPLOAD_LIMIT,
-            "package exceeds the ZIP size limit"
-        );
         let (directory_start, entry_count) = central_directory(bytes)?;
         let mut archive = ZipArchive::new(Cursor::new(bytes)).context("invalid package ZIP")?;
         ensure!(
@@ -119,7 +110,6 @@ impl Package {
         let mut names = BTreeMap::new();
         let mut storage = Vec::with_capacity(entry_count);
         let mut directories = Vec::new();
-        let mut expanded = 0;
         for index in 0..entry_count {
             let entry = archive.by_index(index).context("invalid ZIP member")?;
             let raw = std::str::from_utf8(entry.name_raw()).context("invalid ZIP filename")?;
@@ -138,15 +128,9 @@ impl Package {
             validate_entry_path(&mut names, path, kind)?;
             storage.push(validate_member_location(bytes, directory_start, &entry)?);
 
-            let remaining = EXPANDED_LIMIT - expanded;
-            let limit = match kind {
-                EntryKind::Directory => 0,
-                EntryKind::File if is_manifest(path) => remaining.min(MANIFEST_LIMIT),
-                EntryKind::File => remaining,
-            };
             ensure!(
-                entry.size() <= limit as u64,
-                "ZIP member exceeds the expanded package size limit"
+                kind == EntryKind::File || entry.size() == 0,
+                "ZIP directory entries must be empty"
             );
             let path = path.to_owned();
             let mut data = Vec::new();
@@ -159,7 +143,6 @@ impl Package {
                 declared_size == data.len() as u64,
                 "ZIP member size is inconsistent"
             );
-            expanded += data.len();
             match kind {
                 EntryKind::Directory => directories.push(path),
                 EntryKind::File => {
@@ -519,10 +502,6 @@ impl PackageManifest {
 
     /// Resolves metadata and client paths against the containing package revision.
     fn parse(bytes: &[u8]) -> Result<Self> {
-        ensure!(
-            bytes.len() <= MANIFEST_LIMIT,
-            "game.yaml exceeds the manifest size limit"
-        );
         let manifest: Self = serde_yaml::from_slice(bytes).context("invalid game.yaml")?;
         validate_id(&manifest.id)?;
         validate_path(&manifest.component)?;
@@ -633,10 +612,6 @@ impl AgentManifest {
 
     /// Checks the archive scope, policy ID, and fixed executable filename.
     fn parse(bytes: &[u8]) -> Result<Self> {
-        ensure!(
-            bytes.len() <= MANIFEST_LIMIT,
-            "agent.yaml exceeds the manifest size limit"
-        );
         let manifest: Self = serde_yaml::from_slice(bytes).context("invalid agent.yaml")?;
         validate_id(&manifest.game).context("invalid agent target game")?;
         validate_agent_id(&manifest.id)?;
@@ -701,14 +676,7 @@ impl AgentManifest {
         let path = directory.join(&self.component);
         let metadata = fs::symlink_metadata(&path)?;
         ensure!(metadata.is_file(), "agent component must be a regular file");
-        let mut bytes = Vec::new();
-        fs::File::open(path)?
-            .take(EXPANDED_LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        ensure!(
-            bytes.len() <= EXPANDED_LIMIT,
-            "agent component exceeds the size limit"
-        );
+        let bytes = fs::read(path)?;
         self.bind(&bytes, game, game_id, metering)
     }
 }
@@ -761,29 +729,12 @@ impl Manifest {
     }
 }
 
-/// Recognizes manifest files for the shared ZIP expansion cap.
-fn is_manifest(path: &str) -> bool {
-    path == GAME_MANIFEST || path == AGENT_MANIFEST
-}
-
-/// Reads a regular manifest with a bound that also applies if the file grows.
+/// Reads a regular manifest file.
 fn read_manifest(directory: &Path, name: &str) -> Result<Vec<u8>> {
     let path = directory.join(name);
     let metadata = fs::symlink_metadata(&path)?;
     ensure!(metadata.is_file(), "{name} must be a regular file");
-    ensure!(
-        metadata.len() <= MANIFEST_LIMIT as u64,
-        "{name} exceeds the manifest size limit"
-    );
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(MANIFEST_LIMIT as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= MANIFEST_LIMIT,
-        "{name} exceeds the manifest size limit"
-    );
-    Ok(bytes)
+    Ok(fs::read(path)?)
 }
 
 /// Validates a policy ID for use in archive filenames and deployed revision paths.
@@ -870,7 +821,7 @@ pub fn write_agent_archive(directory: &Path, archive: &Path) -> Result<()> {
     })
 }
 
-/// Reads the bytes of a regular local package file with the ZIP size limit.
+/// Reads the bytes of a regular local package file.
 /// Call a package loader to validate the archive and its executable.
 pub fn read_package_bytes(path: &Path) -> Result<Vec<u8>> {
     let metadata = fs::metadata(path).with_context(|| format!("opening {}", path.display()))?;
@@ -878,11 +829,7 @@ pub fn read_package_bytes(path: &Path) -> Result<Vec<u8>> {
     let file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     ensure!(file.metadata()?.is_file(), "package must be a ZIP file");
     let mut bytes = Vec::new();
-    file.take(UPLOAD_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= UPLOAD_LIMIT,
-        "package exceeds the ZIP size limit"
-    );
+    (&file).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -940,15 +887,7 @@ fn write_archive(
     let manifest = manifest(directory)?;
     let mut files = BTreeMap::new();
     let mut names = BTreeMap::new();
-    let mut expanded = 0;
-    collect(
-        directory,
-        directory,
-        &manifest,
-        &mut files,
-        &mut names,
-        &mut expanded,
-    )?;
+    collect(directory, directory, &manifest, &mut files, &mut names)?;
     let package = Package::from_files(files)?;
 
     let parent = archive
@@ -963,10 +902,6 @@ fn write_archive(
         writer.write_all(&data)?;
     }
     let file = writer.finish()?;
-    ensure!(
-        file.metadata()?.len() <= UPLOAD_LIMIT as u64,
-        "package exceeds the ZIP size limit"
-    );
     file.sync_all()?;
     output.persist_noclobber(archive)?;
     Ok(())
@@ -991,7 +926,6 @@ fn central_directory(bytes: &[u8]) -> Result<(usize, usize)> {
     let record = &bytes[end..];
     let count = zip_u16(record, 10)?;
     ensure!(count > 0, "package ZIP contains no entries");
-    ensure!(count <= FILE_LIMIT, "package contains too many ZIP entries");
     ensure!(
         zip_u16(record, 4)? == 0 && zip_u16(record, 6)? == 0 && zip_u16(record, 8)? == count,
         "package must be a single-disk ZIP"
@@ -1086,14 +1020,13 @@ fn validate_entry_path(
     Ok(())
 }
 
-/// Reads the declared build tree while bounding its paths, entry count, and expanded size.
+/// Reads the declared build tree.
 fn collect(
     root: &Path,
     directory: &Path,
     manifest: &Manifest,
     files: &mut BTreeMap<String, Vec<u8>>,
     names: &mut BTreeMap<String, (String, EntryKind)>,
-    expanded: &mut usize,
 ) -> Result<()> {
     for entry in
         fs::read_dir(directory).with_context(|| format!("reading {}", directory.display()))?
@@ -1110,32 +1043,15 @@ fn collect(
         if kind.is_dir() {
             validate_entry_path(names, &relative, EntryKind::Directory)?;
             manifest.validate_directory(&relative)?;
-            ensure!(names.len() <= FILE_LIMIT, "package contains too many paths");
-            collect(root, &path, manifest, files, names, expanded)?;
+            collect(root, &path, manifest, files, names)?;
         } else {
             validate_entry_path(names, &relative, EntryKind::File)?;
             manifest.validate_file(&relative)?;
-            ensure!(names.len() <= FILE_LIMIT, "package contains too many paths");
             ensure!(
                 kind.is_file(),
                 "package paths must name regular files and directories"
             );
-            let mut data = Vec::new();
-            let remaining = EXPANDED_LIMIT - *expanded;
-            let remaining = if is_manifest(&relative) {
-                remaining.min(MANIFEST_LIMIT)
-            } else {
-                remaining
-            };
-            fs::File::open(&path)?
-                .take(remaining as u64 + 1)
-                .read_to_end(&mut data)?;
-            ensure!(
-                data.len() <= remaining,
-                "package exceeds the expanded size limit"
-            );
-            *expanded += data.len();
-            files.insert(relative, data);
+            files.insert(relative, fs::read(&path)?);
         }
     }
     Ok(())
@@ -1184,19 +1100,6 @@ mod tests {
         });
         let error = Package::decode(&bytes).err().unwrap();
         assert!(error.to_string().contains("regular files or directories"));
-    }
-
-    /// Applies the manifest limit before decompression.
-    #[test]
-    fn zip_bounds_manifest_expansion() {
-        let bytes = archive(|writer| {
-            writer
-                .start_file("game.yaml", SimpleFileOptions::default())
-                .unwrap();
-            writer.write_all(&vec![b'x'; MANIFEST_LIMIT + 1]).unwrap();
-        });
-        let error = Package::decode(&bytes).err().unwrap();
-        assert!(error.to_string().contains("expanded package size limit"));
     }
 
     /// Accepts only one package kind and preserves independent agent identity.

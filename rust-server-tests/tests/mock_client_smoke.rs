@@ -336,7 +336,6 @@ async fn spawn_router(router: Router, temp: TempDir) -> Result<TestServer> {
 fn config(mode: AgentsMode) -> ExperimentConfig {
     let human_vs_agent = (mode == AgentsMode::HumanVsAgent).then(|| HumanVsAgentConfig {
         factory: Some("mock".to_string()),
-        act_timeout_seconds: 2.0,
         invalid_action_limit: 2,
         ..HumanVsAgentConfig::default()
     });
@@ -781,54 +780,6 @@ async fn mock_browser_typed_agent_conversation_ignores_the_speech_provider() -> 
         .any(|event| { event["kind"] == "message" && event["origin"] == "agent" }));
     assert!(events.iter().any(|event| event["kind"] == "action"));
     assert!(!export.to_string().contains("tts_diagnostic"));
-    Ok(())
-}
-
-/// Drives slow real gRPC decisions through the headless runner and checks both sides of its deadline.
-#[tokio::test]
-async fn remote_decisions_use_the_headless_callback_budget() -> Result<()> {
-    for (budget, expected_status) in [(12, "completed"), (1, "failed")] {
-        let remote = spawn_mock_remote_agent(Duration::from_secs(6)).await?;
-        let temp = TempDir::new()?;
-        let spec = temp.path().join("experiment.yaml");
-        let output = temp.path().join("run");
-        let plan = json!({
-            "schema": "parlando-agent-experiment/v1",
-            "game": {"id": "contract"},
-            "agents": {"slow": {"factory": "remote_grpc", "settings": {"endpoint": remote.endpoint}}},
-            "sessions": {
-                "scenarios": [{"name": "deadline", "config": {}, "seeds": [7]}],
-                "seats": {"player_a": "slow", "player_b": "slow"}
-            },
-            "schedule": {"kind": "alternate_every_response", "first": "player_a"},
-            "limits": {"callback_timeout_seconds": budget, "session_timeout_seconds": 30},
-            "output": {"directory": output, "trace": "decisions"}
-        });
-        std::fs::write(&spec, serde_json::to_vec(&plan)?)?;
-        let game =
-            LoadedGame::from_bytes(include_bytes!("../stress-fixture/embedded/contract.wasm"))?;
-        let runner = ExperimentRunner::new(
-            GameMetadata {
-                id: "contract".into(),
-                name: "Contract".into(),
-                version: semver::Version::new(1, 0, 0),
-                build_manifest: json!({}),
-            },
-            game,
-        )?
-        .agent(RemoteAgent::new())?;
-        runner.run_yaml(&spec).await?;
-        let artifact = std::fs::read_dir(output.join("results"))?
-            .next()
-            .unwrap()?
-            .path();
-        let result: Value = serde_json::from_slice(&std::fs::read(artifact)?)?;
-        assert_eq!(result["status"], expected_status, "{result}");
-        if expected_status == "failed" {
-            assert_eq!(result["failure_role"], "A");
-            assert_eq!(result["failure_phase"], "respond");
-        }
-    }
     Ok(())
 }
 

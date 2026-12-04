@@ -22,7 +22,7 @@ Use the document that matches your task:
   privacy mechanisms implemented by the platform and identifies responsibilities
   that remain outside the platform core.
 
-The [security ground rules and threat model](../security-ground-rules.md) define
+The [security ground rules and threat model](../development/security-ground-rules.md) define
 the security assumptions on which these materials rely. Operational guidance
 for exports, monitoring, and participant-data deletion is in
-[Data and monitoring](../data-and-monitoring.md).
+[Consent and data-protection documentation](../guides/run/consent-and-data-protection.md).

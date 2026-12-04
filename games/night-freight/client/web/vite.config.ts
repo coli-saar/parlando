@@ -17,10 +17,12 @@ function revalidateOptimizedDeps(): Plugin {
     name: "revalidate-optimized-deps",
     apply: "serve",
     configureServer(server) {
-      server.middlewares.use((req, res, next) => {
+      // The project has no Node typings, so the connect request and response are typed loosely here.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      server.middlewares.use((req: any, res: any, next: () => void) => {
         if (req.url?.includes("/node_modules/.vite/deps/")) {
           const setHeader = res.setHeader.bind(res);
-          res.setHeader = (name, value) => setHeader(name, name.toLowerCase() === "cache-control" ? "no-cache" : value);
+          res.setHeader = (name: string, value: unknown) => setHeader(name, name.toLowerCase() === "cache-control" ? "no-cache" : value);
         }
         next();
       });

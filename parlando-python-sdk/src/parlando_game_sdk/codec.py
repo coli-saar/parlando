@@ -6,7 +6,7 @@ import math
 from types import NoneType, UnionType
 from typing import Annotated, Callable, Generic, Tuple, TypeVar, Union, get_args, get_origin, get_type_hints
 
-from ._messagepack import DEPTH_LIMIT, NODE_LIMIT, WireError, pack, unpack
+from ._messagepack import DEPTH_LIMIT, WireError, pack, unpack
 
 U8 = Annotated[int, "parlando.u8"]
 """An integer from 0 to 255, declared publicly as an unsigned integer."""
@@ -70,16 +70,9 @@ class _Alternative:
 
 @dataclass
 class _Conversion:
-    """Bound one conversion so partly encoded collections cannot grow without limit."""
+    """State of one conversion between typed values and compact values."""
 
     decoding: bool
-    remaining: int = NODE_LIMIT
-
-    def charge(self) -> None:
-        """Charge one typed value against the common payload node budget."""
-        self.remaining -= 1
-        if self.remaining < 0:
-            raise WireError("component payload exceeds complexity limit")
 
 
 @dataclass(frozen=True)
@@ -101,13 +94,11 @@ class _Shape:
         if kind == "option":
             if value is not None:
                 return self.children[0].convert(value, conversion)
-            conversion.charge()
             return None
-        conversion.charge()
         decoding = conversion.decoding
         if kind in ("list", "tuple"):
             value_type = tuple if not decoding and (kind == "tuple" or self.tuple_list) else list
-            if type(value) is not value_type or len(value) > NODE_LIMIT:
+            if type(value) is not value_type:
                 raise WireError(f"invalid compact {kind}")
             if kind == "tuple":
                 if len(value) != len(self.children):
@@ -117,7 +108,7 @@ class _Shape:
                 items = [self.children[0].convert(item, conversion) for item in value]
             return tuple(items) if decoding and (kind == "tuple" or self.tuple_list) else items
         if kind == "map":
-            if type(value) is not dict or len(value) > NODE_LIMIT // 2:
+            if type(value) is not dict:
                 raise WireError("invalid compact map")
             if any(type(key) is not str for key in value):
                 raise WireError("expected a string map key")
@@ -183,17 +174,12 @@ def _decode_fields(spec: tuple[_Field, ...], value, conversion: _Conversion) -> 
 
 
 class _Compiler:
-    """Compile one nonrecursive annotation tree against the host schema budgets."""
-
-    def __init__(self):
-        """Start a budget shared across the schemas this compiler builds."""
-        self.remaining = NODE_LIMIT
+    """Compile one nonrecursive annotation tree within the nesting limit."""
 
     def charge(self, depth: int) -> None:
-        """Count a schema node or a variant declaration."""
-        self.remaining -= 1
-        if self.remaining < 0 or depth > DEPTH_LIMIT:
-            raise TypeError("component schema exceeds complexity limit")
+        """Reject a schema node nested deeper than the depth limit."""
+        if depth > DEPTH_LIMIT:
+            raise TypeError("component schema exceeds nesting limit")
 
     def shape(self, annotation, depth: int = 0, ancestors: tuple = ()) -> _Shape:
         """Translate a supported annotation into the sole source of codec and schema."""

@@ -21,12 +21,19 @@ All times are 24-hour clock times.
 
 ## The intro film
 
-A session opens with a 20-second intro: a narrated, unbroken shot of the
-corning-juice reference night. A slow camera glides around one engine as it
-rolls into the Corning yard, loads oranges at the factory and pulls out again,
-while the narration explains the two roles and the Run button. The film has no
-cuts, plays the yard work at a small multiple of real speed, and comes to rest
-when it ends (`client/web/src/replay/intro.ts`). Each human player watches or skips it in their browser, once per
+A session opens with a 29.5-second intro that follows one train, the engine that loads at
+Corning, in two shots. First Freight's side: the engine rolls into the Corning yard and its
+boxcars are loaded with oranges, sped up so that it fits. Then Routing's side: a cut to the
+same engine leaving with its car, running the line as a time-lapse and braking into Bath,
+while the narration explains the two roles and the Run button and ends on the arrival.
+The cut stands for the hours between. In the simulation this engine runs tail first and
+pushes its car; the intro turns the picture around the engine (`introFrame`) so that it
+runs nose first with the car behind it. The film comes to rest when it ends
+(`client/web/src/replay/intro.ts`).
+The narration is a bundled MP3 (`client/web/src/briefing/narration.mp3`, made from
+`narration.json` by `client/web/scripts/make-narration.py`); without it the captions
+run on a reading clock. When the browser blocks sound until a tap, the film waits
+behind a large *Play the intro* button with *Skip intro* beside it. Each human player watches or skips it in their browser, once per
 session, and then presses *Start planning*. The intro happens only in the
 browser: the game and the partner see an ordinary planning phase from the start,
 so the scripted Routing partner is not affected and needs no new build. Later

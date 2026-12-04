@@ -5,14 +5,13 @@
 //! publishing the room. The agent path joins a separately constructed agent to the
 //! reserved seat and hands it to the live agent task.
 
-use crate::agents::with_callback_timeout;
 use crate::app::admission::AdmissionReservation;
 use crate::app::{
     agent_event_metadata, broadcast_participant_states, configuration_fingerprint,
     expire_live_session, json, new_id, persist_session_event, protocol_json, session_code,
     session_transition_lock, shutdown_session_log, start_agent_task, AgentContext, AgentTaskInput,
-    AppError, AppState, Arc, Duration, HashMap, LiveSession, Mutex, ParticipantRecord, PlayerRole,
-    Result, SecretValues, SessionEventRecord, SessionLifecycle, SessionLogger, SessionParticipant,
+    AppError, AppState, Arc, HashMap, LiveSession, Mutex, ParticipantRecord, PlayerRole, Result,
+    SecretValues, SessionEventRecord, SessionLifecycle, SessionLogger, SessionParticipant,
     SessionRecord, SharedAgentFactory, StatusCode, Value,
 };
 
@@ -24,7 +23,6 @@ pub(in crate::app) struct PreparedAgentConstruction {
     factory_secrets: SecretValues,
     agent_instance_secrets: SecretValues,
     factory: SharedAgentFactory,
-    timeout: f64,
     invalid_action_limit: usize,
     metadata: Value,
     external_id: String,
@@ -53,7 +51,6 @@ pub(in crate::app) fn prepare_agent_construction(
         .agent_factory
         .clone()
         .ok_or_else(|| AppError::new(StatusCode::SERVICE_UNAVAILABLE, "No agent is registered"))?;
-    let timeout = agent_config.act_timeout_seconds;
     let definition = factory.definition();
     let settings = definition.normalize_settings(&raw_settings).map_err(|_| {
         AppError::new(
@@ -89,7 +86,6 @@ pub(in crate::app) fn prepare_agent_construction(
         factory_secrets,
         agent_instance_secrets,
         factory,
-        timeout,
         invalid_action_limit: agent_config.invalid_action_limit,
         metadata,
         external_id,
@@ -313,29 +309,18 @@ async fn try_construct_and_join_agent(
         agent_instance_secrets: prepared.agent_instance_secrets,
         logger: logger.for_agent(participant_id, PlayerRole::B),
     };
-    let mut agent = match with_callback_timeout(
-        Duration::from_secs_f64(prepared.timeout),
-        prepared.factory.create(context),
-    )
-    .await
-    {
-        Ok(Ok(agent)) => agent,
-        Ok(Err(error)) => {
+    let mut agent = match prepared.factory.create(context).await {
+        Ok(agent) => agent,
+        Err(error) => {
             return Err(AppError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 error.to_string(),
             ))
         }
-        Err(_) => {
-            return Err(AppError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The configured agent could not be initialized",
-            ))
-        }
     };
     let event_metadata = agent_event_metadata(&event_metadata);
     let Some(transition_lock) = session_transition_lock(state, public_session_id).await else {
-        let _ = with_callback_timeout(Duration::from_secs(5), agent.shutdown()).await;
+        let _ = agent.shutdown().await;
         return Err(AppError::not_found("Session not found."));
     };
     let transition_guard = transition_lock.lock().await;
@@ -375,7 +360,7 @@ async fn try_construct_and_join_agent(
     .await;
     if let Err(error) = attach_result {
         drop(transition_guard);
-        let _ = with_callback_timeout(Duration::from_secs(5), agent.shutdown()).await;
+        let _ = agent.shutdown().await;
         return Err(error);
     }
     persist_session_event(
@@ -396,7 +381,6 @@ async fn try_construct_and_join_agent(
         PlayerRole::B,
         AgentTaskInput {
             agent,
-            timeout: prepared.timeout,
             invalid_action_limit: prepared.invalid_action_limit,
             metadata: event_metadata,
         },

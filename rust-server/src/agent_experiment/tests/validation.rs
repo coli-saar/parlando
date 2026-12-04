@@ -116,14 +116,6 @@ fn experiment_validation_rejects_invalid_topology_and_limits() {
             "all session limits must be positive",
         ),
         (
-            base.replacen(
-                "callback_timeout_seconds: 1",
-                "callback_timeout_seconds: 6",
-                1,
-            ),
-            "callback timeout must not exceed",
-        ),
-        (
             base.replacen("player_b: policy", "player_b: missing", 1),
             "unknown agent",
         ),

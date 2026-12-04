@@ -15,7 +15,7 @@ import type { Geography } from "../scene/geography";
 import type { NightFreightWorld } from "../scene/world";
 import { cameraAt, direct, type Film, type Shot, type Tone } from "./director";
 import { workLabel } from "./narrate";
-import { introFilm } from "./intro";
+import { introFilm, introFrame } from "./intro";
 import { Timeline } from "./timeline";
 
 /** One order row on the film's order sheet. */
@@ -58,6 +58,7 @@ export class ReplayPlayer {
   private stopped = false;
   /** Development-only: film second the clock is frozen at (see the `__replay` hook), or null. */
   private frozenAt: number | null = null;
+  private paused = false;
   /** Development-only film speed multiplier (`?filmspeed=8`), used to inspect late shots quickly. */
   private readonly speed = import.meta.env.DEV ? Number(new URLSearchParams(window.location.search).get("filmspeed") ?? 1) || 1 : 1;
 
@@ -69,11 +70,11 @@ export class ReplayPlayer {
     names: (id: string) => string,
     private readonly onView: (v: ReplayView) => void,
     private readonly onEnd: () => void,
-    /** Plays the calm intro film of the run (one unbroken shot) instead of the director's film of it. */
-    intro = false
+    /** Plays the intro film of the run (loading, then one calm run to the next station) instead of the director's film of it. */
+    private readonly intro = false
   ) {
     this.actual = new Timeline(run.actual, geo, engineOrder);
-    this.film = intro ? introFilm(this.actual, geo) : direct(run, this.actual, geo, names);
+    this.film = this.intro ? introFilm(this.actual, geo) : direct(run, this.actual, geo, names);
     world.clearStock();
     world.useFilm();
     world.setTicker((dt) => this.tick(dt));
@@ -86,6 +87,9 @@ export class ReplayPlayer {
       seek: (t: number | null) => { this.frozenAt = t; if (t !== null) this.filmT = t; }
     };
   }
+
+  /** Holds the film clock (the world keeps drawing the current frame) while true; used by the intro to wait for the narration. */
+  setPaused(paused: boolean): void { this.paused = paused; }
 
   /** Ends playback and detaches from the world. */
   stop(): void {
@@ -109,7 +113,7 @@ export class ReplayPlayer {
   private tick(dt: number): void {
     if (this.stopped || !this.film.shots.length) return;
     if (this.frozenAt !== null) this.filmT = this.frozenAt;
-    else if (!this.ended) this.filmT += dt * this.speed;
+    else if (!this.ended && !this.paused) this.filmT += dt * this.speed;
     const { index, f } = this.locate(this.filmT);
     const shot: Shot = this.film.shots[index];
     const cut = index !== this.lastShot;
@@ -117,10 +121,9 @@ export class ReplayPlayer {
     this.lastShot = index;
     const { t, fast } = shot.at(f);
     this.world.setCamera(shot.camera(f));
-    const frame = this.actual.evaluate(t);
+    const frame = this.intro ? introFrame(this.actual.evaluate(t)) : this.actual.evaluate(t);
     this.world.showFrame(frame, cut ? 0 : dt);
     this.cues(t, cut);
-    this.mix(frame.t);
     if (!this.ended && this.filmT >= this.film.duration) {
       this.ended = true;
       this.onEnd();
@@ -150,15 +153,6 @@ export class ReplayPlayer {
       else if (k.type === "op_done" && (k.op.type === "couple" || k.op.type === "uncouple")) this.world.sound.clank();
       else if (k.type === "op_done" && (k.op.type === "load" || k.op.type === "process" || k.op.type === "deliver")) this.world.sound.thud();
     }
-  }
-
-  /** Sets continuous sound levels from the speed near the camera and proximity to the factory. */
-  private mix(_t: number): void {
-    const speed = this.world.speedNearCamera;
-    const cam = this.world.cameraPosition;
-    const factory = [...this.geo.stations.values()].find((s) => s.factory);
-    const near = factory ? Math.max(0, 1 - Math.hypot(factory.x - cam.x, factory.z - cam.z) / 220) : 0;
-    this.world.sound.setMix({ engine: 0.15 + Math.min(0.85, speed / 28), wheels: Math.min(1, speed / 24), factory: near * 0.7 });
   }
 
   /** Builds the overlay view. */

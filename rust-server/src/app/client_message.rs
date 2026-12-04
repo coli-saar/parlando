@@ -161,7 +161,9 @@ pub(super) async fn handle_client_message(
                     (*session.lifecycle() == SessionLifecycle::Running)
                         .then_some(())
                         .and_then(|()| session.participants.get(participant_session_id))
-                        .map(|participant| session.logger.for_client(participant.participant_id, role))
+                        .map(|participant| {
+                            session.logger.for_client(participant.participant_id, role)
+                        })
                 })
             };
             match logger {
@@ -170,7 +172,10 @@ pub(super) async fn handle_client_message(
                         tracing::warn!(%error, public_session_id, "client log entry was refused");
                     }
                 }
-                None => tracing::debug!(public_session_id, "client log entry outside a running session"),
+                None => tracing::debug!(
+                    public_session_id,
+                    "client log entry outside a running session"
+                ),
             }
         }
         ClientMessage::Action {

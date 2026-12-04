@@ -47,8 +47,7 @@ export interface GameSnapshot<TView, TAction, TObservation = unknown> {
    * Writes free text to the session's research log at any time during play, attributed to this
    * participant (`source: "client"`) and stamped with the server's game clock on arrival. It changes
    * no game state, reaches no other player, and has no reply. Returns false when the game socket is
-   * not connected (the entry is then dropped, not queued) and in replays. Entries share the
-   * session's log limits: 64 KiB per entry, 8 MiB per session.
+   * not connected (the entry is then dropped, not queued) and in replays.
    */
   log(text: string): boolean;
 }

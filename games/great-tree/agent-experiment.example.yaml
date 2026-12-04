@@ -25,9 +25,6 @@ schedule:
   first: player_a
 
 limits:
-  callback_timeout_seconds: 5
-  shutdown_timeout_seconds: 2
-  session_timeout_seconds: 30
   decisions: 20
   accepted_actions: 10
   messages: 10

@@ -17,7 +17,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use wasmtime::{
     component::{Component, HasSelf, InstancePre, Linker},
-    Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
+    Config, Engine, Store,
 };
 
 use crate::{ActionRejection, PlayerRole, SessionLogger};
@@ -32,13 +32,12 @@ mod bindings {
 
 use bindings::exports::parlando::game::mechanics::{Frame, Role};
 
-/// Per-instance host state: resource limits plus the session log the guest may write to.
+/// Per-instance host state: the session log the guest may write to.
 ///
 /// The store owns the logger handle given to [`GameSession`], so every instance of one session
-/// shares one byte budget. `replaying` is set while the host rebuilds a lost instance from
+/// shares one log. `replaying` is set while the host rebuilds a lost instance from
 /// recorded actions; the guest then re-executes turns whose log calls were already recorded.
 struct HostState {
-    limits: StoreLimits,
     logger: SessionLogger,
     replaying: bool,
 }
@@ -54,7 +53,6 @@ impl bindings::parlando::game::logging::Host for HostState {
     }
 }
 
-const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 const CALL_FUEL: u64 = 50_000_000;
 
 /// Execution budget selected by the host before compiling a game component.
@@ -99,7 +97,7 @@ pub struct LoadedGame {
 impl LoadedGame {
     /// Compiles a local component, verifies its interface and pins the SHA-256 of
     /// its bytes. Loads and checks the wire schema once using a separate guest
-    /// with the same fuel and memory limits as session instances.
+    /// with the same fuel budget as session instances.
     pub fn load(path: &Path) -> Result<Self> {
         Self::load_with_metering(path, WasmMetering::Fuel)
     }
@@ -469,23 +467,13 @@ impl Guest {
         metering: WasmMetering,
         logger: SessionLogger,
     ) -> Result<Self> {
-        let limits = StoreLimitsBuilder::new()
-            .memory_size(MEMORY_LIMIT)
-            .table_elements(65_536)
-            .memories(4)
-            .tables(8)
-            // Language runtimes can bundle several core Wasm modules per session.
-            .instances(64)
-            .build();
         let mut store = Store::new(
             compiled.engine(),
             HostState {
-                limits,
                 logger,
                 replaying: false,
             },
         );
-        store.limiter(|state| &mut state.limits);
         metering.begin_call(&mut store)?;
         let instance = compiled.instantiate(&mut store)?;
         let game = bindings::Game::new(&mut store, &instance)?;
@@ -716,13 +704,15 @@ mod tests {
         let game =
             LoadedGame::from_bytes(include_bytes!("agent_experiment/tests/headless.wasm")).unwrap();
         let digest = game.digest().to_owned();
-        let guest = Guest::instantiate(&game.compiled, game.metering, SessionLogger::headless()).unwrap();
+        let guest =
+            Guest::instantiate(&game.compiled, game.metering, SessionLogger::headless()).unwrap();
         assert!(guest.store.get_fuel().unwrap() <= CALL_FUEL);
         let schema = game.schema.clone();
         let game = game.with_metering(WasmMetering::None).unwrap();
         assert!(Arc::ptr_eq(&game.schema, &schema));
         assert_eq!(game.digest(), digest);
-        let guest = Guest::instantiate(&game.compiled, game.metering, SessionLogger::headless()).unwrap();
+        let guest =
+            Guest::instantiate(&game.compiled, game.metering, SessionLogger::headless()).unwrap();
         assert!(guest.store.get_fuel().is_err());
     }
 

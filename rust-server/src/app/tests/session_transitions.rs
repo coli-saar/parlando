@@ -626,13 +626,7 @@ async fn slow_agent_never_blocks_another_room_or_loses_an_accepted_action() {
     let entered = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());
     let (events, mut observed) = mpsc::unbounded_channel();
-    let mut config = human_vs_agent_config();
-    config
-        .agents
-        .human_vs_agent
-        .as_mut()
-        .unwrap()
-        .act_timeout_seconds = 30.0;
+    let config = human_vs_agent_config();
     let router = build_router(
         live_game(),
         config,

@@ -79,7 +79,6 @@ use crate::{
 /// A constructed agent and the validated settings needed by its runtime task.
 struct AgentTaskInput {
     agent: Box<dyn Agent + Send>,
-    timeout: f64,
     invalid_action_limit: usize,
     metadata: Value,
 }

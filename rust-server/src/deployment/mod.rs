@@ -31,15 +31,13 @@ use fs2::FileExt;
 pub use package::{
     check_agent_package, check_archive, is_agent_package, load_agent_package, read_package_bytes,
     validate_agent_id, write_agent_archive, write_package_archive, Deployment,
-    UPLOAD_LIMIT as PACKAGE_ZIP_LIMIT,
 };
 use package::{
     recover_build, validate_id, validate_revision, AgentManifest, Package, PackageManifest,
-    UPLOAD_LIMIT,
 };
 use serde::Serialize;
 use serde_json::json;
-use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore};
+use tokio::sync::{Mutex, RwLock};
 
 use crate::{
     component::{LoadedGame, WasmMetering},
@@ -157,7 +155,6 @@ struct Host {
     // Only upload operations insert into the game map. Requests synchronize
     // against the selected game's lock and do not need this publication lock.
     publication_lock: Mutex<()>,
-    uploads: Arc<Semaphore>,
     _store_lock: File,
 }
 
@@ -233,7 +230,6 @@ pub async fn serve_on_listener(
             games: RwLock::new(HashMap::new()),
             disabled: RwLock::new(BTreeMap::new()),
             publication_lock: Mutex::new(()),
-            uploads: Arc::new(Semaphore::new(2)),
             _store_lock: lock,
         };
         host.load_games(migration_failures).await?;
@@ -241,7 +237,10 @@ pub async fn serve_on_listener(
         Ok(Router::new()
             .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
             .route("/api/hosting/packages", put(dashboard_upload))
-            .route("/api/hosting/packages/:game", put(upload).delete(delete_game))
+            .route(
+                "/api/hosting/packages/:game",
+                put(upload).delete(delete_game),
+            )
             .route(
                 "/api/hosting/packages/:game/agents/:agent",
                 delete(delete_agent),
@@ -426,13 +425,14 @@ impl Host {
                         .join(&id)
                         .join(&revision);
                     let installed = AgentManifest::read(&path);
-                    let loaded = installed.as_ref().map_err(|e| anyhow::anyhow!("{e:#}")).and_then(
-                        |manifest| {
+                    let loaded = installed
+                        .as_ref()
+                        .map_err(|e| anyhow::anyhow!("{e:#}"))
+                        .and_then(|manifest| {
                             manifest
                                 .load(&path, &loaded_game, &game_id, &id, metering)
                                 .map_err(|e| anyhow::anyhow!("{e:#}"))
-                        },
-                    );
+                        });
                     match (installed, loaded) {
                         (Ok(manifest), Ok(factory)) => {
                             policies.push(HostedAgent {
@@ -446,7 +446,8 @@ impl Host {
                         (installed, Err(error)) => incompatible.push(IncompatibleAgent {
                             name: installed.ok().map(|manifest| manifest.name),
                             id,
-                            error: format!("{error:#}").replace(&format!("{}/", store.display()), ""),
+                            error: format!("{error:#}")
+                                .replace(&format!("{}/", store.display()), ""),
                         }),
                         (Err(_), Ok(_)) => unreachable!("a failed manifest read cannot load"),
                     }
@@ -539,11 +540,11 @@ async fn upload(
     let delete_incompatible = query_flag(&parts.uri, "delete_incompatible_agents");
     let request = Request::from_parts(parts, body);
     dashboard::audited(&host, &actor, "upload", &game, async {
-        let (package, permit) = read_upload(&host, request).await?;
+        let package = read_upload(request).await?;
         if package.game() != game {
             return Err(bad_request("package game ID does not match upload scope"));
         }
-        install_upload(host.clone(), package, permit, delete_incompatible).await
+        install_upload(host.clone(), package, delete_incompatible).await
     })
     .await
 }
@@ -556,15 +557,15 @@ async fn dashboard_upload(
     let (parts, body) = request.into_parts();
     let actor = dashboard::management_actor(&host, &parts).await?;
     let delete_incompatible = query_flag(&parts.uri, "delete_incompatible_agents");
-    match read_upload(&host, Request::from_parts(parts, body)).await {
-        Ok((package, permit)) => {
+    match read_upload(Request::from_parts(parts, body)).await {
+        Ok(package) => {
             let game = package.game().to_owned();
             dashboard::audited(
                 &host,
                 &actor,
                 "upload",
                 &game,
-                install_upload(host.clone(), package, permit, delete_incompatible),
+                install_upload(host.clone(), package, delete_incompatible),
             )
             .await
         }
@@ -574,8 +575,8 @@ async fn dashboard_upload(
     }
 }
 
-/// Bounds upload time, wire size, and concurrent decoding before handing a package to installation.
-async fn read_upload(host: &Host, request: Request) -> HttpResult<(Package, OwnedSemaphorePermit)> {
+/// Reads and decodes an uploaded package before handing it to installation.
+async fn read_upload(request: Request) -> HttpResult<Package> {
     if request
         .headers()
         .get(CONTENT_TYPE)
@@ -587,25 +588,10 @@ async fn read_upload(host: &Host, request: Request) -> HttpResult<(Package, Owne
             "upload must have content type application/zip".to_owned(),
         ));
     }
-    let permit = host.uploads.clone().try_acquire_owned().map_err(|_| {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "retry upload later".to_owned(),
-        )
-    })?;
-    let bytes = tokio::time::timeout(
-        Duration::from_secs(60),
-        to_bytes(request.into_body(), UPLOAD_LIMIT),
-    )
-    .await
-    .map_err(|_| (StatusCode::REQUEST_TIMEOUT, "upload timed out".to_owned()))?
-    .map_err(|_| {
-        (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "upload exceeds body limit or is incomplete".to_owned(),
-        )
-    })?;
-    tokio::task::spawn_blocking(move || -> Result<_> { Ok((Package::decode(&bytes)?, permit)) })
+    let bytes = to_bytes(request.into_body(), usize::MAX)
+        .await
+        .map_err(|_| (StatusCode::BAD_REQUEST, "upload is incomplete".to_owned()))?;
+    tokio::task::spawn_blocking(move || Package::decode(&bytes))
         .await
         .map_err(internal)?
         .map_err(bad_request)
@@ -615,14 +601,12 @@ async fn read_upload(host: &Host, request: Request) -> HttpResult<(Package, Owne
 async fn install_upload(
     host: Arc<Host>,
     package: Package,
-    permit: OwnedSemaphorePermit,
     delete_incompatible: bool,
 ) -> HttpResult<Json<Deployment>> {
     let id = package.game().to_owned();
     validate_hosted_game_id(&id).map_err(bad_request)?;
     // Finish disk and memory publication together if the upload connection closes.
     tokio::spawn(async move {
-        let _permit = permit;
         let _publication = host.publication_lock.lock().await;
         let game = host.game(&id).await;
         let mut existing = match &game {
@@ -727,8 +711,11 @@ async fn install_upload(
 
 /// Reports whether a URL query string contains `name=true`.
 fn query_flag(uri: &axum::http::Uri, name: &str) -> bool {
-    uri.query()
-        .is_some_and(|query| query.split('&').any(|pair| pair.split_once('=') == Some((name, "true"))))
+    uri.query().is_some_and(|query| {
+        query
+            .split('&')
+            .any(|pair| pair.split_once('=') == Some((name, "true")))
+    })
 }
 
 /// Converts a runtime build failure into an HTTP error. Incompatible installed agents become a
@@ -798,7 +785,9 @@ async fn delete_game(
         for directory in ["packages", "agents", "games"] {
             let _ = File::open(host.store.join(directory)).and_then(|d| d.sync_all());
         }
-        Ok(Json(json!({"game": game, "deleted": true, "data_deleted": purge})))
+        Ok(Json(
+            json!({"game": game, "deleted": true, "data_deleted": purge}),
+        ))
     })
     .await
 }
@@ -813,36 +802,42 @@ async fn delete_agent(
     let actor = dashboard::management_actor(&host, &parts).await?;
     validate_hosted_game_id(&game).map_err(bad_request)?;
     validate_agent_id(&agent).map_err(bad_request)?;
-    dashboard::audited(&host, &actor, "delete-agent", &format!("{game}/{agent}"), async {
-        let _publication = host.publication_lock.lock().await;
-        let Some(slot) = host.game(&game).await else {
-            return Err(host.missing_game(&game).await);
-        };
-        let mut current = slot.write().await;
-        let mut pins = read_agent_pins(&current.build).map_err(internal)?;
-        if pins.remove(&agent).is_none() {
-            return Err(not_found());
-        }
-        require_idle(&current).await?;
-        current
-            .runtime
-            .end_unfinished_sessions("game_replaced")
-            .await
-            .map_err(internal)?;
-        let replacement = host
-            .build_game(
-                &game,
-                current.deployment.revision.clone(),
-                current.build.clone(),
-                Some((pins.clone(), None)),
-            )
-            .await
-            .map_err(build_error)?;
-        publish_agent_pins(&current.build, &pins).map_err(internal)?;
-        *current = replacement;
-        remove_agent_files(&host.store, &game, &agent);
-        Ok(Json(json!({"game": game, "agent": agent, "deleted": true})))
-    })
+    dashboard::audited(
+        &host,
+        &actor,
+        "delete-agent",
+        &format!("{game}/{agent}"),
+        async {
+            let _publication = host.publication_lock.lock().await;
+            let Some(slot) = host.game(&game).await else {
+                return Err(host.missing_game(&game).await);
+            };
+            let mut current = slot.write().await;
+            let mut pins = read_agent_pins(&current.build).map_err(internal)?;
+            if pins.remove(&agent).is_none() {
+                return Err(not_found());
+            }
+            require_idle(&current).await?;
+            current
+                .runtime
+                .end_unfinished_sessions("game_replaced")
+                .await
+                .map_err(internal)?;
+            let replacement = host
+                .build_game(
+                    &game,
+                    current.deployment.revision.clone(),
+                    current.build.clone(),
+                    Some((pins.clone(), None)),
+                )
+                .await
+                .map_err(build_error)?;
+            publish_agent_pins(&current.build, &pins).map_err(internal)?;
+            *current = replacement;
+            remove_agent_files(&host.store, &game, &agent);
+            Ok(Json(json!({"game": game, "agent": agent, "deleted": true})))
+        },
+    )
     .await
 }
 
@@ -1267,7 +1262,7 @@ mod tests {
     async fn host_startup_migrates_every_game_database() {
         let store = tempfile::tempdir().unwrap();
         game_database(store.path(), "older", 17).await;
-        game_database(store.path(), "current", 18).await;
+        game_database(store.path(), "current", 19).await;
         game_database(store.path(), "newer", 99).await;
         fs::create_dir_all(store.path().join("games").join("without-database")).unwrap();
 

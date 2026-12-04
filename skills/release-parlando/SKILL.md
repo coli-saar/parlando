@@ -8,12 +8,12 @@ description: Prepare, validate, and publish a coordinated Parlando release of al
 Use one version for all six registry packages, including SDKs whose source
 code has no changes. Work from the repository root and keep the target version explicit.
 
-Read and follow `docs/releasing-parlando.md`; it is the canonical release procedure. This skill
+Read and follow `docs/development/releasing.md`; it is the canonical release procedure. This skill
 adds operational guardrails but must not contradict that document.
 
 ## Establish the release
 
-1. Read `AGENTS.md`, `docs/releasing-parlando.md`, `Makefile`, `docs/publishing-packages.md`, all six package manifests, `CHANGELOG.md`, and any target migration guide.
+1. Read `AGENTS.md`, `docs/development/releasing.md`, `Makefile`, `docs/development/publishing-packages.md`, all six package manifests, `CHANGELOG.md`, and any target migration guide.
 2. Parse a requested stable SemVer version. If the user did not specify one, increment the current coordinated version by `0.0.1` and state the inferred target before editing.
 3. Identify the previous coordinated release from the registries and `CHANGELOG.md`. Check crates.io, npm, and PyPI using the published baseline described in the runbook.
 4. Check whether the target version already exists on its registry. Since published versions are immutable, stop and report any collision before editing or publishing.
@@ -27,11 +27,11 @@ Update the release as one consistent change:
 
 - Set the version in all six package manifests and the npm lockfile root to the target. Update exact Rust SDK dependency pins and run `make check-release-versions`.
 - Update every first-party game manifest that consumes `parlando` or `@coli-saar/parlando-client`. Refresh affected lockfiles with the package manager; do not hand-edit resolved registry integrity metadata. If the target is not published yet and a registry lockfile cannot be refreshed, defer that lockfile until after publication and record the temporary limitation.
-- Update current examples in `docs/publishing-packages.md`. Preserve old versions in historical changelog entries and older migration guides.
+- Update current examples in `docs/development/publishing-packages.md`. Preserve old versions in historical changelog entries and older migration guides.
 - Review `skills/generate-parlando-game/SKILL.md` for API and configuration changes. The CLI supplies the shared version when scaffolding projects.
-- Review current user-facing docs for statements that became stale after the manifest update, especially `docs/web/content/manual/`.
+- Review current user-facing docs for statements that became stale after the manifest update, especially the guides and reference under `docs/`.
 - Move the release notes from `Unreleased` into `## [<version>] - YYYY-MM-DD` in `CHANGELOG.md`. Leave a new empty `Unreleased` section above it.
-- Update or create `docs/migrating-<previous>-to-<target>.md` when downstream game developers must change code, configuration, deployment files, or databases. Include coordinated dependency bumps, required data backup/conversion, public Rust and JavaScript API changes, configuration/protocol changes, removed names without compatibility aliases, and an end-to-end validation checklist. Do not create a migration guide when the release requires no downstream action.
+- Update `docs/upgrading/README.md` (or add a page under `docs/upgrading/`) when downstream game developers must change code, configuration, deployment files, or databases. Include coordinated dependency bumps, required data backup/conversion, public Rust and JavaScript API changes, configuration/protocol changes, removed names without compatibility aliases, and an end-to-end validation checklist. Do not create a migration guide when the release requires no downstream action.
 - Record durable release-process choices in `notes/technical-decisions.md`, not in `docs/`.
 
 Run the deterministic audit after editing:
@@ -83,7 +83,7 @@ Preparation usually leaves tracked changes. Because Cargo's real publish must us
 
 Proceed only when actual publication was explicitly requested and all six packages still pass the target-version audit and dry runs from the committed candidate. Run clean-source Cargo checks as dependencies become available in the index.
 
-Follow the canonical publication order in `docs/releasing-parlando.md`.
+Follow the canonical publication order in `docs/development/releasing.md`.
 The default command is `make publish`, which includes the three Rust crates,
 the npm client and both Python SDKs. Preserve the npm approval process if it
 prompts. Verify exact versions and clean consumers at each applicable

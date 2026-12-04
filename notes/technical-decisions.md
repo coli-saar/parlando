@@ -6226,3 +6226,25 @@ speech and its key must not reach the browser.
 - Context: the release gate failed five deployment tests: a host aborted by a test kept serving, because `startup_gate::serve_after_startup` spawned the server detached, so the port and store lock survived and a restart on the same address failed while the old host still answered /health.
 - Choice: an `AbortOnDrop` guard owns the server task, so dropping the host future closes the listener.
 - Risk: the abort takes effect at the task's next poll, not synchronously.
+
+## Package, instance and shutdown limits removed (2026-12-04)
+
+- Context: Alexander asked to remove the package upload limits, the game-instance limits and the agent timeouts.
+- Choice: removed the 64 MiB upload and expanded-size caps, the 4096-entry cap, the 64 KiB manifest cap and the 60-second upload timeout (`deployment/package.rs`, `deployment/mod.rs`, dashboard, `parlando` game dependency download); removed the wasmtime memory, table, memory-count and instance caps (`component.rs`); removed the fixed five-second agent shutdown timeouts in live sessions. Kept: the per-call fuel budget (opt out with `--wasm-metering none`), the configured agent action timeout and the headless experiment `limits`, the two-upload concurrency permit, and the game-wire byte, node and depth caps in `parlando-game-sdk` (depth guards recursion and the others share its decoder; needs a decision).
+- Risk: a hostile or buggy package can now exhaust host memory or disk, and a hung agent shutdown never returns.
+
+## Schema 19: agent action timeout removed (2026-12-04)
+
+**Context.** Alexander asked to remove the agent timeouts together with the package, instance and shutdown limits.
+
+**Choice.** `act_timeout_seconds`, the dashboard field, the gRPC deadline, and the agent–agent keys `limits.callback_timeout_seconds` and `limits.shutdown_timeout_seconds` are gone; callbacks are awaited without limit. Because `HumanVsAgentConfig` and `StoredExperimentConfig` reject unknown keys, schema step 19 deletes `agents.human_vs_agent.act_timeout_seconds` from `experiments.config_json` and every `experiment_config_revisions.config_json`. The value has no counterpart in the new model; the backup keeps it. This supersedes the earlier statement in the entry above that the action timeout is kept.
+
+**Tradeoffs and risks.** A hung agent now blocks its session until the session ends by another route (participant abandonment, expiry, host shutdown). Headless runs still end through `session_timeout_seconds` and the count limits, which were not removed.
+
+## Follow-up removals: headless session timeout, upload concurrency, wire size caps (2026-12-04)
+
+**Choice.** Alexander clarified that "agent timeouts" include the headless run's `limits.session_timeout_seconds` (and its `deadline` outcome); removed. The two-at-a-time upload semaphore is removed. In the Rust and Python game SDK codecs the byte (8 MiB), node (262,144) and schema-complexity caps and the named-projection text-expansion cap are removed; the nesting depth cap of 64 stays because it bounds recursion. The Python agent SDK's `SessionLogger` also lost its 64 KiB/8 MiB caps, which the earlier session-log removal had missed.
+
+**Tradeoffs and risks.** A malicious or buggy payload can now consume memory proportional to its size; deceptive container lengths are still rejected before allocation by comparing them with the remaining bytes. Still in place and not requested for removal: the per-call fuel budget, headless count limits (`decisions`, `accepted_actions`, `messages`, `rejected_actions`), `invalid_action_limit`, and the participant game-socket message cap of 64 KiB (`game_socket.rs`), which also bounds browser-sent log entries.
+
+The participant game socket's 64 KiB message cap (`game_socket.rs`) was removed at Alexander's request, so browser log entries have no size limit. The 4,000-character chat message cap in `client_message.rs` remains.

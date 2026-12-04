@@ -1,0 +1,155 @@
+# Configuration of the Parlando documentation website.
+# The pages are the Markdown files in docs/, which also read correctly on GitHub.
+# Preview locally with: make docs-serve
+site_name: Parlando
+site_description: A platform for dialogue-game experiments in the web browser
+site_url: https://coli-saar.github.io/parlando/
+repo_url: https://github.com/coli-saar/parlando
+repo_name: coli-saar/parlando
+edit_uri: edit/main/docs/
+docs_dir: docs
+
+theme:
+  name: material
+  logo: images/brand/parlando-mark.svg
+  favicon: images/brand/parlando-mark.svg
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: white
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+hooks:
+  - docs/_mkdocs/hooks.py
+
+exclude_docs: |
+  /requirements.txt
+  /_mkdocs/
+  /web/
+  /cue-choice-qwen-rl-paper/
+  /talk/
+  /manual/
+  /stylesheets/
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - footnotes
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.details
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: README.md
+  - Getting started: getting-started.md
+  - Overview:
+      - overview/what-parlando-is.md
+      - overview/how-parlando-works.md
+      - overview/what-the-data-looks-like.md
+      - overview/example-games.md
+  - Tutorial:
+      - tutorial/README.md
+      - tutorial/1-design-the-game.md
+      - tutorial/2-write-the-rules.md
+      - tutorial/3-build-the-interface.md
+      - tutorial/4-test-the-game.md
+      - tutorial/5-run-a-pilot.md
+      - tutorial/6-add-a-practice-partner.md
+      - tutorial/7-collect-and-analyze.md
+  - Build a game:
+      - guides/build/write-the-game-rules.md
+      - guides/build/build-the-participant-interface.md
+      - guides/build/style-the-participant-interface.md
+      - guides/build/make-a-game-configurable.md
+      - guides/build/test-a-game.md
+      - guides/build/package-a-game.md
+      - guides/build/generate-a-game-with-an-llm-coding-assistant.md
+      - guides/build/write-a-game-in-another-language.md
+  - Build an agent:
+      - guides/agents/write-an-agent.md
+      - guides/agents/use-a-language-model-as-a-player.md
+      - guides/agents/dialogue-and-speech.md
+      - guides/agents/control-when-an-agent-acts.md
+      - guides/agents/evaluate-agents-without-participants.md
+      - guides/agents/train-with-reinforcement-learning.md
+  - Run an experiment:
+      - guides/run/run-parlando-on-a-server.md
+      - guides/run/install-games-and-agents.md
+      - guides/run/configure-an-experiment.md
+      - guides/run/choose-typed-chat-or-speech.md
+      - guides/run/pair-participants-with-an-agent.md
+      - guides/run/consent-and-data-protection.md
+      - guides/run/recruit-through-prolific.md
+      - guides/run/pilot-and-open-intake.md
+      - guides/run/monitor-a-running-experiment.md
+      - guides/run/update-a-game-during-a-study.md
+      - guides/run/upgrade-parlando.md
+  - Analyze the data:
+      - guides/data/export-and-analyze-the-corpus.md
+      - guides/data/replay-and-inspect-sessions.md
+      - guides/data/delete-a-participants-data.md
+      - guides/data/provenance-and-archiving.md
+  - Reference:
+      - reference/cli.md
+      - reference/experiment-configuration.md
+      - reference/manifests.md
+      - reference/scenario-files.md
+      - reference/agent-run-files.md
+      - reference/export-format.md
+      - reference/python-game-sdk.md
+      - reference/rust-game-sdk.md
+      - reference/python-agent-sdk.md
+      - reference/participant-client.md
+      - reference/component-interface.md
+      - reference/remote-agent-protocol.md
+      - reference/participant-client-protocol.md
+      - reference/audio-transport.md
+      - reference/hosting-rest-api.md
+  - Help:
+      - troubleshooting.md
+      - faq.md
+      - glossary.md
+      - cite-parlando.md
+  - Upgrade notes:
+      - upgrading/README.md
+      - upgrading/0.7-to-0.8.md
+      - upgrading/0.6-to-0.7.md
+  - Privacy templates:
+      - privacy/README.md
+      - privacy/datenschutz-funktionen.md
+      - privacy/datenschutz-pruefvorlage.md
+      - privacy/participant-information-v1.0.md
+  - Developing Parlando:
+      - development/README.md
+      - development/design-principles.md
+      - development/releasing.md
+      - development/publishing-packages.md
+      - development/security-ground-rules.md
+      - development/audio-testing.md
+      - development/prolific-testing.md
+      - development/runtime-stress-testing.md

@@ -47,11 +47,18 @@ struct Migration {
 
 /// Ordered, contiguous upgrade chain. The first entry fixes the oldest version that this
 /// release can upgrade; the last entry fixes [`CURRENT_SCHEMA_VERSION`].
-const MIGRATIONS: &[Migration] = &[Migration {
-    to: 18,
-    description: "Rename stored participant results' final_observation to final_view",
-    apply: rename_final_observation_step,
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        to: 18,
+        description: "Rename stored participant results' final_observation to final_view",
+        apply: rename_final_observation_step,
+    },
+    Migration {
+        to: 19,
+        description: "Remove the agent action timeout from stored experiment configurations",
+        apply: remove_agent_action_timeout_step,
+    },
+];
 
 /// Oldest stored schema version that the chain can bring forward.
 const OLDEST_MIGRATABLE_VERSION: i64 = MIGRATIONS[0].to - 1;
@@ -424,6 +431,55 @@ fn rename_final_observation_step<'a>(
     })
 }
 
+/// Schema 18 → 19: agents no longer have an action timeout, so the key
+/// `agents.human_vs_agent.act_timeout_seconds` is removed from every stored experiment
+/// configuration, in `experiments.config_json` and in each row of
+/// `experiment_config_revisions.config_json`. The configuration reader rejects unknown keys,
+/// so a leftover key would make a stored experiment unreadable. The removed value has no
+/// replacement: the runtime waits for agent callbacks without a time limit, so it cannot be
+/// recovered from the new model. The backup retains it.
+fn remove_agent_action_timeout_step<'a>(
+    connection: &'a mut SqliteConnection,
+    progress: &'a MigrationProgress,
+) -> BoxFuture<'a, Result<()>> {
+    Box::pin(async move {
+        let mut rows = Vec::new();
+        for table in ["experiments", "experiment_config_revisions"] {
+            let found = sqlx::query_as::<_, (i64, String)>(&format!(
+                "select rowid, config_json from {table} \
+                 where instr(config_json, '\"act_timeout_seconds\"') > 0"
+            ))
+            .fetch_all(&mut *connection)
+            .await?;
+            rows.extend(found.into_iter().map(|(rowid, json)| (table, rowid, json)));
+        }
+        let total = rows.len().max(1) as f64;
+        for (index, (table, rowid, json)) in rows.into_iter().enumerate() {
+            let mut value: Value = serde_json::from_str(&json)
+                .with_context(|| format!("reading {table}.config_json of row {rowid}"))?;
+            if remove_action_timeout(&mut value) {
+                sqlx::query(&format!(
+                    "update {table} set config_json = ? where rowid = ?"
+                ))
+                .bind(serde_json::to_string(&value)?)
+                .bind(rowid)
+                .execute(&mut *connection)
+                .await?;
+            }
+            progress.step_fraction((index + 1) as f64 / total);
+        }
+        Ok(())
+    })
+}
+
+/// Removes the action timeout from one stored configuration. Returns whether it changed.
+fn remove_action_timeout(config: &mut Value) -> bool {
+    config
+        .pointer_mut("/agents/human_vs_agent")
+        .and_then(Value::as_object_mut)
+        .is_some_and(|agent| agent.remove("act_timeout_seconds").is_some())
+}
+
 /// Renames the key in one participant result. Returns whether the value changed.
 fn rename_participant_result(result: &mut Value) -> Result<bool> {
     let Some(result) = result.as_object_mut() else {
@@ -465,8 +521,28 @@ mod tests {
         for pair in MIGRATIONS.windows(2) {
             assert_eq!(pair[1].to, pair[0].to + 1);
         }
-        assert_eq!(CURRENT_SCHEMA_VERSION, 18);
+        assert_eq!(CURRENT_SCHEMA_VERSION, 19);
         assert_eq!(OLDEST_MIGRATABLE_VERSION, 17);
+    }
+
+    /// Removes only the agent action timeout and leaves game-defined data unchanged.
+    #[test]
+    fn action_timeout_removal_touches_only_the_agent_setting() {
+        let mut config = serde_json::json!({
+            "agents": {"mode": "human_vs_agent", "human_vs_agent": {
+                "factory": "x", "act_timeout_seconds": 30.0, "invalid_action_limit": 3}},
+            "game": {"act_timeout_seconds": 7}
+        });
+        assert!(remove_action_timeout(&mut config));
+        assert!(config["agents"]["human_vs_agent"]
+            .get("act_timeout_seconds")
+            .is_none());
+        assert_eq!(
+            config["agents"]["human_vs_agent"]["invalid_action_limit"],
+            3
+        );
+        assert_eq!(config["game"]["act_timeout_seconds"], 7);
+        assert!(!remove_action_timeout(&mut config));
     }
 
     /// Renames only the structural result key and leaves game-defined data unchanged.

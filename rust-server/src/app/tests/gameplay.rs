@@ -522,6 +522,58 @@ async fn game_log_entries_are_persisted_with_the_game_as_source() {
     server.abort();
 }
 
+/// A browser's log entry larger than 64 KiB is accepted whole and attributed to the client.
+#[tokio::test]
+async fn browser_log_entries_have_no_size_limit() {
+    let router = build_router(live_game(), step_five_config(), ServeOptions::default())
+        .await
+        .unwrap();
+    let (a, b, public_session_id) = create_joined_room(router.clone()).await;
+    let (base_url, server) = spawn_test_server(router.clone()).await;
+    let (mut socket_a, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &a).await)
+            .await
+            .unwrap();
+    let (mut socket_b, _) =
+        connect_async(game_socket_url(&router, &base_url, &public_session_id, &b).await)
+            .await
+            .unwrap();
+    let _ = read_participant_state(&mut socket_a, "active").await;
+    let _ = read_participant_state(&mut socket_b, "active").await;
+
+    let text = "x".repeat(200 * 1024);
+    send_ws_json(&mut socket_a, json!({"type": "log", "text": text})).await;
+    send_ws_json(
+        &mut socket_a,
+        json!({"type": "action", "action": {"finish": true}, "submission_id": 1}),
+    )
+    .await;
+    let _ = read_participant_state(&mut socket_a, "ended").await;
+    let _ = read_participant_state(&mut socket_b, "ended").await;
+
+    let (status, export) = admin_json_request(
+        router,
+        http::Method::GET,
+        "/api/admin/export?variant=full",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let logs = export["session_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["event_type"] == "log")
+        .collect::<Vec<_>>();
+    assert_eq!(logs.len(), 1, "{}", logs.len());
+    assert_eq!(logs[0]["payload"]["source"], "client");
+    assert_eq!(
+        logs[0]["payload"]["text"].as_str().unwrap().len(),
+        200 * 1024
+    );
+    server.abort();
+}
+
 /// A Python game built with componentize-py can log through `parlando_game_sdk.log`.
 ///
 /// Set `PARLANDO_PYTHON_LOG_COMPONENT` to a component built from a Beacon Relay starter
@@ -603,8 +655,16 @@ async fn client_log_entries_are_persisted_privately_with_their_sender() {
     let _assigned_b = read_participant_state(&mut socket_b, "active").await;
 
     // A log entry has no reply and reaches nobody: the next packet B sees is A's chat.
-    send_ws_json(&mut socket_a, json!({"type": "log", "text": "{\"intro\":\"shown\"}"})).await;
-    send_ws_json(&mut socket_a, json!({"type": "message", "text": "after the log"})).await;
+    send_ws_json(
+        &mut socket_a,
+        json!({"type": "log", "text": "{\"intro\":\"shown\"}"}),
+    )
+    .await;
+    send_ws_json(
+        &mut socket_a,
+        json!({"type": "message", "text": "after the log"}),
+    )
+    .await;
     let chat_a = read_ws_type(&mut socket_a, "message").await;
     let chat_b = read_ws_type(&mut socket_b, "message").await;
     assert_eq!(chat_a["message"]["text"], "after the log");

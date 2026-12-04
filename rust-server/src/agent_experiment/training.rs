@@ -139,7 +139,9 @@ pub struct TrajectoryStep {
     pub rewards: Option<RoleRewards>,
     /// Role-safe observation following this action or rejection.
     pub next_observation: ComponentValue,
-    /// Whether the accepted action completed the game.
+    /// Whether this step ended the learner's episode: the accepted action completed the game, or
+    /// the session reached its rejected-action limit. In the second case `accepted` is false and
+    /// `rewards` is absent, so the learner assigns the penalty itself.
     pub terminal: bool,
 }
 

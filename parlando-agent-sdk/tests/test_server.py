@@ -172,17 +172,14 @@ class ConversionTests(unittest.TestCase):
         self.assertIsNone(server._optional_checkpoint(absent))
         self.assertEqual(server._optional_checkpoint(present), "checkpoint-7")
 
-    def test_session_logger_enforces_utf8_entry_and_shared_session_limits(self) -> None:
-        """Python logging mirrors Rust byte accounting at both exact boundaries."""
+    def test_session_logger_accepts_text_of_any_size(self) -> None:
+        """Entries are neither limited in size nor in number, and drain in order."""
         logger = server.SessionLogger()
-        exact = "x" * (logger._MAX_ENTRY_BYTES - 4) + "🌳"
-        logger.log(exact)
-        with self.assertRaisesRegex(ValueError, "entry exceeds"):
-            logger.log("x" * (logger._MAX_ENTRY_BYTES - 3) + "🌳")
-        for _ in range(logger._MAX_SESSION_BYTES // logger._MAX_ENTRY_BYTES - 1):
-            logger.log("x" * logger._MAX_ENTRY_BYTES)
-        with self.assertRaisesRegex(ValueError, "session log byte limit"):
-            logger.log("one more byte")
+        huge = "x" * (9 * 1024 * 1024) + "🌳"
+        logger.log(huge)
+        logger.log("second")
+        self.assertEqual(logger._drain(), [huge, "second"])
+        self.assertEqual(logger._drain(), [])
         with self.assertRaisesRegex(TypeError, "must be strings"):
             logger.log(7)  # type: ignore[arg-type]
 

@@ -1450,7 +1450,6 @@ function renderAgentEditor(field, agents) {
     <div class="agent-settings" data-agent-settings ${humanVsAgent ? '' : 'hidden'}>
       <label class="config-field"><span>Agent</span><select data-agent-factory>${state.agentFactories.map(factory => `<option value="${escapeHtml(factory.id)}" ${factory.id === descriptor?.id ? 'selected' : ''}>${escapeHtml(factory.name)}</option>`).join('')}</select><span class="config-help" data-agent-description>${escapeHtml(descriptor?.description || 'Select an agent available for this game.')}</span></label>
       <div class="agent-specific-fields" data-agent-specific-fields>${agentFactoryFieldsMarkup(descriptor, configured.config || {})}</div>
-      <label class="config-field"><span>Action timeout (seconds)</span><input data-agent-timeout type="text" inputmode="decimal" value="${escapeHtml(configured.act_timeout_seconds ?? 30)}"><span class="config-help">Maximum time allowed for the agent to choose one action.</span></label>
       <label class="config-field"><span>Invalid-action limit</span><input data-agent-invalid-limit type="number" min="1" step="1" value="${escapeHtml(configured.invalid_action_limit ?? 3)}"><span class="config-help">End the session after this many invalid agent actions.</span></label>
       <label class="config-field"><span>Random seed</span><input data-agent-seed type="number" step="1" value="${escapeHtml(configured.seed ?? '')}" placeholder="Optional"><span class="config-help">Optional reproducible seed supplied to the agent.</span></label>
     </div>
@@ -1640,17 +1639,14 @@ function configurationFromForm() {
       else value = control.value;
       if (control.value !== '' || control.dataset.agentConfigType === 'boolean') setConfigAt(agentConfig, control.dataset.agentConfigPath, value);
     });
-    const timeout = Number(editor.querySelector('[data-agent-timeout]').value);
     const invalidLimit = Number(editor.querySelector('[data-agent-invalid-limit]').value);
     const seedValue = editor.querySelector('[data-agent-seed]').value;
-    if (!Number.isFinite(timeout) || timeout <= 0) throw new Error('Agent action timeout must be a positive number');
     if (!Number.isInteger(invalidLimit) || invalidLimit <= 0) throw new Error('Agent invalid-action limit must be a positive integer');
     if (seedValue !== '' && !Number.isInteger(Number(seedValue))) throw new Error('Agent random seed must be an integer');
     config.agents = {
       mode,
       human_vs_agent: {
         factory,
-        act_timeout_seconds: timeout,
         invalid_action_limit: invalidLimit,
         seed: seedValue === '' ? null : Number(seedValue),
         config: agentConfig

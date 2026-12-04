@@ -17,6 +17,10 @@ PYTHON ?= python3
 RELEASE_VENV := $(PARLANDO_DIR)/.local/release-venv
 RELEASE_PYTHON ?= $(if $(filter command line environment,$(origin PYTHON)),$(PYTHON),$(if $(wildcard $(RELEASE_VENV)/bin/python),$(RELEASE_VENV)/bin/python,$(PYTHON)))
 RELEASE_DIST := $(PARLANDO_DIR)/target/release-packages
+DOCS_VENV := $(PARLANDO_DIR)/.local/docs-venv
+DOCS_REQUIREMENTS := $(PARLANDO_DIR)/docs/requirements.txt
+DOCS_STAMP := $(DOCS_VENV)/.requirements-installed
+MKDOCS := NO_MKDOCS_2_WARNING=1 "$(DOCS_VENV)/bin/mkdocs"
 RELEASE_VERSION = $(shell node -p 'require("$(JS_CLIENT_DIR)/package.json").version')
 CLIENT_TARBALL = $(RELEASE_DIST)/coli-saar-parlando-client-$(RELEASE_VERSION).tgz
 RELEASE_REHEARSAL := $(PARLANDO_DIR)/scripts/test_release_candidate.py
@@ -30,7 +34,7 @@ all: install-local
 # Refresh packaged copies of the canonical logos and screen palette.
 sync-brand:
 	cp brand/parlando-mark.svg brand/parlando-wordmark.svg brand/palette.css rust-server/brand/
-	cp brand/parlando-mark.svg brand/parlando-wordmark.svg brand/palette.css docs/web/static/brand/
+	cp brand/parlando-mark.svg brand/parlando-wordmark.svg docs/images/brand/
 	cp brand/parlando-mark.svg js-client/src/participant/
 
 # Runs the complete reusable-server, browser-client, and Python-SDK test matrix.
@@ -189,8 +193,22 @@ test-release-candidate:
 release-server-build:
 	cargo build --locked --release --all-features --manifest-path "$(RUST_SERVER_DIR)/Cargo.toml"
 
-release-manual:
-	hugo --source "$(PARLANDO_DIR)/docs/web" --destination "$(PARLANDO_DIR)/target/release-manual" --panicOnWarning --printPathWarnings
+# The documentation website is built by MkDocs from docs/, with the pinned packages in
+# docs/requirements.txt installed into a private virtual environment.
+$(DOCS_STAMP): $(DOCS_REQUIREMENTS)
+	"$(PYTHON)" -m venv "$(DOCS_VENV)"
+	"$(DOCS_VENV)/bin/python" -m pip install --quiet --disable-pip-version-check -r "$(DOCS_REQUIREMENTS)"
+	touch "$@"
+
+.PHONY: docs docs-serve
+docs: $(DOCS_STAMP)
+	$(MKDOCS) build --strict --config-file "$(PARLANDO_DIR)/mkdocs.yml" --site-dir "$(PARLANDO_DIR)/target/docs-site"
+
+docs-serve: $(DOCS_STAMP)
+	$(MKDOCS) serve --config-file "$(PARLANDO_DIR)/mkdocs.yml"
+
+release-manual: $(DOCS_STAMP)
+	$(MKDOCS) build --strict --config-file "$(PARLANDO_DIR)/mkdocs.yml" --site-dir "$(PARLANDO_DIR)/target/release-manual"
 
 release-rehearsal:
 	npm_config_cache="$(NPM_CACHE)" "$(RELEASE_PYTHON)" "$(RELEASE_REHEARSAL)" --packages "$(RELEASE_DIST)"

@@ -1,5 +1,4 @@
 const API = "/api/hosting";
-const UPLOAD_LIMIT = 64 * 1024 * 1024;
 // Tracks the signed-in account, and pending account actions.
 const state = {
   account: null,
@@ -512,7 +511,6 @@ dropZone.addEventListener("drop", event => {
 // Sends the ZIP to the server, which validates its contents and reads its manifest.
 async function uploadPackage(archive) {
   if (!archive || !/\.zip$/i.test(archive.name)) throw new Error("Choose a game or agent ZIP file.");
-  if (archive.size > UPLOAD_LIMIT) throw new Error("The ZIP exceeds the 64 MiB upload limit.");
   notice("Uploading and validating the build ZIP…");
   const upload = query => request(`/packages${query}`, { method: "PUT", body: archive, contentType: "application/zip" });
   let result;
