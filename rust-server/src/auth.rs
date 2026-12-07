@@ -819,4 +819,40 @@ mod tests {
             .await
             .is_none());
     }
+
+    /// Confirms a ticket works within its lifetime, once, and never after it has lapsed.
+    #[tokio::test]
+    async fn upgrade_tickets_stop_working_when_they_expire() {
+        let store = UpgradeTicketStore::default();
+        let live = store
+            .issue(claims("room", "participant", UpgradePurpose::Game))
+            .await;
+        let lapsed = store
+            .issue(claims("room", "other-participant", UpgradePurpose::Game))
+            .await;
+        store
+            .tickets
+            .write()
+            .await
+            .get_mut(&token_digest(&lapsed, &store.pepper))
+            .unwrap()
+            .expires_at = now_timestamp();
+
+        assert!(store
+            .consume(&lapsed, UpgradePurpose::Game, "room")
+            .await
+            .is_none());
+        let claims = store
+            .consume(&live, UpgradePurpose::Game, "room")
+            .await
+            .expect("an unexpired ticket in the right scope is accepted");
+        assert_eq!(claims.participant_session_id, "participant");
+        assert!(
+            store
+                .consume(&live, UpgradePurpose::Game, "room")
+                .await
+                .is_none(),
+            "a ticket is accepted only once"
+        );
+    }
 }
