@@ -86,6 +86,7 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
   const [muted, setMuted] = useState(readMuted);
   const [view, setView] = useState<ReplayView | null>(null);
   const [introPlaying, setIntroPlaying] = useState(() => introDue(o, snapshot.sessionId));
+  const [introWaiting, setIntroWaiting] = useState(false);
   const player = useRef<ReplayPlayer | null>(null);
   const playing = useRef<string | null>(null);
   const finishedFor = useRef<string | null>(null);
@@ -159,6 +160,9 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, geo, filmKey]);
 
+  // The intro film holds still while the intro waits for a tap to start its narration.
+  useEffect(() => { player.current?.setPaused(introPlaying && introWaiting); }, [world, geo, filmKey, introPlaying, introWaiting]);
+
   useEffect(() => { world?.sound.setMuted(muted); try { localStorage.setItem(muteKey, muted ? "1" : "0"); } catch { /* preference not stored */ } }, [world, muted]);
   useEffect(() => {
     if (!world || !stage.current) return;
@@ -196,7 +200,7 @@ export function GameView({ snapshot }: { snapshot: Snapshot }) {
         <canvas ref={canvas} className="nf-canvas" aria-label="Railway view" />
         {sceneState === "loading" && <div className="nf-stage-note">Loading the railway…</div>}
         {sceneState === "unavailable" && <div className="nf-stage-note">The 3D view is not available in this browser. You can still plan and run.</div>}
-        {introPlaying && <IntroOverlay muted={muted} onDone={finishIntro} log={(entry) => snapshot.log?.(JSON.stringify(entry))} />}
+        {introPlaying && <IntroOverlay muted={muted} onDone={finishIntro} onWaiting={setIntroWaiting} log={(entry) => snapshot.log?.(JSON.stringify(entry))} />}
         <div className="nf-stage-title">
           <span className="nf-title">{o.scenario_title}</span>
           <span className="nf-tag">Scenario {o.scenario_index + 1}/{o.scenario_count}</span>

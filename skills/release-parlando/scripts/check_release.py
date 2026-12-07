@@ -195,11 +195,12 @@ def check_migration_guide(
     root: Path, version: str, required: bool, errors: list[str]
 ) -> None:
     """Validate a target migration guide when present or required by downstream changes."""
-    candidates = sorted((root / "docs").glob(f"migrating-*-to-{version}.md"))
+    minor = ".".join(version.split(".")[:2])
+    candidates = sorted((root / "docs" / "upgrading").glob(f"*-to-{minor}.md"))
     if not candidates and not required:
         return
     if len(candidates) != 1:
-        errors.append(f"docs: expected exactly one migration guide ending in -to-{version}.md")
+        errors.append(f"docs/upgrading: expected exactly one guide ending in -to-{minor}.md")
         return
     text = candidates[0].read_text(encoding="utf-8").lower()
     required_concepts = {

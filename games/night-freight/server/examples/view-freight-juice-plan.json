@@ -1,0 +1,1784 @@
+{
+  "act": 1,
+  "briefing": {
+    "announcement": null,
+    "cars": [
+      {
+        "at": {
+          "station": "bath",
+          "type": "yard"
+        },
+        "id": 1,
+        "kind": "boxcar",
+        "load": null
+      },
+      {
+        "at": {
+          "station": "bath",
+          "type": "yard"
+        },
+        "id": 2,
+        "kind": "boxcar",
+        "load": null
+      },
+      {
+        "at": {
+          "station": "dansville",
+          "type": "yard"
+        },
+        "id": 3,
+        "kind": "boxcar",
+        "load": null
+      },
+      {
+        "at": {
+          "station": "dansville",
+          "type": "yard"
+        },
+        "id": 4,
+        "kind": "boxcar",
+        "load": null
+      },
+      {
+        "at": {
+          "station": "dansville",
+          "type": "yard"
+        },
+        "id": 5,
+        "kind": "boxcar",
+        "load": null
+      },
+      {
+        "at": {
+          "station": "corning",
+          "type": "yard"
+        },
+        "id": 6,
+        "kind": "tanker",
+        "load": null
+      }
+    ],
+    "deliver_hours": 0,
+    "factories": [
+      {
+        "hours": 1,
+        "input": "oranges",
+        "output": "juice",
+        "station": "elmira"
+      }
+    ],
+    "load_hours": 1,
+    "orders": [
+      {
+        "commodity": "oranges",
+        "count": 1,
+        "deadline": 7,
+        "delivered": 0,
+        "delivered_at": null,
+        "id": "O1",
+        "to": "bath"
+      },
+      {
+        "commodity": "juice",
+        "count": 1,
+        "deadline": 14,
+        "delivered": 0,
+        "delivered_at": null,
+        "id": "O2",
+        "to": "avon"
+      }
+    ],
+    "stock": [
+      {
+        "commodities": [
+          "bananas"
+        ],
+        "station": "avon"
+      },
+      {
+        "commodities": [
+          "oranges"
+        ],
+        "station": "corning"
+      }
+    ],
+    "type": "freight"
+  },
+  "continue": {
+    "me": false,
+    "partner": false
+  },
+  "last_run": null,
+  "map": {
+    "edges": [
+      {
+        "a": "avon",
+        "b": "dansville"
+      },
+      {
+        "a": "avon",
+        "b": "bath"
+      },
+      {
+        "a": "dansville",
+        "b": "corning"
+      },
+      {
+        "a": "bath",
+        "b": "corning"
+      },
+      {
+        "a": "corning",
+        "b": "elmira"
+      }
+    ],
+    "engines": [
+      {
+        "available_from": null,
+        "failed": false,
+        "id": "E1",
+        "station": "avon"
+      },
+      {
+        "available_from": null,
+        "failed": false,
+        "id": "E2",
+        "station": "elmira"
+      },
+      {
+        "available_from": null,
+        "failed": false,
+        "id": "E3",
+        "station": "elmira"
+      }
+    ],
+    "horizon": 16,
+    "start_hour": 0,
+    "stations": [
+      {
+        "factory": false,
+        "id": "avon",
+        "name": "Avon"
+      },
+      {
+        "factory": false,
+        "id": "bath",
+        "name": "Bath"
+      },
+      {
+        "factory": false,
+        "id": "corning",
+        "name": "Corning"
+      },
+      {
+        "factory": false,
+        "id": "dansville",
+        "name": "Dansville"
+      },
+      {
+        "factory": true,
+        "id": "elmira",
+        "name": "Elmira"
+      }
+    ]
+  },
+  "max_runs": 6,
+  "notes": {
+    "jobs": [
+      {
+        "engine": "E1",
+        "hour": 3,
+        "op": {
+          "count": 2,
+          "kind": "boxcar",
+          "load": {
+            "type": "any"
+          },
+          "type": "couple"
+        },
+        "station": "dansville"
+      },
+      {
+        "engine": "E1",
+        "hour": 4,
+        "op": {
+          "commodity": "oranges",
+          "count": 2,
+          "type": "load"
+        },
+        "station": "corning"
+      },
+      {
+        "engine": "E1",
+        "hour": 5,
+        "op": {
+          "count": 1,
+          "kind": "boxcar",
+          "load": {
+            "commodity": "oranges",
+            "type": "loaded"
+          },
+          "type": "uncouple"
+        },
+        "station": "corning"
+      },
+      {
+        "engine": "E1",
+        "hour": 7,
+        "op": {
+          "order": "O1",
+          "type": "deliver"
+        },
+        "station": "bath"
+      },
+      {
+        "engine": "E2",
+        "hour": 2,
+        "op": {
+          "count": 1,
+          "kind": "tanker",
+          "load": {
+            "type": "any"
+          },
+          "type": "couple"
+        },
+        "station": "corning"
+      },
+      {
+        "engine": "E2",
+        "hour": 5,
+        "op": {
+          "count": 1,
+          "kind": "boxcar",
+          "load": {
+            "commodity": "oranges",
+            "type": "loaded"
+          },
+          "type": "couple"
+        },
+        "station": "corning"
+      },
+      {
+        "engine": "E2",
+        "hour": 7,
+        "op": {
+          "count": 1,
+          "type": "process"
+        },
+        "station": "elmira"
+      },
+      {
+        "engine": "E2",
+        "hour": 14,
+        "op": {
+          "order": "O2",
+          "type": "deliver"
+        },
+        "station": "avon"
+      },
+      {
+        "engine": "E3",
+        "hour": 6,
+        "op": {
+          "commodity": "oranges",
+          "count": 1,
+          "type": "load"
+        },
+        "station": "bath"
+      }
+    ],
+    "projection": {
+      "hours": [
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "corning",
+                "type": "yard"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 0,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "corning",
+                "type": "yard"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 1,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 2,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 3,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 4,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": "oranges"
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": "oranges"
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 5,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": "oranges"
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": "oranges"
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 6,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": "oranges"
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 7,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": "juice"
+            }
+          ],
+          "hour": 8,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": "juice"
+            }
+          ],
+          "hour": 9,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": "juice"
+            }
+          ],
+          "hour": 10,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": "juice"
+            }
+          ],
+          "hour": 11,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": "juice"
+            }
+          ],
+          "hour": 12,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": "juice"
+            }
+          ],
+          "hour": 13,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 0,
+              "delivered_at": null,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 14,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 1,
+              "delivered_at": 14,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 15,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 1,
+              "delivered_at": 14,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        },
+        {
+          "cars": [
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 1,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "bath",
+                "type": "yard"
+              },
+              "id": 2,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 3,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E1",
+                "type": "coupled"
+              },
+              "id": 4,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "station": "dansville",
+                "type": "yard"
+              },
+              "id": 5,
+              "kind": "boxcar",
+              "load": null
+            },
+            {
+              "at": {
+                "engine": "E2",
+                "type": "coupled"
+              },
+              "id": 6,
+              "kind": "tanker",
+              "load": null
+            }
+          ],
+          "hour": 16,
+          "orders": [
+            {
+              "commodity": "oranges",
+              "count": 1,
+              "deadline": 7,
+              "delivered": 1,
+              "delivered_at": 7,
+              "id": "O1",
+              "to": "bath"
+            },
+            {
+              "commodity": "juice",
+              "count": 1,
+              "deadline": 14,
+              "delivered": 1,
+              "delivered_at": 14,
+              "id": "O2",
+              "to": "avon"
+            }
+          ]
+        }
+      ],
+      "ready": [
+        {
+          "engine": "E1",
+          "hour": 7,
+          "station": "bath"
+        },
+        {
+          "engine": "E1",
+          "hour": 5,
+          "station": "corning"
+        },
+        {
+          "engine": "E1",
+          "hour": 3,
+          "station": "dansville"
+        },
+        {
+          "engine": "E2",
+          "hour": 14,
+          "station": "avon"
+        },
+        {
+          "engine": "E2",
+          "hour": 5,
+          "station": "corning"
+        },
+        {
+          "engine": "E2",
+          "hour": 8,
+          "station": "elmira"
+        },
+        {
+          "engine": "E3",
+          "hour": 7,
+          "station": "bath"
+        }
+      ],
+      "start": {
+        "cars": [
+          {
+            "at": {
+              "station": "bath",
+              "type": "yard"
+            },
+            "id": 1,
+            "kind": "boxcar",
+            "load": null
+          },
+          {
+            "at": {
+              "station": "bath",
+              "type": "yard"
+            },
+            "id": 2,
+            "kind": "boxcar",
+            "load": null
+          },
+          {
+            "at": {
+              "station": "dansville",
+              "type": "yard"
+            },
+            "id": 3,
+            "kind": "boxcar",
+            "load": null
+          },
+          {
+            "at": {
+              "station": "dansville",
+              "type": "yard"
+            },
+            "id": 4,
+            "kind": "boxcar",
+            "load": null
+          },
+          {
+            "at": {
+              "station": "dansville",
+              "type": "yard"
+            },
+            "id": 5,
+            "kind": "boxcar",
+            "load": null
+          },
+          {
+            "at": {
+              "station": "corning",
+              "type": "yard"
+            },
+            "id": 6,
+            "kind": "tanker",
+            "load": null
+          }
+        ],
+        "hour": 0,
+        "orders": [
+          {
+            "commodity": "oranges",
+            "count": 1,
+            "deadline": 7,
+            "delivered": 0,
+            "delivered_at": null,
+            "id": "O1",
+            "to": "bath"
+          },
+          {
+            "commodity": "juice",
+            "count": 1,
+            "deadline": 14,
+            "delivered": 0,
+            "delivered_at": null,
+            "id": "O2",
+            "to": "avon"
+          }
+        ]
+      },
+      "warnings": [
+        {
+          "job": 8,
+          "problem": {
+            "reason": {
+              "commodity": "oranges",
+              "type": "no_stock_here"
+            },
+            "type": "impossible"
+          }
+        }
+      ]
+    },
+    "type": "freight"
+  },
+  "phase": "planning",
+  "ready": {
+    "me": false,
+    "partner": false
+  },
+  "replay_finished": {
+    "me": false,
+    "partner": false
+  },
+  "role": "freight",
+  "runs_used": 0,
+  "scenario_count": 1,
+  "scenario_id": "corning-juice",
+  "scenario_index": 0,
+  "scenario_summary": "Oranges to Bath by 07:00, juice to Avon by 14:00.",
+  "scenario_title": "Corning juice",
+  "scores": []
+}

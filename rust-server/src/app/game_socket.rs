@@ -92,8 +92,8 @@ pub(super) async fn game_socket(
         ));
     }
     Ok(ws
-        .max_frame_size(32 * 1024)
-        .max_message_size(64 * 1024)
+        .max_frame_size(usize::MAX)
+        .max_message_size(usize::MAX)
         .on_upgrade(move |socket| async move {
             // The host must see this connection while Axum completes the upgrade.
             let _upgrade_lease = upgrade_lease;
@@ -215,15 +215,6 @@ async fn websocket_loop(
             continue;
         };
         state.context.installation.telemetry.record_game_message();
-        if text.len() > 64 * 1024 {
-            let _ = bus.send(error_message(
-                &participant_session_id,
-                &public_session_id,
-                "message_too_large",
-                true,
-            ));
-            break;
-        }
         if !transport_budget.consume() {
             state
                 .context

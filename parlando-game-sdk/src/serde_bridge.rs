@@ -15,7 +15,7 @@ use serde::{
 
 use crate::{
     encoder::Encoder,
-    wire::{Decoder, Token, BYTE_LIMIT, DEPTH_LIMIT, NODE_LIMIT},
+    wire::{Decoder, Token, DEPTH_LIMIT},
 };
 
 /// Serializes one value directly from the compact representation.
@@ -84,10 +84,7 @@ impl Serialize for ReadValue<'_, '_> {
 
 /// Transcodes one deserialized data value into a bounded MessagePack buffer.
 pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-    let mut encoder = Encoder {
-        bytes: Vec::new(),
-        nodes_left: NODE_LIMIT,
-    };
+    let mut encoder = Encoder { bytes: Vec::new() };
     WriteValue {
         encoder: &mut encoder,
         depth: 0,
@@ -107,7 +104,6 @@ impl<'de> DeserializeSeed<'de> for WriteValue<'_> {
 
     /// Reads a scalar or container without requesting an intermediate value.
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-        self.encoder.charge().map_err(de::Error::custom)?;
         deserializer.deserialize_any(self)
     }
 }
@@ -154,9 +150,6 @@ impl<'de> Visitor<'de> for WriteValue<'_> {
 
     /// Writes the UTF-8 representation of a string.
     fn visit_str<E: de::Error>(self, value: &str) -> Result<(), E> {
-        if value.len() > BYTE_LIMIT {
-            return Err(E::custom("component payload exceeds byte limit"));
-        }
         encode::write_str(self.encoder, value).map_err(E::custom)
     }
 
@@ -200,7 +193,6 @@ impl<'de> Visitor<'de> for WriteValue<'_> {
             let Entry::Vacant(entry) = keys.entry(key) else {
                 return Err(de::Error::custom("duplicate MessagePack object key"));
             };
-            self.encoder.charge().map_err(de::Error::custom)?;
             WriteValue {
                 encoder: self.encoder,
                 depth: self.depth + 1,
@@ -244,7 +236,7 @@ mod tests {
         }
     }
 
-    /// Exercises the nested and wide limits through the incremental JSON visitor.
+    /// Exercises the nesting limit through the incremental JSON visitor.
     #[test]
     fn bounds_deserialized_containers() {
         let nested = format!("{}null{}", "[".repeat(DEPTH_LIMIT), "]".repeat(DEPTH_LIMIT));
@@ -254,12 +246,6 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("nesting"));
-
-        let wide = format!("[{}null]", "null,".repeat(NODE_LIMIT - 1));
-        assert!(serde_json::from_str::<crate::ComponentValue>(&wide)
-            .unwrap_err()
-            .to_string()
-            .contains("node"));
     }
 
     /// Ensures a custom access implementation cannot leave an orphaned wire token.

@@ -13,6 +13,7 @@ import {
 } from "@babylonjs/core";
 import { fbm, hash2, smoothstep, type Geography } from "./geography";
 import { PartBuilder } from "./parts";
+import { trackPolylines } from "./track";
 
 /** Handles to the landscape pieces so the world can configure shadows and fog. */
 export interface Landscape {
@@ -45,8 +46,54 @@ function groundColor(geo: Geography, x: number, z: number, h: number, slope: num
   return [c[0] + fine, c[1] + fine, c[2] + fine * 0.5];
 }
 
-/** Builds the terrain grid mesh. */
-function buildTerrain(scene: Scene, geo: Geography): Mesh {
+/**
+ * Lowers the terrain grid wherever its triangles would cover the track.
+ *
+ * `Geography.groundHeight` flattens the ground within a few metres of every track, but the mesh samples it only
+ * every `STEP` metres, so a triangle whose far corners lie on a hillside rises above a track that passes between
+ * them and buries the ballast and sleepers (the line then looks broken into scraps). For points along every track and
+ * along both edges of its ballast, the height of the triangle they lie in is compared with the ballast; where it
+ * is higher, the three corners are lowered by the difference. Corners only ever go down, so one lowering never
+ * undoes another. The result is a cutting as wide as the grid allows, never a buried track.
+ */
+function cutThroughHills(geo: Geography, heights: Float32Array, positions: Float32Array, nx: number, nz: number): void {
+  const lower = new Float32Array(heights.length);
+  const SPACING = 1, HALF_BALLAST = 3.8, MARGIN = 0.5;
+  for (const line of trackPolylines(geo)) {
+    for (let k = 0; k + 1 < line.length; k++) {
+      const p = line[k], q = line[k + 1];
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      if (len < 1e-6) continue;
+      const nxr = -(q.z - p.z) / len, nzr = (q.x - p.x) / len;
+      for (let s = 0; s < len; s += SPACING) {
+        const u = s / len, x = p.x + (q.x - p.x) * u, y = p.y + (q.y - p.y) * u, z = p.z + (q.z - p.z) * u;
+        for (const off of [-HALF_BALLAST, -3.5, -1.75, 0, 1.75, 3.5, HALF_BALLAST]) {
+          const px = x + nxr * off, pz = z + nzr * off;
+          const gi = (px - BOUNDS.x0) / STEP, gj = (pz - BOUNDS.z0) / STEP;
+          const i = Math.floor(gi), j = Math.floor(gj);
+          if (i < 0 || j < 0 || i >= nx - 1 || j >= nz - 1) continue;
+          const fu = gi - i, fv = gj - j;
+          const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+          const h = fu + fv <= 1
+            ? heights[a] + fu * (heights[b] - heights[a]) + fv * (heights[c] - heights[a])
+            : heights[b] * (1 - fv) + heights[c] * (1 - fu) + heights[d] * (fu + fv - 1);
+          const over = h - (y - MARGIN);
+          if (over <= 0) continue;
+          for (const v of fu + fv <= 1 ? [a, b, c] : [b, c, d]) lower[v] = Math.max(lower[v], over);
+        }
+      }
+    }
+  }
+  for (let k = 0; k < heights.length; k++) {
+    if (lower[k] > 0) { heights[k] -= lower[k]; positions[k * 3 + 1] = heights[k]; }
+  }
+}
+
+/** The terrain's height grid: `nx` by `nz` vertices `STEP` metres apart from `BOUNDS`, after the cuttings are made. */
+export interface TerrainGrid { nx: number; nz: number; heights: Float32Array; positions: Float32Array }
+
+/** Samples the ground into the terrain grid and cuts it through the hills wherever it would cover a track. */
+export function terrainGrid(geo: Geography): TerrainGrid {
   const nx = Math.round((BOUNDS.x1 - BOUNDS.x0) / STEP) + 1;
   const nz = Math.round((BOUNDS.z1 - BOUNDS.z0) / STEP) + 1;
   const positions = new Float32Array(nx * nz * 3);
@@ -58,6 +105,22 @@ function buildTerrain(scene: Scene, geo: Geography): Mesh {
     heights[k] = h;
     positions[k * 3] = x; positions[k * 3 + 1] = h; positions[k * 3 + 2] = z;
   }
+  cutThroughHills(geo, heights, positions, nx, nz);
+  return { nx, nz, heights, positions };
+}
+
+/** The height of the drawn terrain at (x, z): the grid's two triangles per cell, interpolated as the mesh draws them. */
+export function terrainHeightAt(grid: TerrainGrid, x: number, z: number): number {
+  const gi = (x - BOUNDS.x0) / STEP, gj = (z - BOUNDS.z0) / STEP;
+  const i = Math.max(0, Math.min(grid.nx - 2, Math.floor(gi))), j = Math.max(0, Math.min(grid.nz - 2, Math.floor(gj)));
+  const fu = gi - i, fv = gj - j;
+  const a = j * grid.nx + i, b = a + 1, c = a + grid.nx, d = c + 1, h = grid.heights;
+  return fu + fv <= 1 ? h[a] + fu * (h[b] - h[a]) + fv * (h[c] - h[a]) : h[b] * (1 - fv) + h[c] * (1 - fu) + h[d] * (fu + fv - 1);
+}
+
+/** Builds the terrain grid mesh. */
+function buildTerrain(scene: Scene, geo: Geography): Mesh {
+  const { nx, nz, heights, positions } = terrainGrid(geo);
   const indices: number[] = [];
   for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;

@@ -26,16 +26,19 @@ pub enum SessionStatus {
     MessageLimit,
     /// The maximum number of rejected actions was reached.
     RejectionLimit,
-    /// The wall-clock session deadline elapsed.
-    Deadline,
     /// Construction or an agent lifecycle callback failed.
     Failed,
 }
 
 impl SessionStatus {
-    /// Returns whether the status represents an ordinary experiment outcome.
+    /// Returns whether the status represents an ordinary experiment outcome. Reaching the
+    /// rejected-action limit is the agent's own behavior, not a failure of the run, so a
+    /// training epoch containing it still updates the learner.
     pub(super) fn is_success(self) -> bool {
-        matches!(self, Self::Completed | Self::Quiescent)
+        matches!(
+            self,
+            Self::Completed | Self::Quiescent | Self::RejectionLimit
+        )
     }
 }
 

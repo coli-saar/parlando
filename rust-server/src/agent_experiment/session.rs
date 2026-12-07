@@ -10,13 +10,12 @@ use super::planning::{ResolvedSeat, SessionPlan};
 use super::results::{SessionCaptures, SessionResult, SessionStatus};
 use super::schedule::other_role;
 use super::spec::TraceLevel;
-use crate::agents::with_callback_timeout;
 use crate::agents::{Agent, AgentContext};
 use crate::component::{ComponentValue, LoadedGame};
 use crate::game::PlayerRole;
 use crate::SessionLogger;
-use anyhow::{anyhow, Context, Result};
-use std::time::{Duration, Instant};
+use anyhow::Result;
+use std::time::Instant;
 
 /// Single-session driver shared by batch evaluation workers.
 pub(super) struct SessionRunner {
@@ -62,13 +61,7 @@ impl SessionRunner {
         let logger = SessionLogger::headless();
         let game = self.loaded_game.session();
 
-        let mut first = match create_agent(
-            &plan.seats[0],
-            logger.clone(),
-            plan.limits.callback_timeout(),
-        )
-        .await
-        {
+        let mut first = match create_agent(&plan.seats[0], logger.clone()).await {
             Ok(agent) => agent,
             Err(error) => {
                 record_failure(&mut result, "agent_factory", Some(PlayerRole::A), error);
@@ -76,28 +69,24 @@ impl SessionRunner {
                 return result;
             }
         };
-        let second =
-            match create_agent(&plan.seats[1], logger, plan.limits.callback_timeout()).await {
-                Ok(agent) => agent,
-                Err(error) => {
-                    record_failure(&mut result, "agent_factory", Some(PlayerRole::B), error);
-                    if let Some(error) =
-                        shutdown_agent(first.as_mut(), plan.limits.shutdown_timeout()).await
-                    {
-                        result.cleanup_diagnostics.push(error);
-                    }
-                    result.elapsed_ms = elapsed_ms(started);
-                    return result;
+        let second = match create_agent(&plan.seats[1], logger).await {
+            Ok(agent) => agent,
+            Err(error) => {
+                record_failure(&mut result, "agent_factory", Some(PlayerRole::B), error);
+                if let Some(error) = shutdown_agent(first.as_mut()).await {
+                    result.cleanup_diagnostics.push(error);
                 }
-            };
+                result.elapsed_ms = elapsed_ms(started);
+                return result;
+            }
+        };
         let mut agents = [first, second];
 
         let state = match game.init(&plan.game_config, plan.game_seed) {
             Ok(state) => state,
             Err(error) => {
                 record_failure(&mut result, "initial_state", None, error);
-                result.cleanup_diagnostics =
-                    shutdown_agents(&mut agents, plan.limits.shutdown_timeout()).await;
+                result.cleanup_diagnostics = shutdown_agents(&mut agents).await;
                 result.elapsed_ms = elapsed_ms(started);
                 return result;
             }
@@ -111,8 +100,7 @@ impl SessionRunner {
             }
             Err(failure) => record_failure(&mut result, failure.phase, failure.role, failure.error),
         }
-        result.cleanup_diagnostics =
-            shutdown_agents(&mut agents, plan.limits.shutdown_timeout()).await;
+        result.cleanup_diagnostics = shutdown_agents(&mut agents).await;
         result.elapsed_ms = elapsed_ms(started);
         result
     }
@@ -136,50 +124,39 @@ pub(super) async fn deliver_message(
     agents: &mut [Box<dyn Agent + Send>; 2],
     sender: PlayerRole,
     message: &str,
-    callback_timeout: Duration,
 ) -> std::result::Result<(), SessionFailure> {
     let receiver = other_role(sender);
-    with_callback_timeout(
-        callback_timeout,
-        agents[role_index(receiver)].observe(crate::agent::Delivery {
+    agents[role_index(receiver)]
+        .observe(crate::agent::Delivery {
             transition: None,
             message: Some(crate::agent::Message {
                 sender,
                 text: message.to_owned(),
             }),
-        }),
-    )
-    .await
-    .map_err(|_| callback_timeout_failure("observe_message", receiver))?
-    .map_err(|error| callback_failure("observe_message", receiver, error))
+        })
+        .await
+        .map_err(|error| callback_failure("observe_message", receiver, error))
 }
 
 /// Delivers normal completion to both agents in stable role order.
 pub(super) async fn finish_agents(
     agents: &mut [Box<dyn Agent + Send>; 2],
     completion: &ComponentValue,
-    callback_timeout: Duration,
 ) -> std::result::Result<(), SessionFailure> {
     for role in [PlayerRole::A, PlayerRole::B] {
-        with_callback_timeout(
-            callback_timeout,
-            agents[role_index(role)].finish(completion.clone()),
-        )
-        .await
-        .map_err(|_| callback_timeout_failure("finish", role))?
-        .map_err(|error| callback_failure("finish", role, error))?;
+        agents[role_index(role)]
+            .finish(completion.clone())
+            .await
+            .map_err(|error| callback_failure("finish", role, error))?;
     }
     Ok(())
 }
 
 /// Shuts down both successfully constructed agents without replacing the primary result.
-async fn shutdown_agents(
-    agents: &mut [Box<dyn Agent + Send>; 2],
-    shutdown_timeout: Duration,
-) -> Vec<String> {
+async fn shutdown_agents(agents: &mut [Box<dyn Agent + Send>; 2]) -> Vec<String> {
     let mut diagnostics = Vec::new();
     for (index, agent) in agents.iter_mut().enumerate() {
-        if let Some(error) = shutdown_agent(agent.as_mut(), shutdown_timeout).await {
+        if let Some(error) = shutdown_agent(agent.as_mut()).await {
             let role = if index == 0 { "A" } else { "B" };
             diagnostics.push(format!("role {role}: {error}"));
         }
@@ -187,34 +164,26 @@ async fn shutdown_agents(
     diagnostics
 }
 
-/// Applies the bounded best-effort shutdown contract to one agent.
-async fn shutdown_agent(agent: &mut dyn Agent, duration: Duration) -> Option<String> {
-    match with_callback_timeout(duration, agent.shutdown()).await {
-        Ok(Ok(())) => None,
-        Ok(Err(error)) => Some(format!("shutdown failed: {error:#}")),
-        Err(_) => Some("shutdown timed out".to_string()),
+/// Shuts one agent down, reporting a failure without replacing the primary result.
+async fn shutdown_agent(agent: &mut dyn Agent) -> Option<String> {
+    match agent.shutdown().await {
+        Ok(()) => None,
+        Err(error) => Some(format!("shutdown failed: {error:#}")),
     }
 }
 
 /// Creates one role-bound agent using its resolved settings and secrets.
-async fn create_agent(
-    seat: &ResolvedSeat,
-    logger: SessionLogger,
-    callback_timeout: Duration,
-) -> Result<Box<dyn Agent + Send>> {
-    with_callback_timeout(
-        callback_timeout,
-        seat.factory.create(AgentContext {
+async fn create_agent(seat: &ResolvedSeat, logger: SessionLogger) -> Result<Box<dyn Agent + Send>> {
+    seat.factory
+        .create(AgentContext {
             role: seat.role,
             seed: seat.seed,
             settings: seat.settings.clone(),
             factory_secrets: seat.factory_secrets.clone(),
             agent_instance_secrets: seat.agent_instance_secrets.clone(),
             logger,
-        }),
-    )
-    .await
-    .context("agent factory timed out")?
+        })
+        .await
 }
 
 /// Converts one lifecycle error into the compact public result fields.
@@ -249,15 +218,6 @@ pub(super) fn callback_failure(
         phase,
         role: Some(role),
         error,
-    }
-}
-
-/// Constructs the common timeout diagnostic without exposing callback internals.
-pub(super) fn callback_timeout_failure(phase: &'static str, role: PlayerRole) -> SessionFailure {
-    SessionFailure {
-        phase,
-        role: Some(role),
-        error: anyhow!("agent callback timed out"),
     }
 }
 

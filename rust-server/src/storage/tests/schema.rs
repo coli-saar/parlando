@@ -55,7 +55,7 @@ async fn sqlite_schema_has_evaluation_and_administrator_tables() {
         .fetch_one(&store.pool)
         .await
         .unwrap();
-    assert_eq!(schema_version, 18);
+    assert_eq!(schema_version, 19);
 }
 
 /// Confirms first setup wins atomically and survives reopening the SQLite database.
@@ -205,7 +205,7 @@ async fn startup_migration_upgrades_schema_17_with_a_backup() {
     };
     assert!(error
         .to_string()
-        .contains("schema version 17 is not the current version 18"));
+        .contains("schema version 17 is not the current version 19"));
 
     let progress = MigrationProgress::default();
     migrate_database_url(&database_url, &progress)
@@ -232,7 +232,7 @@ async fn startup_migration_upgrades_schema_17_with_a_backup() {
             .fetch_all(&store.pool)
             .await
             .unwrap();
-    assert_eq!(versions, vec![17, 18]);
+    assert_eq!(versions, vec![17, 18, 19]);
     store.pool.close().await;
 
     let backups: Vec<_> = std::fs::read_dir(temp.path())
@@ -263,6 +263,72 @@ async fn startup_migration_upgrades_schema_17_with_a_backup() {
         .unwrap();
     let files = std::fs::read_dir(temp.path()).unwrap().count();
     assert!(files <= 4, "unexpected extra files after a no-op migration");
+}
+
+/// A schema-18 database keeps its stored agent configuration readable after step 19 removes
+/// the action timeout from the current configuration and from every recorded revision.
+#[tokio::test]
+async fn startup_migration_removes_the_stored_agent_action_timeout() {
+    let temp = tempdir().expect("tempdir");
+    let path = temp.path().join("research.sqlite");
+    let database_url = format!("sqlite:///{}", path.display());
+    let store = SqliteExperimentStore::connect(&database_url).await.unwrap();
+    running_test_session(&store, "legacy").await;
+    for table in ["experiments", "experiment_config_revisions"] {
+        let updated = sqlx::query(&format!(
+            "update {table} set config_json = json_set(config_json, '$.agents.human_vs_agent', \
+             json('{{\"factory\":\"x\",\"act_timeout_seconds\":12.5,\"invalid_action_limit\":3,\"seed\":null,\"config\":{{}}}}')) \
+             where experiment_id = 'legacy'"
+        ))
+        .execute(&store.pool)
+        .await
+        .unwrap()
+        .rows_affected();
+        assert!(updated > 0, "{table} has no row for the test experiment");
+    }
+    stamp_schema_version(&store.pool, 18).await;
+    store.pool.close().await;
+
+    migrate_database_url(&database_url, &MigrationProgress::default())
+        .await
+        .unwrap();
+
+    let store = SqliteExperimentStore::connect(&database_url).await.unwrap();
+    for table in ["experiments", "experiment_config_revisions"] {
+        let configs = sqlx::query_scalar::<_, String>(&format!(
+            "select config_json from {table} where experiment_id = 'legacy'"
+        ))
+        .fetch_all(&store.pool)
+        .await
+        .unwrap();
+        assert!(!configs.is_empty());
+        for config in configs {
+            assert!(!config.contains("act_timeout_seconds"), "{table}: {config}");
+            let stored: crate::config::StoredExperimentConfig =
+                serde_json::from_str(&config).unwrap();
+            assert_eq!(
+                stored.agents.human_vs_agent.unwrap().invalid_action_limit,
+                3
+            );
+        }
+    }
+    let version = sqlx::query_scalar::<_, i64>("select max(version) from schema_migrations")
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+    assert_eq!(version, 19);
+    let backups = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("research.schema18-backup-")
+        })
+        .count();
+    assert_eq!(backups, 1);
 }
 
 /// Databases that cannot be upgraded are reported individually, and the others are upgraded.
@@ -302,7 +368,7 @@ async fn startup_migration_reports_each_unupgradable_database() {
         vec!["ancient", "foreign", "newer"]
     );
     assert!(messages["ancient"].contains("older than version 17"));
-    assert!(messages["newer"].contains("newer than version 18"));
+    assert!(messages["newer"].contains("newer than version 19"));
     assert!(messages["foreign"].contains("no Parlando schema version"));
     assert!(!temp.path().join("missing.sqlite").exists());
     SqliteExperimentStore::connect(&format!(

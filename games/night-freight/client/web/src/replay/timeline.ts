@@ -257,7 +257,13 @@ export class Timeline {
   /** Per car, where it stood after each uncoupling (and at the start): from `t0` on, until a train takes it. */
   private parkedAt = new Map<number, { t0: number; station: StationId; car: Parked }[]>();
 
-  constructor(readonly trace: Trace, private readonly geo: Geography, engineOrder: string[]) {
+  constructor(
+    readonly trace: Trace,
+    private readonly geo: Geography,
+    engineOrder: string[],
+    /** Engines drawn nose first with their cars behind them even where the simulation has them run tail first and push (the intro film uses this; the replay shows the simulation as it is). */
+    private readonly faceForward: readonly string[] = []
+  ) {
     this.engineIds = engineOrder.length ? engineOrder : trace.initial.engines.map((e) => e.id);
     // Departures are delayed (never arrivals) until no train leaves into or out of a junction that another occupies.
     const earliest = new Map<string, number>();
@@ -642,17 +648,21 @@ export class Timeline {
         place = (arc) => { const q = lane.path.at(arc); return { p: q.p, yaw: q.yaw, track, s: arc }; };
       }
       // On a route the train runs along its arc direction (`sigma` is its nose along it); standing on a yard track the nose points along the axis (`sigma` = nose).
-      const forward = seg ? seg.sigma : 1;
+      // An engine that faces forward is turned round when the simulation has it tail first: its nose then points along its travel and its cars hang behind it.
+      const turn = this.faceForward.includes(id) && (seg ? seg.sigma < 0 : lead < 0);
+      const dir = (seg ? seg.sigma : sigma) * (turn ? -1 : 1);
+      const forward = seg ? dir : 1;
       const offs = offsets(consist.map((c) => c.kind));
       const e = place(centre);
+      const noseBack = dir < 0 ? Math.PI : 0;
       engines.push({
-        id, index: this.engineIndex(id), pos: e.p, yaw: e.yaw + (seg ? (seg.sigma < 0 ? Math.PI : 0) : sigma < 0 ? Math.PI : 0), track: e.track, s: e.s,
-        ...body(null), lead, moving, station, legProgress: progress, cars: consist.map((c) => c.id)
+        id, index: this.engineIndex(id), pos: e.p, yaw: e.yaw + noseBack, track: e.track, s: e.s,
+        ...body(null), lead: turn ? 1 : lead, moving, station, legProgress: progress, cars: consist.map((c) => c.id)
       });
       consist.forEach((c, i) => {
         // Cars hang at the engine's tail: behind it on the rails, or ahead of it when it runs tail first.
-        const q = place(centre - (seg ? forward : sigma) * offs[i]);
-        const flip = (seg ? (seg.sigma < 0 ? Math.PI : 0) : sigma < 0 ? Math.PI : 0) + (c.phi < 0 ? Math.PI : 0);
+        const q = place(centre - (seg ? forward : dir) * offs[i]);
+        const flip = noseBack + (c.phi < 0 ? Math.PI : 0);
         cars.set(c.id, { id: c.id, kind: c.kind, pos: q.p, yaw: q.yaw + flip, track: q.track, s: q.s, ...body(c.kind), coupledTo: id, rolling: rolling.has(c.id) });
       });
     }

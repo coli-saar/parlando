@@ -329,7 +329,7 @@ pub enum ClientMessage {
     Message { text: String },
     /// Records free text from the game's browser code in the session's research log, attributed
     /// to the sending participant. It changes no game state, reaches no other player and receives
-    /// no reply. Accepted only while the session runs, within the session log's byte limits.
+    /// no reply. Accepted only while the session runs.
     Log { text: String },
     /// Maintains transport liveness without recording research activity.
     Heartbeat,

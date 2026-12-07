@@ -8,17 +8,15 @@
 use super::planning::SessionPlan;
 use super::results::{DecisionTrace, SessionResult, SessionStatus, TraceInput, TraceResponse};
 use super::session::{
-    callback_failure, callback_timeout_failure, deliver_message, finish_agents, limit_outcome,
-    role_index, SessionFailure, SessionOutcome,
+    callback_failure, deliver_message, finish_agents, limit_outcome, role_index, SessionFailure,
+    SessionOutcome,
 };
 use super::spec::TraceLevel;
 use super::training::TrajectoryStep;
-use crate::agents::with_callback_timeout;
 use crate::agents::{Agent, AgentResponse, Delivery, Message, Reason, Transition};
 use crate::component::{ComponentValue, GameFrame, GameSession};
 use crate::game::{ActionRejection, PlayerRole};
 use anyhow::anyhow;
-use std::time::Instant;
 
 /// Starts both agents with role-specific observations, then asks one scheduled agent
 /// per decision. Completion on the last permitted move wins over the action limit.
@@ -33,17 +31,14 @@ pub(super) async fn drive_session(
 ) -> std::result::Result<SessionOutcome, SessionFailure> {
     for role in [PlayerRole::A, PlayerRole::B] {
         let observation = state.observation(role);
-        with_callback_timeout(
-            plan.limits.callback_timeout(),
-            agents[role_index(role)].start(observation),
-        )
-        .await
-        .map_err(|_| callback_timeout_failure("start", role))?
-        .map_err(|error| callback_failure("start", role, error))?;
+        agents[role_index(role)]
+            .start(observation)
+            .await
+            .map_err(|error| callback_failure("start", role, error))?;
     }
 
     if let Some(completion) = state.completion() {
-        finish_agents(agents, &completion, plan.limits.callback_timeout()).await?;
+        finish_agents(agents, &completion).await?;
         return Ok(SessionOutcome {
             status: SessionStatus::Completed,
             completion: Some(completion),
@@ -60,12 +55,8 @@ pub(super) async fn drive_session(
         )?;
     let mut role = schedule.first();
     let mut pending_rejections = [None, None];
-    let deadline = Instant::now() + plan.limits.session_timeout();
 
     loop {
-        if Instant::now() >= deadline {
-            return Ok(limit_outcome(SessionStatus::Deadline));
-        }
         if result.decisions >= plan.limits.decisions {
             return Ok(limit_outcome(SessionStatus::DecisionLimit));
         }
@@ -85,13 +76,10 @@ pub(super) async fn drive_session(
         let reason = pending_rejections[role_index(role)]
             .take()
             .map_or(Reason::Scheduled, Reason::ActionRejected);
-        let decision = with_callback_timeout(
-            plan.limits.callback_timeout(),
-            agents[role_index(role)].decide(reason.clone()),
-        )
-        .await
-        .map_err(|_| callback_timeout_failure("respond", role))?
-        .map_err(|error| callback_failure("respond", role, error))?;
+        let decision = agents[role_index(role)]
+            .decide(reason.clone())
+            .await
+            .map_err(|error| callback_failure("respond", role, error))?;
 
         if decision.wakeup.is_some() {
             return Err(callback_failure(
@@ -140,7 +128,7 @@ pub(super) async fn drive_session(
                     }
                 }
             } else if let Some(message) = message {
-                deliver_message(agents, role, message, plan.limits.callback_timeout()).await?;
+                deliver_message(agents, role, message).await?;
                 result.messages += 1;
             }
         }
@@ -154,7 +142,7 @@ pub(super) async fn drive_session(
         );
 
         if let Some(completion) = completed {
-            finish_agents(agents, &completion, plan.limits.callback_timeout()).await?;
+            finish_agents(agents, &completion).await?;
             return Ok(SessionOutcome {
                 status: SessionStatus::Completed,
                 completion: Some(completion),
@@ -167,6 +155,12 @@ pub(super) async fn drive_session(
             return Ok(limit_outcome(SessionStatus::MessageLimit));
         }
         if result.rejected_actions >= plan.limits.rejected_actions {
+            // The session ends here, so the learner's last step is its final transition. Marking
+            // it terminal tells the learner that the episode ended on a rejected action and lets
+            // it assign its own penalty.
+            if let Some(last) = result.captures.trajectory.last_mut() {
+                last.terminal = true;
+            }
             return Ok(limit_outcome(SessionStatus::RejectionLimit));
         }
         let Some(next) = schedule.next(role, response.as_ref(), rejection.as_ref()) else {
@@ -239,16 +233,13 @@ impl DecisionExecution<'_> {
             if transition.is_none() && message.is_none() {
                 continue;
             }
-            with_callback_timeout(
-                self.plan.limits.callback_timeout(),
-                self.agents[role_index(role)].observe(Delivery {
+            self.agents[role_index(role)]
+                .observe(Delivery {
                     transition,
                     message,
-                }),
-            )
-            .await
-            .map_err(|_| callback_timeout_failure("observe_transition", role))?
-            .map_err(|error| callback_failure("observe_transition", role, error))?;
+                })
+                .await
+                .map_err(|error| callback_failure("observe_transition", role, error))?;
         }
         let next = next.frame;
         self.record_trajectory(

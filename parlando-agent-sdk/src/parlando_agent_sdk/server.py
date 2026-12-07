@@ -52,30 +52,20 @@ PlayerRole = Literal["A", "B"]
 class SessionLogger:
     """Buffers arbitrary text for delivery to the owning Parlando session."""
 
-    _MAX_ENTRY_BYTES = 64 * 1024
-    _MAX_SESSION_BYTES = 8 * 1024 * 1024
-
     def __init__(self) -> None:
         """Creates one thread-safe session-local buffer."""
         self._entries: list[str] = []
-        self._accepted_bytes = 0
         self._lock = threading.Lock()
 
     def log(self, message: str) -> None:
-        """Accepts arbitrary text subject to the protocol's bounded byte limits."""
+        """Accepts arbitrary text of any size."""
         if not isinstance(message, str):
             raise TypeError("session log messages must be strings")
-        size = len(message.encode("utf-8"))
-        if size > self._MAX_ENTRY_BYTES:
-            raise ValueError("session log entry exceeds the byte limit")
         with self._lock:
-            if self._accepted_bytes + size > self._MAX_SESSION_BYTES:
-                raise ValueError("session log byte limit is exhausted")
-            self._accepted_bytes += size
             self._entries.append(message)
 
     def _drain(self) -> list[str]:
-        """Removes entries for one response while retaining the session byte total."""
+        """Removes the entries buffered for one response."""
         with self._lock:
             entries = self._entries
             self._entries = []

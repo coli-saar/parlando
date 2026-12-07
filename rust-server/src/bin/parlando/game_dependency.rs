@@ -3,8 +3,7 @@
 use anyhow::{ensure, Context, Result};
 use parlando::{
     component::{LoadedGame, WasmMetering},
-    deployment::{self, PACKAGE_ZIP_LIMIT},
-    GameMetadata,
+    deployment, GameMetadata,
 };
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -175,18 +174,8 @@ async fn download(url: Url) -> Result<Vec<u8>> {
         .context("downloading game release")?
         .error_for_status()
         .context("downloading game release")?;
-    ensure!(
-        response
-            .content_length()
-            .is_none_or(|size| size <= PACKAGE_ZIP_LIMIT as u64),
-        "game release exceeds 64 MiB"
-    );
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.context("reading game release")? {
-        ensure!(
-            bytes.len() + chunk.len() <= PACKAGE_ZIP_LIMIT,
-            "game release exceeds 64 MiB"
-        );
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)

@@ -77,9 +77,7 @@ pub(crate) async fn serve_after_startup(
             (&mut server.0).await??;
             Ok(())
         }
-        Err(error) => {
-            Err(error)
-        }
+        Err(error) => Err(error),
     }
 }
 

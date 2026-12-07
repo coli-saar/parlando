@@ -76,18 +76,12 @@ struct RemoteRequestInterceptor {
 }
 
 impl Interceptor for RemoteRequestInterceptor {
-    /// Forwards authentication and the time remaining in the caller’s callback budget.
+    /// Forwards authentication.
     fn call(&mut self, mut request: Request<()>) -> std::result::Result<Request<()>, Status> {
         if let Some(authorization) = self.authorization.clone() {
             request
                 .metadata_mut()
                 .insert("authorization", authorization);
-        }
-        if let Some(remaining) = crate::agents::remaining_callback_time() {
-            // The wire format permits at most eight digits of hours.
-            if remaining.as_secs() / 3600 <= 99_999_999 {
-                request.set_timeout(remaining);
-            }
         }
         Ok(request)
     }
@@ -754,30 +748,14 @@ mod tests {
         assert_eq!(converted, original);
     }
 
-    /// The gRPC wire deadline exists only while the caller is enforcing a callback budget.
-    #[tokio::test]
-    async fn remote_interceptor_forwards_only_the_callers_deadline() {
+    /// The interceptor sets no gRPC deadline.
+    #[test]
+    fn remote_interceptor_sets_no_deadline() {
         let mut interceptor = RemoteRequestInterceptor {
             authorization: None,
         };
-        let unbounded = interceptor.call(Request::new(())).unwrap();
-        assert!(!unbounded.metadata().contains_key("grpc-timeout"));
-
-        let wire_timeout = crate::agents::with_callback_timeout(Duration::from_secs(12), async {
-            let request = interceptor.call(Request::new(())).unwrap();
-            request
-                .metadata()
-                .get("grpc-timeout")
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .to_owned()
-        })
-        .await
-        .unwrap();
-        let (value, unit) = wire_timeout.split_at(wire_timeout.len() - 1);
-        assert_eq!(unit, "u");
-        assert!((10_000_000..=12_000_000).contains(&value.parse::<u64>().unwrap()));
+        let request = interceptor.call(Request::new(())).unwrap();
+        assert!(!request.metadata().contains_key("grpc-timeout"));
     }
 
     #[test]

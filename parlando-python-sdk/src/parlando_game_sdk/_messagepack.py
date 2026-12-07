@@ -1,26 +1,21 @@
-"""Bounded MessagePack primitives for the v4 component's JSON-compatible values."""
+"""MessagePack primitives for the v4 component's JSON-compatible values."""
 
 import math
 import struct
 
-BYTE_LIMIT = 8 * 1024 * 1024
-NODE_LIMIT = 262_144
 DEPTH_LIMIT = 64
 
 
 class WireError(ValueError):
-    """A payload does not match the declared wire shape or exceeds its limits."""
+    """A payload does not match the declared wire shape or exceeds the nesting limit."""
 
 
 def pack(value: object) -> bytes:
-    """Encode a compact value while enforcing host byte, depth, and node budgets."""
+    """Encode a compact value while enforcing the nesting limit."""
     buffer = bytearray()
-    nodes_left = NODE_LIMIT
 
     def put(data: bytes) -> None:
-        """Append one field or raw payload without exceeding the byte budget."""
-        if len(buffer) + len(data) > BYTE_LIMIT:
-            raise WireError("component payload exceeds byte limit")
+        """Append one field or raw payload."""
         buffer.extend(data)
 
     def header(size: int, fixed: int, fixed_max: int, wide: int, byte: int = 0) -> None:
@@ -35,11 +30,9 @@ def pack(value: object) -> bytes:
             put(bytes([wide + 1]) + size.to_bytes(4, "big"))
 
     def write(item: object, depth: int) -> None:
-        """Emit one value, charging nested values and map keys independently."""
-        nonlocal nodes_left
-        nodes_left -= 1
-        if nodes_left < 0 or depth > DEPTH_LIMIT:
-            raise WireError("component payload exceeds complexity limit")
+        """Emit one value, rejecting nesting beyond the depth limit."""
+        if depth > DEPTH_LIMIT:
+            raise WireError("component payload exceeds nesting limit")
         if item is None:
             put(b"\xc0")
         elif type(item) is bool:
@@ -61,8 +54,6 @@ def pack(value: object) -> bytes:
         elif type(item) is float and math.isfinite(item):
             put(b"\xcb" + struct.pack(">d", item))
         elif type(item) is str:
-            if len(item) > BYTE_LIMIT:
-                raise WireError("component payload exceeds byte limit")
             try:
                 raw = item.encode("utf-8")
             except UnicodeError as error:
@@ -88,15 +79,14 @@ def pack(value: object) -> bytes:
 
 
 class _Reader:
-    """Track the cursor and token budget for one bounded incoming payload."""
+    """Track the cursor while reading one incoming payload."""
 
     def __init__(self, data: bytes):
-        """Start an exact-length read of one bounded payload."""
-        if type(data) is not bytes or len(data) > BYTE_LIMIT:
+        """Start an exact-length read of one payload."""
+        if type(data) is not bytes:
             raise WireError("invalid component payload bytes")
         self.data = memoryview(data)
         self.position = 0
-        self.nodes_left = NODE_LIMIT
 
     def take(self, size: int) -> memoryview:
         """Consume exactly the requested bytes or reject the truncated payload."""
@@ -121,7 +111,7 @@ class _Reader:
     def container(self, size: int, depth: int, *, mapping: bool) -> object:
         """Reject impossible container lengths before allocating collections."""
         entries = size * (2 if mapping else 1)
-        if entries > min(self.nodes_left, len(self.data) - self.position):
+        if entries > len(self.data) - self.position:
             raise WireError("invalid MessagePack container length")
         if not mapping:
             return [self.read(depth + 1) for _ in range(size)]
@@ -135,9 +125,8 @@ class _Reader:
 
     def read(self, depth: int, *, string_only: bool = False) -> object:
         """Read a JSON-compatible value or, for map keys, exactly one string."""
-        self.nodes_left -= 1
-        if self.nodes_left < 0 or depth > DEPTH_LIMIT:
-            raise WireError("component payload exceeds complexity limit")
+        if depth > DEPTH_LIMIT:
+            raise WireError("component payload exceeds nesting limit")
         marker = self.integer(1)
         if 0xA0 <= marker <= 0xBF:
             return self.string(marker - 0xA0)

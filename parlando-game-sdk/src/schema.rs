@@ -9,7 +9,7 @@ use std::{
 use anyhow::{ensure, Result};
 use serde::{de::DeserializeOwned, ser::SerializeSeq, Deserialize, Serialize, Serializer};
 
-use crate::wire::{BYTE_LIMIT, DEPTH_LIMIT, NODE_LIMIT};
+use crate::wire::DEPTH_LIMIT;
 
 mod direct;
 mod named;
@@ -132,27 +132,23 @@ impl VariantPayload {
 impl Schema {
     /// Checks the schema tree before accepting an independently authored declaration.
     pub fn validate(&self) -> Result<()> {
-        let mut remaining = NODE_LIMIT;
-        self.check(0, &mut remaining)
+        self.check(0)
     }
 
-    /// Checks recursive shapes and charges them against the declaration budget.
-    fn check(&self, depth: usize, remaining: &mut usize) -> Result<()> {
+    /// Checks recursive shapes up to the nesting limit.
+    fn check(&self, depth: usize) -> Result<()> {
         ensure!(
-            depth <= DEPTH_LIMIT && *remaining > 0,
-            "component schema exceeds complexity limit"
+            depth <= DEPTH_LIMIT,
+            "component schema exceeds nesting limit"
         );
-        *remaining -= 1;
         match self {
-            Self::Option(inner) | Self::List(inner) | Self::Map(inner) => {
-                inner.check(depth + 1, remaining)?
-            }
+            Self::Option(inner) | Self::List(inner) | Self::Map(inner) => inner.check(depth + 1)?,
             Self::Tuple(items) => {
                 for item in items {
-                    item.check(depth + 1, remaining)?;
+                    item.check(depth + 1)?;
                 }
             }
-            Self::Struct(fields) => check_fields(fields, None, depth, remaining)?,
+            Self::Struct(fields) => check_fields(fields, None, depth)?,
             Self::Enum {
                 representation,
                 variants,
@@ -177,8 +173,6 @@ impl Schema {
                 };
                 let mut names = HashSet::new();
                 for variant in variants {
-                    ensure!(*remaining > 0, "component schema exceeds complexity limit");
-                    *remaining -= 1;
                     ensure!(
                         names.insert(variant.name.as_str()),
                         "duplicate component schema variant {}",
@@ -186,15 +180,13 @@ impl Schema {
                     );
                     match &variant.payload {
                         VariantPayload::Unit => {}
-                        VariantPayload::Struct(fields) => {
-                            check_fields(fields, reserved, depth, remaining)?
-                        }
+                        VariantPayload::Struct(fields) => check_fields(fields, reserved, depth)?,
                         VariantPayload::Newtype(item) => {
                             ensure!(
                                 reserved.is_none(),
                                 "internally tagged component enum requires a named payload"
                             );
-                            item.check(depth + 1, remaining)?;
+                            item.check(depth + 1)?;
                         }
                         VariantPayload::Tuple(items) => {
                             ensure!(
@@ -202,7 +194,7 @@ impl Schema {
                                 "internally tagged component enum requires a named payload"
                             );
                             for item in items {
-                                item.check(depth + 1, remaining)?;
+                                item.check(depth + 1)?;
                             }
                         }
                     }
@@ -215,12 +207,7 @@ impl Schema {
 }
 
 /// Checks named fields and prevents collisions with an internal enum tag.
-fn check_fields(
-    fields: &[Field],
-    reserved: Option<&str>,
-    depth: usize,
-    remaining: &mut usize,
-) -> Result<()> {
+fn check_fields(fields: &[Field], reserved: Option<&str>, depth: usize) -> Result<()> {
     let mut names = HashSet::new();
     for field in fields {
         ensure!(
@@ -232,7 +219,7 @@ fn check_fields(
             !field.omit_none || matches!(field.schema, Schema::Option(_)),
             "omit_none requires an optional field"
         );
-        field.schema.check(depth + 1, remaining)?;
+        field.schema.check(depth + 1)?;
     }
     Ok(())
 }
@@ -286,12 +273,8 @@ impl GameSchema {
         }
     }
 
-    /// Parses the bounded UTF-8 JSON declaration and validates all payload schemas.
+    /// Parses the UTF-8 JSON declaration and validates all payload schemas.
     pub fn from_description(bytes: &[u8]) -> Result<Self> {
-        ensure!(
-            bytes.len() <= BYTE_LIMIT,
-            "component schema exceeds byte limit"
-        );
         let schema: Self = serde_json::from_slice(bytes)?;
         schema.check()?;
         Ok(schema)
@@ -301,15 +284,11 @@ impl GameSchema {
     pub fn to_description(&self) -> Result<String, String> {
         self.check().map_err(|error| error.to_string())?;
         let text = serde_json::to_string(self).map_err(|error| error.to_string())?;
-        if text.len() > BYTE_LIMIT {
-            return Err("component schema exceeds byte limit".to_owned());
-        }
         Ok(text)
     }
 
-    /// Checks all trees against one declaration-wide complexity budget.
+    /// Checks every payload schema of the declaration.
     fn check(&self) -> Result<()> {
-        let mut remaining = NODE_LIMIT;
         for schema in [
             &self.config,
             &self.action,
@@ -320,7 +299,7 @@ impl GameSchema {
             &self.completion,
             &self.metadata,
         ] {
-            schema.check(0, &mut remaining)?;
+            schema.check(0)?;
         }
         Ok(())
     }
@@ -604,27 +583,6 @@ mod tests {
             Adjacent::Label("B".into()),
             Adjacent::Detail(1, false),
         ]);
-    }
-
-    /// Stops repeated declared text from creating an unbounded named projection.
-    #[test]
-    fn bounds_synthetic_projection_text() {
-        let schema = Schema::List(Box::new(Schema::Struct(vec![Field {
-            name: "x".repeat(BYTE_LIMIT / 2 + 1),
-            schema: Schema::Null,
-            omit_none: false,
-        }])));
-        let bytes = vec![0x92, 0x91, 0xc0, 0x91, 0xc0];
-        let value = ComponentValue::from_schema_bytes(bytes, Arc::new(schema)).unwrap();
-        assert!(value
-            .decode::<serde_json::Value>()
-            .unwrap_err()
-            .to_string()
-            .contains("expansion limit"));
-        assert!(serde_json::to_value(&value)
-            .unwrap_err()
-            .to_string()
-            .contains("expansion limit"));
     }
 
     /// Skips unused scalar contents but continues to reject malformed wire structure.

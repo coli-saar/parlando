@@ -4,11 +4,13 @@ on:
   push:
     branches: [main]
     paths:
-      - "docs/web/**"
+      - "docs/**"
+      - "mkdocs.yml"
       - ".github/workflows/web-pages.yml"
   pull_request:
     paths:
-      - "docs/web/**"
+      - "docs/**"
+      - "mkdocs.yml"
       - ".github/workflows/web-pages.yml"
   workflow_dispatch:
 
@@ -25,13 +27,16 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v6
-      - name: Set up Hugo
-        uses: peaceiris/actions-hugo@v3
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
-          hugo-version: "0.136.5"
-          extended: true
+          python-version: "3.12"
+      - name: Install MkDocs
+        run: pip install -r docs/requirements.txt
       - name: Build the website
-        run: hugo --source docs/web --destination "$GITHUB_WORKSPACE/public" --gc --minify --panicOnWarning --printPathWarnings
+        run: mkdocs build --strict --site-dir "$GITHUB_WORKSPACE/public"
+        env:
+          NO_MKDOCS_2_WARNING: "1"
       - name: Configure GitHub Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5

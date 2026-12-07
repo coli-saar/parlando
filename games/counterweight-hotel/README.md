@@ -70,4 +70,4 @@ The Alpine skyline wraps the original alpenglow mountain artwork around the hote
 
 ## Deploy to Railway
 
-Build the game ZIP from this directory and upload it to your shared host. See [Deploy Parlando on Railway](../../docs/web/content/manual/deploy/railway.md) for server setup and package uploads.
+Build the game ZIP from this directory and upload it to your shared host. See [Run Parlando on a server](../../docs/guides/run/run-parlando-on-a-server.md#running-on-railway) for server setup and [Install games and agents on a host](../../docs/guides/run/install-games-and-agents.md) for package uploads.

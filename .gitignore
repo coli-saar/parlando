@@ -7,6 +7,7 @@
 !games/great-tree/client/package-lock.json
 !games/last-screening/client/web/package-lock.json
 !games/counterweight-hotel/client/web/package-lock.json
+!games/pantry/client/package-lock.json
 **/.DS_Store
 
 # Rust build and runtime-stress artifacts
@@ -18,9 +19,7 @@
 
 # Generated documentation and website artifacts
 /docs/**/*.pdf
-/docs/web/public/
-/docs/web/resources/
-/docs/web/.hugo_build.lock
+/site/
 /.venv-agent/
 
 # Local Parlando databases, journals, and manual backups

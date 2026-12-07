@@ -1,51 +1,5 @@
 use super::*;
 
-/// A pending agent callback becomes a finalized failure instead of wedging execution or resume.
-#[tokio::test]
-async fn callback_timeout_is_bounded_finalized_and_skipped_on_resume() {
-    let temporary = TempDir::new().unwrap();
-    let output = temporary.path().join("timeout-output");
-    let yaml_path = temporary.path().join("timeout.yaml");
-    let yaml = experiment_yaml(&output).replace("factory: tiny.agent", "factory: tiny.hanging");
-    tokio::fs::write(&yaml_path, yaml).await.unwrap();
-    let runner = || {
-        ExperimentRunner::new(
-            GameMetadata {
-                id: "tiny".to_string(),
-                name: "Tiny".to_string(),
-                version: semver::Version::new(1, 0, 0),
-                build_manifest: json!({"test": true}),
-            },
-            tiny_game(),
-        )
-        .unwrap()
-        .agent(HangingStartFactory)
-        .unwrap()
-    };
-
-    let first = tokio::time::timeout(Duration::from_secs(3), runner().run_yaml(&yaml_path))
-        .await
-        .expect("runner exceeded its outer test deadline")
-        .unwrap();
-    assert_eq!(first.failed, 1);
-    let result_path = std::fs::read_dir(output.join("results"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let result: Value =
-        serde_json::from_slice(&tokio::fs::read(result_path).await.unwrap()).unwrap();
-    assert_eq!(result["status"], "failed");
-    assert_eq!(result["failure_phase"], "start");
-    assert_eq!(result["failure_role"], "A");
-    assert!(result["diagnostic"].as_str().unwrap().contains("timed out"));
-
-    let resumed = runner().run_yaml(&yaml_path).await.unwrap();
-    assert_eq!(resumed.skipped, 1);
-    assert_eq!(resumed.failed, 0);
-}
-
 /// Result and trace artifacts retain role-safe provenance without raw config or runner secrets.
 #[tokio::test]
 async fn result_artifacts_exclude_authoritative_config_and_secrets() {

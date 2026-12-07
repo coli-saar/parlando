@@ -1,9 +1,6 @@
 //! Presents compact positional data as a borrowed, named Serde value on demand.
 
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashSet,
-};
+use std::{cell::RefCell, collections::HashSet};
 
 use anyhow::{ensure, Result};
 use serde::{
@@ -15,7 +12,7 @@ use serde::{
     forward_to_deserialize_any, Deserialize, Deserializer,
 };
 
-use crate::wire::{Decoder, Token, BYTE_LIMIT};
+use crate::wire::{Decoder, Token};
 
 use super::{transcode, EnumRepresentation, Field, Schema, Variant, VariantPayload};
 
@@ -24,15 +21,9 @@ pub(crate) fn decode_named<'de, T: Deserialize<'de>>(
     bytes: &'de [u8],
     schema: &'de Schema,
 ) -> Result<T> {
-    ensure!(
-        bytes.len() <= BYTE_LIMIT,
-        "component payload exceeds byte limit"
-    );
     let decoder = RefCell::new(Decoder::new(bytes));
-    let synthetic_bytes = Cell::new(BYTE_LIMIT);
     let value = T::deserialize(Read {
         decoder: &decoder,
-        synthetic_bytes: &synthetic_bytes,
         shape: Shape::Declared(schema),
         depth: 0,
     })?;
@@ -48,7 +39,6 @@ pub(crate) fn decode_dynamic<'de, T: Deserialize<'de>>(
     let cursor = RefCell::new(std::mem::replace(decoder, Decoder::new(&[])));
     let value = T::deserialize(Read {
         decoder: &cursor,
-        synthetic_bytes: &Cell::new(BYTE_LIMIT),
         shape: Shape::Declared(&Schema::Dynamic),
         depth,
     });
@@ -63,15 +53,10 @@ pub(crate) fn serialize_named<S: serde::Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     use serde::ser::Error as _;
-    if bytes.len() > BYTE_LIMIT {
-        return Err(S::Error::custom("component payload exceeds byte limit"));
-    }
     let decoder = RefCell::new(Decoder::new(bytes));
-    let synthetic_bytes = Cell::new(BYTE_LIMIT);
     let output = transcode::serialize(
         Read {
             decoder: &decoder,
-            synthetic_bytes: &synthetic_bytes,
             shape: Shape::Declared(schema),
             depth: 0,
         },
@@ -95,7 +80,6 @@ enum Shape<'de> {
 #[derive(Clone, Copy)]
 struct Read<'cursor, 'de> {
     decoder: &'cursor RefCell<Decoder<'de>>,
-    synthetic_bytes: &'cursor Cell<usize>,
     shape: Shape<'de>,
     depth: usize,
 }
@@ -123,20 +107,6 @@ impl<'de> Read<'_, 'de> {
             }
             _ => self,
         }
-    }
-
-    /// Charges declared text that would otherwise expand beyond the physical byte limit.
-    #[inline]
-    fn charge_text(self, text: &str) -> Result<(), Error> {
-        let remaining = self
-            .synthetic_bytes
-            .get()
-            .checked_sub(text.len())
-            .ok_or_else(|| {
-                de::Error::custom("component output exceeds declared text expansion limit")
-            })?;
-        self.synthetic_bytes.set(remaining);
-        Ok(())
     }
 
     /// Consumes one token under the shared node budget.
@@ -228,7 +198,6 @@ impl<'de> Read<'_, 'de> {
         let read = self.child(Shape::Payload(&variant.payload));
         match representation {
             EnumRepresentation::External if matches!(variant.payload, VariantPayload::Unit) => {
-                read.charge_text(&variant.name)?;
                 visitor.visit_borrowed_str(&variant.name)
             }
             EnumRepresentation::External => visitor.visit_map(Object::new(
@@ -327,7 +296,6 @@ impl<'de> Deserializer<'de> for Read<'_, 'de> {
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
         let mut schema = match self.shape {
             Shape::Text(value) => {
-                self.charge_text(value)?;
                 return visitor.visit_borrowed_str(value);
             }
             Shape::Payload(payload) => return self.payload(payload, visitor),
@@ -449,16 +417,12 @@ impl<'de> Deserializer<'de> for Read<'_, 'de> {
     ) -> Result<V::Value, Error> {
         let input = self.unwrap_payload();
         match input.shape {
-            Shape::Text(name) => {
-                input.charge_text(name)?;
-                visitor.visit_enum(BorrowedStrDeserializer::new(name))
-            }
+            Shape::Text(name) => visitor.visit_enum(BorrowedStrDeserializer::new(name)),
             Shape::Declared(Schema::Enum {
                 representation: EnumRepresentation::External,
                 variants,
             }) => {
                 let variant = input.variant(variants)?;
-                input.charge_text(&variant.name)?;
                 visitor.visit_enum(External {
                     name: &variant.name,
                     payload: input.child(Shape::Payload(&variant.payload)),
@@ -600,7 +564,6 @@ impl<'de> MapAccess<'de> for Object<'_, 'de> {
         let Some((name, shape)) = self.entry()? else {
             return Ok(None);
         };
-        self.read.charge_text(name)?;
         self.current = Some(shape);
         seed.deserialize(BorrowedStrDeserializer::new(name))
             .map(Some)

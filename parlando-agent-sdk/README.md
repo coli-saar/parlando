@@ -62,7 +62,7 @@ Live agents can return a `Decision` with `wakeup=WakeupRequest.after(delay)`, wh
 `WakeupRequest.cancel()` to cancel it. Headless experiments use scheduled decision
 opportunities and reject timer requests.
 
-See [Attach a remote agent](https://coli-saar.github.io/parlando/manual/build/agents-and-voice/) for configuration and deployment.
+See [Attach a remote agent](https://coli-saar.github.io/parlando/guides/agents/write-an-agent/#remote-agents-in-python) for configuration and deployment.
 
 Run the SDK unit and protocol-drift suite from an environment containing the package dependencies:
 

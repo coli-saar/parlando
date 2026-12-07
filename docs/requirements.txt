@@ -1,0 +1,4 @@
+# Python packages that build the documentation website (mkdocs.yml).
+# `make docs` installs them into .local/docs-venv; the GitHub Pages workflow installs them too.
+mkdocs==1.6.1
+mkdocs-material==9.8.2

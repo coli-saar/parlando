@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 pub(super) const EXPERIMENT_SCHEMA: &str = "parlando-agent-experiment/v1";
 
@@ -160,9 +159,6 @@ impl ConfiguredRole {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct SessionLimits {
-    pub(super) callback_timeout_seconds: u64,
-    pub(super) shutdown_timeout_seconds: u64,
-    pub(super) session_timeout_seconds: u64,
     pub(super) decisions: u64,
     pub(super) accepted_actions: u64,
     pub(super) messages: u64,
@@ -173,9 +169,6 @@ impl Default for SessionLimits {
     /// Supplies conservative finite defaults for every headless session.
     fn default() -> Self {
         Self {
-            callback_timeout_seconds: 60,
-            shutdown_timeout_seconds: 10,
-            session_timeout_seconds: 900,
             decisions: 200,
             accepted_actions: 100,
             messages: 200,
@@ -185,37 +178,16 @@ impl Default for SessionLimits {
 }
 
 impl SessionLimits {
-    /// Rejects zero bounds and a callback timeout longer than the session deadline.
+    /// Rejects zero bounds.
     fn validate(&self) -> Result<()> {
-        if self.callback_timeout_seconds == 0
-            || self.shutdown_timeout_seconds == 0
-            || self.session_timeout_seconds == 0
-            || self.decisions == 0
+        if self.decisions == 0
             || self.accepted_actions == 0
             || self.messages == 0
             || self.rejected_actions == 0
         {
             bail!("all session limits must be positive");
         }
-        if self.callback_timeout_seconds > self.session_timeout_seconds {
-            bail!("callback timeout must not exceed the session timeout");
-        }
         Ok(())
-    }
-
-    /// Returns the callback timeout duration.
-    pub(super) fn callback_timeout(&self) -> Duration {
-        Duration::from_secs(self.callback_timeout_seconds)
-    }
-
-    /// Returns the shutdown timeout duration.
-    pub(super) fn shutdown_timeout(&self) -> Duration {
-        Duration::from_secs(self.shutdown_timeout_seconds)
-    }
-
-    /// Returns the wall-clock session deadline duration.
-    pub(super) fn session_timeout(&self) -> Duration {
-        Duration::from_secs(self.session_timeout_seconds)
     }
 }
 

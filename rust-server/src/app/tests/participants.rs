@@ -48,7 +48,6 @@ pub(super) fn human_vs_agent_config() -> ExperimentConfig {
         mode: AgentsMode::HumanVsAgent,
         human_vs_agent: Some(crate::config::HumanVsAgentConfig {
             factory: Some("test.agent".to_string()),
-            act_timeout_seconds: 1.0,
             invalid_action_limit: 2,
             ..Default::default()
         }),

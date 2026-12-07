@@ -210,9 +210,6 @@ schedule:
   kind: alternate_every_response
   first: player_a
 limits:
-  callback_timeout_seconds: 1
-  shutdown_timeout_seconds: 1
-  session_timeout_seconds: 5
   decisions: 4
   accepted_actions: 2
   messages: 2
@@ -254,6 +251,38 @@ async fn reward_configuration_is_validated_before_planning() {
     assert!(format!("{error:#}").contains("invalid parameters for reward \"count_delta\""));
     assert!(!output.exists());
     assert!(events.lock().unwrap().is_empty());
+}
+
+/// Reaching the rejected-action limit ends the learner's episode on its rejected step, which is
+/// marked terminal so the learner can assign a penalty.
+#[tokio::test]
+async fn rejection_limit_marks_the_learners_last_step_terminal() {
+    let temporary = TempDir::new().unwrap();
+    let output = temporary.path().join("training-output");
+    let yaml_path = temporary.path().join("training.yaml");
+    let yaml = training_yaml(&output).replace("rejected_actions: 2", "rejected_actions: 1");
+    tokio::fs::write(&yaml_path, yaml).await.unwrap();
+
+    training_runner(
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(Mutex::new(Vec::new())),
+    )
+    .run_yaml(&yaml_path)
+    .await
+    .unwrap();
+
+    let training_result = std::fs::read_dir(output.join("results"))
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .map(|entry| std::fs::read(entry.path()).unwrap())
+        .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
+        .find(|value| value["phase"] == "training")
+        .unwrap();
+    assert_eq!(training_result["status"], "rejection_limit");
+    let steps = training_result["trajectory"].as_array().unwrap();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0]["accepted"], false);
+    assert_eq!(steps[0]["terminal"], true);
 }
 
 /// Exercises training, opaque checkpoints, validation cadence, trajectories, and resume.

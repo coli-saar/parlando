@@ -61,9 +61,9 @@ pub use schema::{
 ///
 /// Component values accept JSON-shaped data with distinct UTF-8 object keys,
 /// finite floats, and integers in the signed or unsigned 64-bit range. A value
-/// is limited to 8 MiB of encoded data, 64 nested containers, and 262,144 nodes
-/// including object keys. Serde serialization and deserialization expose the
-/// value itself, so callers can continue to use ordinary JSON for I/O.
+/// has no size limit but may nest at most 64 containers. Serde serialization
+/// and deserialization expose the value itself, so callers can continue to use
+/// ordinary JSON for I/O.
 #[derive(Clone)]
 pub struct ComponentValue {
     bytes: Arc<Vec<u8>>,
@@ -110,10 +110,6 @@ impl ComponentValue {
         schema: Option<Arc<Schema>>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(!bytes.is_empty(), "empty component payload");
-        anyhow::ensure!(
-            bytes.len() <= wire::BYTE_LIMIT,
-            "component payload exceeds byte limit"
-        );
         Ok(Self {
             bytes: Arc::new(bytes),
             schema,
@@ -315,7 +311,6 @@ mod tests {
     #[test]
     fn bounds_codec_receipt_and_its_readers() {
         assert!(ComponentValue::from_codec_bytes(vec![]).is_err());
-        assert!(ComponentValue::from_codec_bytes(vec![0; wire::BYTE_LIMIT + 1]).is_err());
         for bytes in [
             vec![0xdd, 0xff, 0xff, 0xff, 0xff],
             [vec![0x91; wire::DEPTH_LIMIT + 1], vec![0xc0]].concat(),

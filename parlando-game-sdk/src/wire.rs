@@ -4,16 +4,10 @@ use anyhow::{bail, ensure, Context, Result};
 use rmp::Marker;
 use std::collections::HashSet;
 
-pub(crate) const BYTE_LIMIT: usize = 8 * 1024 * 1024;
-pub(crate) const NODE_LIMIT: usize = 262_144;
 pub(crate) const DEPTH_LIMIT: usize = 64;
 
 /// Checks a complete message without building a value tree.
 pub(crate) fn validate(bytes: &[u8]) -> Result<()> {
-    ensure!(
-        bytes.len() <= BYTE_LIMIT,
-        "component payload exceeds byte limit"
-    );
     let mut decoder = Decoder::new(bytes);
     decoder.check_value(0)?;
     ensure!(decoder.bytes.is_empty(), "trailing MessagePack bytes");
@@ -23,16 +17,12 @@ pub(crate) fn validate(bytes: &[u8]) -> Result<()> {
 /// Tracks the unchecked suffix of a single observation and its remaining node budget.
 pub(crate) struct Decoder<'a> {
     bytes: &'a [u8],
-    nodes_left: usize,
 }
 
 impl<'a> Decoder<'a> {
-    /// Starts reading an independent payload with a fresh node budget.
+    /// Starts reading an independent payload.
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            nodes_left: NODE_LIMIT,
-        }
+        Self { bytes }
     }
 
     /// Consumes the next complete field, leaving the cursor unchanged on truncation.
@@ -64,7 +54,7 @@ impl<'a> Decoder<'a> {
 
     /// Advances over one codec-produced value without inspecting unused scalar data.
     ///
-    /// Container shape, marker support, truncation, nesting and node limits
+    /// Container shape, marker support, truncation and the nesting limit
     /// still apply. Only a consumer that reads a skipped scalar needs UTF-8
     /// or finite-number validation.
     pub(crate) fn skip_bounded(&mut self, depth: usize) -> Result<()> {
@@ -108,12 +98,8 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
-    /// Reads a marker and charges its value or map key against the node budget.
+    /// Reads the marker of the next value or map key.
     pub(crate) fn marker(&mut self) -> Result<Marker> {
-        self.nodes_left = self
-            .nodes_left
-            .checked_sub(1)
-            .context("component payload exceeds node limit")?;
         Ok(Marker::from(self.take(1)?[0]))
     }
 
@@ -149,10 +135,6 @@ impl<'a> Decoder<'a> {
         ensure!(
             depth < DEPTH_LIMIT,
             "component payload exceeds nesting limit"
-        );
-        ensure!(
-            len <= self.nodes_left / nodes_per_entry,
-            "component payload exceeds node limit"
         );
         ensure!(
             len <= self.bytes.len() / nodes_per_entry,
@@ -281,9 +263,9 @@ mod tests {
         }
     }
 
-    /// Validates boundary cases and rejects deceptive lengths before allocating.
+    /// Validates the nesting boundary and rejects deceptive lengths before allocating.
     #[test]
-    fn enforces_size_and_depth_limits() {
+    fn enforces_depth_limit_and_rejects_deceptive_lengths() {
         let mut nested = vec![0x91; DEPTH_LIMIT];
         nested.push(0xc0);
         assert!(validate(&nested).is_ok());
@@ -293,18 +275,6 @@ mod tests {
             .to_string()
             .contains("nesting"));
 
-        let mut wide = vec![0xdd];
-        wide.extend_from_slice(&((NODE_LIMIT - 1) as u32).to_be_bytes());
-        wide.resize(5 + NODE_LIMIT - 1, 0xc0);
-        assert!(validate(&wide).is_ok());
-        wide[1..5].copy_from_slice(&(NODE_LIMIT as u32).to_be_bytes());
-        assert!(validate(&wide).unwrap_err().to_string().contains("node"));
         assert!(validate(&[0xdf, 0xff, 0xff, 0xff, 0xff]).is_err());
-
-        let oversized = vec![0; BYTE_LIMIT + 1];
-        assert!(validate(&oversized)
-            .unwrap_err()
-            .to_string()
-            .contains("byte"));
     }
 }

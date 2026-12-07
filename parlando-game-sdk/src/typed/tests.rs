@@ -168,20 +168,9 @@ fn rejects_invalid_custom_serializers() {
     assert!(encode(&i128::MAX).is_err());
 }
 
-/// Reproduces the three wire limits through typed serialization.
+/// Reproduces the nesting limit through typed serialization.
 #[test]
-fn enforces_wire_limits_during_writes() {
-    let bytes = encode(&vec![(); NODE_LIMIT - 1]).unwrap();
-    assert!(validate(&bytes).is_ok());
-    assert!(encode(&vec![(); NODE_LIMIT]).unwrap_err().contains("node"));
-
-    let bytes = encode(&"x".repeat(BYTE_LIMIT - 5)).unwrap();
-    assert_eq!(bytes.len(), BYTE_LIMIT);
-    assert!(validate(&bytes).is_ok());
-    assert!(encode(&"x".repeat(BYTE_LIMIT - 4))
-        .unwrap_err()
-        .contains("byte"));
-
+fn enforces_nesting_limit_during_writes() {
     let mut nested = serde_json::Value::Null;
     for _ in 0..DEPTH_LIMIT {
         nested = serde_json::Value::Array(vec![nested]);

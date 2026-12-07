@@ -6,7 +6,7 @@ from enum import Enum
 import json
 from typing import TYPE_CHECKING, Generic, TypeVar, get_args, get_origin
 
-from ._messagepack import BYTE_LIMIT, WireError
+from ._messagepack import WireError
 from .codec import Codec, _Compiler
 
 if TYPE_CHECKING:
@@ -168,10 +168,7 @@ class Session(Generic[_Game]):
     def describe(self) -> str:
         """Return the host's JSON schema without constructing any game state."""
         schema = {name: codec.schema() for name, codec in self._codecs.items()}
-        description = json.dumps(schema, separators=(",", ":"))
-        if len(description.encode("utf-8")) > BYTE_LIMIT:
-            raise TypeError("component schema exceeds byte limit")
-        return description
+        return json.dumps(schema, separators=(",", ":"))
 
     def init(self, config: bytes, seed: int) -> Frame:
         """Replace the session only after valid configuration and a complete frame."""
@@ -211,7 +208,7 @@ class Session(Generic[_Game]):
         """Project state and turn any rejection during projection into a guest trap."""
         try:
             checkpoint = game.checkpoint()
-            if checkpoint is not None and (type(checkpoint) is not bytes or len(checkpoint) > BYTE_LIMIT):
+            if checkpoint is not None and type(checkpoint) is not bytes:
                 raise WireError("invalid component checkpoint")
             view_a = self._codecs["view_a"].encode(game.view_a())
             view_b = self._codecs["view_b"].encode(game.view_b())

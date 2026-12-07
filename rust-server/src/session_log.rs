@@ -253,7 +253,9 @@ mod tests {
     fn entries_are_never_dropped_while_the_writer_is_busy() {
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let logger = SessionLogger {
-            inner: Arc::new(SessionLoggerInner { sender: Some(sender) }),
+            inner: Arc::new(SessionLoggerInner {
+                sender: Some(sender),
+            }),
             source: SessionLogSource::Game,
         };
         for index in 0..10_000 {
@@ -270,7 +272,9 @@ mod tests {
         let (sender, receiver) = mpsc::unbounded_channel();
         drop(receiver);
         let logger = SessionLogger {
-            inner: Arc::new(SessionLoggerInner { sender: Some(sender) }),
+            inner: Arc::new(SessionLoggerInner {
+                sender: Some(sender),
+            }),
             source: SessionLogSource::Game,
         };
         assert_eq!(logger.log("not persisted"), Err(SessionLogError::Closed));

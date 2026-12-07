@@ -22,7 +22,6 @@ use crate::{
     game::ActionRejection,
 };
 use serde_json::{json, Value};
-use std::time::Duration;
 use uuid::Uuid;
 
 /// Compiles the embedded guest once, then shares it across independent test sessions.
@@ -66,51 +65,6 @@ struct TinyAgent {
     role: PlayerRole,
     increments: VecDeque<u8>,
     events: Arc<Mutex<Vec<String>>>,
-}
-
-/// Agent whose start callback never completes, used to verify callback deadlines.
-struct HangingStartAgent;
-
-#[async_trait]
-impl Agent for HangingStartAgent {
-    /// Deliberately remains pending until the runner's callback timeout cancels it.
-    async fn start(&mut self, _initial_observation: ComponentValue) -> Result<()> {
-        std::future::pending().await
-    }
-
-    /// Would yield immediately if execution incorrectly progressed past start.
-    async fn respond(&mut self) -> Result<Option<AgentResponse>> {
-        Ok(None)
-    }
-}
-
-/// Creates timeout-test agents without coupling the ordinary scripted fixture to failures.
-struct HangingStartFactory;
-
-#[async_trait]
-impl AgentFactory for HangingStartFactory {
-    /// Exposes a settings-free timeout-test definition.
-    fn definition(&self) -> AgentDefinition {
-        AgentDefinition {
-            id: "tiny.hanging".to_string(),
-            name: "Hanging start agent".to_string(),
-            description: "Never completes start.".to_string(),
-            config_fields: Vec::new(),
-        }
-    }
-
-    /// Creates one deliberately hanging instance.
-    async fn create(&self, _context: AgentContext) -> Result<Box<dyn Agent + Send>> {
-        Ok(Box::new(HangingStartAgent))
-    }
-
-    /// Returns stable timeout-test provenance.
-    fn identity(&self, _settings: &Value) -> Result<AgentIdentity> {
-        Ok(AgentIdentity {
-            name: "HangingStart".to_string(),
-            version: "1".to_string(),
-        })
-    }
 }
 
 #[async_trait]
@@ -233,9 +187,6 @@ schedule:
   kind: alternate_every_response
   first: player_a
 limits:
-  callback_timeout_seconds: 1
-  shutdown_timeout_seconds: 1
-  session_timeout_seconds: 5
   decisions: 4
   accepted_actions: 2
   messages: 2

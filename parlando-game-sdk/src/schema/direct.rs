@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::{bail, ensure, Result};
 
-use crate::wire::{Decoder, Token, BYTE_LIMIT};
+use crate::wire::{Decoder, Token};
 
 use super::{read::decode_dynamic, GameValue};
 
@@ -46,10 +46,6 @@ pub trait DecodeGameValue<'de>: GameValue + Sized {
 /// ```
 pub fn decode_declared<'de, T: DecodeGameValue<'de>>(bytes: &'de [u8]) -> Result<T, String> {
     fn read<'de, T: DecodeGameValue<'de>>(bytes: &'de [u8]) -> Result<T> {
-        ensure!(
-            bytes.len() <= BYTE_LIMIT,
-            "component payload exceeds byte limit"
-        );
         let mut reader = CompactReader {
             decoder: Decoder::new(bytes),
             depth: 0,
