@@ -764,4 +764,87 @@ mod tests {
         assert_eq!(name("https://lab.example:443"), "__Host-parlando_host");
         assert!(name("https://lab.example:8443").starts_with("__Host-parlando_host_"));
     }
+
+    /// Builds the request head that a browser holding `token` would send.
+    fn browser_request(
+        dashboard: &Dashboard,
+        method: Method,
+        token: &str,
+        headers: &[(&str, &str)],
+    ) -> Parts {
+        let mut request = axum::http::Request::builder()
+            .method(method)
+            .uri("/api/accounts")
+            .header(COOKIE, format!("{}={token}", dashboard.cookie_name));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request.body(()).unwrap().into_parts().0
+    }
+
+    /// A signed-in browser needs the session's CSRF token and the dashboard origin to change
+    /// state; reading needs neither.
+    #[tokio::test]
+    async fn browser_mutations_require_the_dashboard_origin_and_the_sessions_csrf_token() {
+        let directory = tempfile::tempdir().unwrap();
+        let origin = "http://localhost:3000";
+        let dashboard = Dashboard::open(directory.path(), origin, origin)
+            .await
+            .unwrap();
+        dashboard
+            .accounts
+            .create("adelaide", "adelaide-password".into(), "operator")
+            .await
+            .unwrap();
+        let login = dashboard
+            .accounts
+            .login("adelaide", "adelaide-password".into())
+            .await
+            .unwrap()
+            .unwrap();
+        let csrf = login.session.csrf.as_str();
+
+        let read = browser_request(&dashboard, Method::GET, &login.token, &[]);
+        assert!(dashboard.browser_session(&read).await.is_ok());
+        let valid = browser_request(
+            &dashboard,
+            Method::POST,
+            &login.token,
+            &[("origin", origin), ("x-csrf-token", csrf)],
+        );
+        assert!(dashboard.browser_session(&valid).await.is_ok(), "control");
+
+        for (label, headers, message) in [
+            (
+                "missing CSRF token",
+                vec![("origin", origin)],
+                "Invalid CSRF token",
+            ),
+            (
+                "another session's CSRF token",
+                vec![("origin", origin), ("x-csrf-token", "someone-elses")],
+                "Invalid CSRF token",
+            ),
+            (
+                "foreign origin",
+                vec![("origin", "https://evil.example"), ("x-csrf-token", csrf)],
+                "Invalid administrator origin",
+            ),
+            (
+                "missing origin",
+                vec![("x-csrf-token", csrf)],
+                "Invalid administrator origin",
+            ),
+        ] {
+            let parts = browser_request(&dashboard, Method::POST, &login.token, &headers);
+            let Err((status, body)) = dashboard.browser_session(&parts).await else {
+                panic!("{label}: the request was accepted");
+            };
+            assert_eq!(
+                (status, body.as_str()),
+                (StatusCode::FORBIDDEN, message),
+                "{label}"
+            );
+        }
+    }
 }

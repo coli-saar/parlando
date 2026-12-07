@@ -379,6 +379,68 @@ async fn startup_migration_reports_each_unupgradable_database() {
     .unwrap();
 }
 
+/// Plants rows that break one database invariant, then reports how migration treats the file.
+///
+/// The database is written at schema 18, so exactly one real step runs. `violation` receives
+/// a connection with enforcement of that invariant switched off, as an older release or a
+/// manual edit could have left it.
+async fn migrate_damaged_schema_18(violation: &str) -> Result<String, String> {
+    let temp = tempdir().expect("tempdir");
+    let path = temp.path().join("research.sqlite");
+    let database_url = format!("sqlite:///{}", path.display());
+    let store = SqliteExperimentStore::connect(&database_url).await.unwrap();
+    stamp_schema_version(&store.pool, 18).await;
+    let mut connection = store.pool.acquire().await.unwrap();
+    for statement in violation.split(';').filter(|part| !part.trim().is_empty()) {
+        sqlx::query(statement)
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+    }
+    drop(connection);
+    store.pool.close().await;
+    migrate_database_url(&database_url, &MigrationProgress::default())
+        .await
+        .map(|()| String::new())
+        .map_err(|error| format!("{error:#}"))
+}
+
+/// A database whose rows reference missing parents is reported, not silently adopted.
+#[tokio::test]
+async fn startup_migration_rejects_foreign_key_violations() {
+    let error = migrate_damaged_schema_18(
+        "pragma foreign_keys = off; \
+         insert into experiment_secrets (experiment_id, secret_key, secret_value, updated_at) \
+         values ('no-such-experiment', 'key', 'value', '2026-01-01T00:00:00Z')",
+    )
+    .await
+    .expect_err("a dangling reference must fail the post-migration verification");
+    assert!(
+        error.contains("foreign-key violations after migration"),
+        "{error}"
+    );
+    // Control: the same migration succeeds when nothing is damaged.
+    migrate_damaged_schema_18("select 1")
+        .await
+        .expect("an undamaged schema-18 database migrates");
+}
+
+/// A database that fails SQLite's own integrity check is reported, not silently adopted.
+#[tokio::test]
+async fn startup_migration_rejects_failed_integrity_checks() {
+    let error = migrate_damaged_schema_18(
+        "pragma ignore_check_constraints = on; \
+         insert into administrator_credential (singleton, username, password_hash, role, created_at) \
+         values (2, 'second', 'hash', 'administrator', '2026-01-01T00:00:00Z')",
+    )
+    .await
+    .expect_err("a CHECK violation must fail the post-migration verification");
+    assert!(
+        error.contains("integrity check failed after migration"),
+        "{error}"
+    );
+}
+
 /// Rejects an existing unversioned database before adding any Parlando tables.
 #[tokio::test]
 async fn sqlite_does_not_mutate_an_unversioned_existing_database() {

@@ -407,3 +407,29 @@ fn persisted_configuration_redacts_provider_credentials() {
     assert!(!serialized.contains("\"server\""));
     assert!(!serialized.contains("\"database\""));
 }
+
+/// Every credential-shaped key is blanked at any depth, while a `game.` secret reference
+/// and ordinary fields survive.
+#[test]
+fn secret_redaction_covers_each_credential_key_shape() {
+    let mut value = json!({
+        "xi_api_key": "a", "db_password": "b", "webhook_secret": "c", "refresh_token": "d",
+        "private_key": "e", "client_secret": "f", "access_token": "g", "auth_token": "h",
+        "api_key": "i", "apikey": "j", "password": "k", "password_hash": "l", "token": "m",
+        "secret": "n", "API_KEY": "o",
+        "nested": [{"deep_api_key": "p"}],
+        "reference_api_key": "game.shared_key",
+        "label": "visible", "tokens_used": 3
+    });
+    redact_secret_fields(&mut value);
+    let object = value.as_object().unwrap();
+    for (key, entry) in object {
+        match key.as_str() {
+            "nested" => assert_eq!(entry, &json!([{"deep_api_key": ""}])),
+            "reference_api_key" => assert_eq!(entry, "game.shared_key"),
+            "label" => assert_eq!(entry, "visible"),
+            "tokens_used" => assert_eq!(entry, 3),
+            _ => assert_eq!(entry, "", "{key} was not redacted"),
+        }
+    }
+}
