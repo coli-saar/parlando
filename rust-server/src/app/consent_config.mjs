@@ -182,9 +182,19 @@ function setConsentFact(editor, key, value) {
   });
 }
 
-// Returns highlighted preview markup for one consent form's current statement.
+// Renders the highlighted preview without repeating catalogue labels before Markdown
+// headings. The stored labels still delimit editable collection sections; prose labels
+// without a following heading remain visible, including in custom forms.
 function renderConsentPreview(item) {
-  return renderLinkedPreview(consentFactState(item));
+  const preview = document.createElement('div');
+  preview.innerHTML = renderLinkedPreview(consentFactState(item));
+  const titles = new Set(CONSENT_TEMPLATE_OPTIONS.map(template => template.title));
+  for (const paragraph of preview.querySelectorAll('p')) {
+    if (titles.has(paragraph.textContent.trim()) && /^H[1-6]$/.test(paragraph.nextElementSibling?.tagName || '')) {
+      paragraph.remove();
+    }
+  }
+  return preview.innerHTML;
 }
 
 // Serializes the rendered statement and private field bindings together for save/reopen.
