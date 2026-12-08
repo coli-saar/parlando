@@ -500,12 +500,41 @@ pub(super) async fn serve_information_site(
     Some(response)
 }
 
+/// Selects an export encoding; omitted format keeps existing Markdown download links valid.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum DocumentDownloadFormat {
+    #[default]
+    Markdown,
+    Json,
+}
+
+/// Download options contain no draft content; exports always use the saved revision.
+#[derive(Default, Deserialize)]
+pub(super) struct DocumentDownloadQuery {
+    #[serde(default)]
+    format: DocumentDownloadFormat,
+}
+
+/// Wraps the public document text, excluding configuration, secrets and editor bindings.
+fn information_site_json(page: &str, config: &Value, consent_url: &str) -> Value {
+    let base = consent_url.strip_suffix("participants/").unwrap_or(consent_url);
+    json!({
+        "document": page,
+        "title": information_document_title(page),
+        "url": format!("{base}{page}/"),
+        "content_format": "markdown",
+        "content": information_site_markdown(page, config, consent_url),
+    })
+}
+
 /// Downloads a study document through the authenticated administrator origin.
 /// The router supplies authentication; only registered pages of stored experiments
 /// can be downloaded, using the same selected copy as the corresponding public page.
 pub(super) async fn admin_information_site_download(
     State(context): State<Arc<ServerContext>>,
     Path((experiment_id, page)): Path<(String, String)>,
+    axum::extract::Query(query): axum::extract::Query<DocumentDownloadQuery>,
 ) -> Result<Response, AppError> {
     SITES
         .iter()
@@ -517,23 +546,41 @@ pub(super) async fn admin_information_site_download(
         .experiment_definition(&experiment_id)
         .await?
         .ok_or_else(|| AppError::not_found("Experiment not found."))?;
-    Ok(attachment_response(
-        information_site_markdown(
-            &page,
-            &definition.config,
-            &format!(
-                "{}/information/participants/",
-                experiment_public_base_url(&context.config.server.public_base_url, &experiment_id)
-            ),
-        ),
-        "text/markdown; charset=utf-8",
-        &format!("{experiment_id}-{page}.md"),
-    ))
+    let consent_url = format!("{}/information/participants/",
+        experiment_public_base_url(&context.config.server.public_base_url, &experiment_id));
+    let (content, mime, extension) = match query.format {
+        DocumentDownloadFormat::Markdown => (
+            information_site_markdown(&page, &definition.config, &consent_url),
+            "text/markdown; charset=utf-8", "md"),
+        DocumentDownloadFormat::Json => (
+            information_site_json(&page, &definition.config, &consent_url).to_string(),
+            "application/json; charset=utf-8", "json"),
+    };
+    Ok(attachment_response(content, mime, &format!("{experiment_id}-{page}.{extension}")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// JSON wraps only the audience-filtered publication, never private editing data.
+    #[test]
+    fn json_downloads_match_markdown_and_exclude_configuration() {
+        let config = json!({"direct": {"consents": [{"title": "Consent Form",
+            "body": "Subject of this study\n### Subject of this study\n\nStudy purpose.\n\nData storage\nStorage details.",
+            "editor_data": {"private": "PRIVATE_METADATA"}, "summary": "PRIVATE_SUMMARY"}],
+            "imprint": {"text": "Institute"}, "privacy_notice": {"text": "Privacy details"}}, "secret": "PRIVATE_SECRET"});
+        let consent_url = "https://public.test/base/e/game~study/information/participants/";
+        for (page, _) in SITES {
+            let document = information_site_json(page, &config, consent_url);
+            assert_eq!(document["content"], information_site_markdown(page, &config, consent_url));
+            assert_eq!(document["content_format"], "markdown");
+            assert_eq!(document["url"], format!("https://public.test/base/e/game~study/information/{page}/"));
+            assert!(!document.to_string().contains("PRIVATE_"));
+        }
+        assert!(serde_json::from_value::<DocumentDownloadQuery>(json!({"format": "xml"})).is_err());
+        assert!(matches!(serde_json::from_value::<DocumentDownloadQuery>(json!({})).unwrap().format, DocumentDownloadFormat::Markdown));
+    }
 
     /// Public pages and downloads show the experiment's privacy page; without a known
     /// participants URL the placeholder stays visible rather than becoming a broken link.

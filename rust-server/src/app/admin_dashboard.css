@@ -510,3 +510,9 @@ dialog::backdrop { background: rgba(20,34,45,.35); }
 .document-markdown { overflow-wrap: anywhere; }
 .document-markdown pre { overflow-x: auto; white-space: pre; }
 .document-markdown blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: 3px solid #b6b6b6; }
+
+/* Keep document names readable and separate page links from download actions. */
+.document-list { border-collapse: collapse; }
+.document-list th, .document-list td { padding: 10px 0; text-align: left; vertical-align: top; }
+.document-list th + th, .document-list td { padding-left: 32px; }
+.document-list td { white-space: nowrap; }

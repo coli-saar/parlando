@@ -5,10 +5,6 @@ import { safeMarkdown } from './document-markdown.js';
 // helpers.
 
 import { bindSpeechSettings, COMMUNICATION_MODE_FIELD, configAt, readConfigFields, renderSpeechSettings, renderStandardConfigField, setConfigAt } from './communication-config.js';
-import { renderPrivacyNoticePreview } from './privacy-notice-config.js';
-import { renderImprintPreview } from './imprint-config.js';
-import CONSENT_TEMPLATE_OPTIONS from './consent-templates.js';
-import CONSENT_RESPONSIBILITIES from './consent-responsibilities.js';
 import { state } from './admin-dashboard-state.js';
 import { isMessageBundle, isSpeechBundle, sessionTimeline, roleBadge, escapeHtml, experimentDisplayStatus, fmtClockTime, fmtDate, fmtGameTime, fmtTime, formatAge, formatBytes, formatDuration, namedStatusLabel, participantDeletionPrompt, plannedProgressLayout, sessionEndCauseRows, shortSha, statusLabel, statusText } from './admin-dashboard-format.js';
 import { absoluteParticipantUrl, adminPath, adminFetch, SelectionRequests, experimentRuntimeApi, participantUrlCanOpen } from './admin-dashboard-api.js';
@@ -551,107 +547,6 @@ function selectPrivacyDocument(key, focus = false) {
   });
 }
 
-// Distinguishes the editable privacy draft from the public saved revision.
-function renderPrivacyNoticeDocument(text = '') {
-  document.getElementById('privacyNoticeDocument').innerHTML = renderPrivacyNoticePreview(text, state.configValue?.direct?.privacy_notice?.text || '');
-}
-
-// Shows current editor text immediately while keeping public links tied to saved revisions.
-function renderImprintDocument(text = '') {
-  document.getElementById('imprintDocument').innerHTML = renderImprintPreview(text, state.configValue?.direct?.imprint?.text || '');
-}
-
-// Selects the requested sections for each audience. Generated headings start
-// the body or follow a blank line; paragraphs within a section remain together.
-function consentBodyForAudience(body, audience, title = '') {
-  if (!['conductors', 'data-protection'].includes(audience)) return body;
-  const included = new Set(['Data processing', 'Personal information collected', 'Pseudonymized research data collected', 'Data controller and contact person', 'Data storage', 'Disclosure and publication']);
-  const excluded = new Set(['Subject of this study', 'Possible benefit of the study', 'Declaration of consent', 'Communication and privacy rules']);
-  const headings = new Set(CONSENT_TEMPLATE_OPTIONS.map(item => item.title));
-  let keep = audience !== 'data-protection' || included.has(title.trim());
-  const lines = body.split('\n');
-  return lines.filter((line, index) => {
-    const heading = line.trim();
-    if ((index === 0 || !lines[index - 1].trim()) && headings.has(heading)) {
-      keep = audience === 'data-protection' ? included.has(heading) : !excluded.has(heading);
-    }
-    return keep;
-  }).join('\n').trim();
-}
-
-// Drops catalogue boundary labels before Markdown headings after audience selection.
-// Keep standalone labels, custom prose and fenced examples; never edit saved forms.
-function removeDuplicateConsentLabels(body) {
-  const lines = body.split('\n');
-  const headings = new Set(CONSENT_TEMPLATE_OPTIONS.map(item => item.title));
-  let fence = null;
-  return lines.filter((line, index) => {
-    const trimmed = line.trim();
-    const marker = trimmed.match(/^(`{3,}|~{3,})/);
-    if (marker) {
-      if (!fence) fence = marker[1];
-      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !trimmed.slice(marker[1].length).trim()) fence = null;
-      return true;
-    }
-    if (!fence && (index === 0 || !lines[index - 1].trim()) && headings.has(trimmed)) {
-      const next = lines.slice(index + 1).find(line => line.trim()) || '';
-      if (/^\s*#{1,6} /.test(next)) return false;
-    }
-    return true;
-  }).join('\n').trim();
-}
-
-// Derives operational tasks from the original consent, including sections omitted from
-// the conductor summary. Tasks are grouped once; custom commitments require manual review.
-function conductorResponsibilities(items) {
-  const configured = items.filter(item => item.body?.trim());
-  if (!configured.length) return [];
-  const headings = new Set(CONSENT_TEMPLATE_OPTIONS.map(item => item.title));
-  const sections = new Set();
-  configured.forEach(item => {
-    if (headings.has(item.title?.trim())) sections.add(item.title.trim());
-    const lines = item.body.split('\n');
-    lines.forEach((line, index) => {
-      if ((index === 0 || !lines[index - 1].trim()) && headings.has(line.trim())) sections.add(line.trim());
-    });
-  });
-  return CONSENT_RESPONSIBILITIES.filter(rule => !rule.sections.length || rule.sections.some(section => sections.has(section)));
-}
-
-// Previews audience-specific copies without changing the saved consent or acceptance record.
-// Public pages and downloads continue to use the saved configuration revision.
-function renderConsentDocument(items = []) {
-  // Private editing metadata does not change the participant-facing draft.
-  const presented = forms => forms.map(({ editor_data, ...form }) => form);
-  const draft = JSON.stringify(presented(items)) !== JSON.stringify(presented(state.configValue?.direct?.consents || []));
-  document.querySelectorAll('[data-consent-document]').forEach(target => {
-    const audience = target.dataset.consentDocument;
-    const documentTitle = { participants: 'Information for participants', conductors: 'Information for study conductors', 'data-protection': 'Information for data protection managers' }[audience];
-    const excluded = ['Subject of this study', 'Possible benefit of the study', 'Declaration of consent', 'Communication and privacy rules'];
-    const forms = (audience === 'conductors' ? [] : items)
-      .filter(item => audience !== 'conductors' || !excluded.includes(item.title?.trim()))
-      .map(item => ({ ...item, body: removeDuplicateConsentLabels(consentBodyForAudience(item.body || '', audience, item.title || '')) }))
-      .filter(item => item.body.trim());
-    const content = audience === 'conductors' && items.some(item => item.body?.trim()) ? '' : forms.length
-      ? forms.map(item => `<section>${item.title && !['consent form', 'informed consent form'].includes(item.title.trim().toLowerCase()) ? `<h3>${escapeHtml(item.title)}</h3>` : ''}<div class="document-markdown">${safeMarkdown(item.body)}</div></section>`).join('')
-      : '<p class="muted">Please configure the informed consent form.</p>';
-    const consentUrl = state.experiment?.information_sites?.participants;
-    const consentLink = ['conductors', 'data-protection'].includes(audience) && consentUrl
-      ? `<p><a href="${escapeHtml(consentUrl)}" target="_blank" rel="noopener">View information for participants</a></p>` : '';
-    const responsibilities = audience === 'conductors' ? conductorResponsibilities(items) : [];
-    const todo = responsibilities.length ? `<section><h3>Study-conductor checklist</h3><p>Responsibilities derived from the included template sections. Review additional commitments in edited text. Checks are temporary and reset when this page is reloaded or refreshed. Download the Markdown checklist to keep your own record.</p>${responsibilities.map(rule => `<section><h4>${escapeHtml(rule.title)}</h4><ul style="list-style:none;padding-left:0">${rule.tasks.map(task => `<li><label><input type="checkbox"> ${escapeHtml(task)}</label></li>`).join('')}</ul></section>`).join('')}</section>` : '';
-    target.innerHTML = `<article class="privacy-document"><h2>${escapeHtml(documentTitle)}</h2>${consentLink}${content}${todo}</article>${draft ? '<p class="muted">Draft preview. Save a new revision to update the public page and download.</p>' : ''}`;
-  });
-}
-
-// Reads generated editor fields after edits, generation, or removal for the document preview.
-function previewConsentFromEditor() {
-  const documents = state.documentTemplateDraft || state.configValue?.direct || {};
-  renderConsentDocument(documents.consents || []);
-  renderImprintDocument(documents.imprint?.text || '');
-  renderPrivacyNoticeDocument(documents.privacy_notice?.text || '');
-}
-
 // Refreshes document actions on every selection, including catalogue refreshes.
 function renderPrivacyDocumentLinks() {
   const experiment = state.experiment;
@@ -662,7 +557,7 @@ function renderPrivacyDocumentLinks() {
   });
   document.querySelectorAll('[data-privacy-download]').forEach(link => {
     if (experiment) {
-      link.href = adminPath(state, `/api/admin/experiments/${encodeURIComponent(experiment.experiment_id)}/information/${link.dataset.privacyDownload}/download`);
+      link.href = adminPath(state, `/api/admin/experiments/${encodeURIComponent(experiment.experiment_id)}/information/${link.dataset.privacyDownload}/download${link.dataset.documentFormat === 'json' ? '?format=json' : ''}`);
     } else link.removeAttribute('href');
   });
 }
@@ -1191,9 +1086,9 @@ function setSelectedExperiment(experiment) {
   state.loadedConfigKey = null;
   state.configValue = null;
   state.documentTemplateDraft = null;
-  renderImprintDocument();
-  renderPrivacyNoticeDocument();
-  renderConsentDocument();
+
+
+
   revisionHistory.replaceChildren();
   configRevision.textContent = '';
   configForm.replaceChildren();
@@ -1299,9 +1194,9 @@ async function loadConfigurationSafely() {
     state.loadedConfigKey = null;
     state.configValue = null;
   state.documentTemplateDraft = null;
-    renderImprintDocument();
-    renderPrivacyNoticeDocument();
-    renderConsentDocument();
+
+
+
     configRevision.textContent = 'Unavailable';
     configForm.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
     revisionHistory.innerHTML = '';
@@ -1409,7 +1304,7 @@ function renderConfigurationForm(config, gameYaml = '{}\n') {
   configForm.querySelectorAll('[data-delete-secret]').forEach(button => button.addEventListener('click', () => removeSecret(button.dataset.deleteSecret)));
   configForm.querySelectorAll('[data-secret-placeholder="true"]').forEach(installSecretReplacementInput);
   initializeDocumentTemplateSelection();
-  previewConsentFromEditor();
+
   configForm.querySelectorAll('[data-agent-editor]').forEach(initializeAgentEditor);
   configForm.querySelector('[data-copy-prolific-setup-url]')?.addEventListener('click', event => copyProlificSetupUrl(event.currentTarget));
   configForm.querySelectorAll('[data-config-path], [data-secret-update]').forEach(control => {
@@ -1434,7 +1329,7 @@ async function initializeDocumentTemplateSelection() {
     if (!template) return;
     const { consents, imprint, privacy_notice } = template.documents;
     state.documentTemplateDraft = structuredClone({ consents, imprint, privacy_notice });
-    previewConsentFromEditor();
+
     refreshDraftActivationWarning();
     status.textContent = `Applied “${template.name}” to this draft. Save a new revision to publish.`;
   });
