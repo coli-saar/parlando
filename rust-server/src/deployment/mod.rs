@@ -29,7 +29,7 @@ use axum::{
 };
 use fs2::FileExt;
 pub use package::{
-    check_agent_package, check_archive, is_agent_package, load_agent_package, read_package_bytes,
+    check_agent_package, check_archive, load_agent_package, package_identity, read_package_bytes,
     validate_agent_id, write_agent_archive, write_package_archive, Deployment,
 };
 use package::{
