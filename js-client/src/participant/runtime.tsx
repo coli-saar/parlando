@@ -355,8 +355,10 @@ function ParticipantSession<
           )}
           {publicConfig.consents.map((consent) => (
             <ParticipantConsentForm
-              key={`${consent.id}:${consent.body}`}
+              key={`${consent.id}:${consent.body}:${consent.summary || ""}`}
               consent={consent}
+              informationUrl={apiClient.informationPageUrl("participants")}
+              privacyUrl={apiClient.informationPageUrl("privacy")}
               onChange={(accepted) => setConsentDecisions((current) => ({ ...current, [consent.id]: accepted }))}
             />
           ))}

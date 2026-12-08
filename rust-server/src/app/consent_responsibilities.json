@@ -15,29 +15,32 @@
       "Voluntary participation and withdrawal",
       "Pseudonymized research data collected",
       "Personal information collected",
-      "Data storage"
+      "Data storage",
+      "Other research data"
     ],
     "tasks": [
       "Provide and monitor the stated request contact. Explain which study ID or recruitment identifier participants should supply and verify requests without collecting unnecessary identifiers.",
-      "During the promised two-week pseudonymized period, use the random study-specific ID or separately retained recruitment link to locate research records and handle access, correction, deletion, and withdrawal requests.",
+      "During the pseudonymized period stated in the participant notice, use the random study-specific ID or separately retained recruitment link to locate research records and handle access, correction, deletion, and withdrawal requests.",
       "Resolve pending requests before removing identifying links. Coordinate corrections or deletions across affected records, shared sessions, exports, recipients, and backups as applicable; explain any justified limits and keep an appropriate record of the response.",
       "Apply the stated compensation and stopping rules when participation ends or consent is withdrawn. After genuine anonymization, explain that contributions can no longer be located by identity; separately retained personal records still need their own request procedure."
     ]
   },
   {
     "id": "anonymization",
-    "title": "Two-week anonymization",
+    "title": "Anonymization and study closure",
     "sections": [
       "Pseudonymized research data collected",
       "Data storage",
       "Access, correction, and deletion",
-      "Voluntary participation and withdrawal"
+      "Voluntary participation and withdrawal",
+      "Other research data",
+      "Confidentiality of the data"
     ],
     "tasks": [
-      "Record the participation date and schedule the anonymization deadline promised in the notice (two weeks after participation in the template). Assign a person to carry out and verify the process; Parlando does not run it automatically.",
+      "Schedule and assign the anonymization review according to the study end date and timing promised in the participant notice. Carry out and verify the process; this checklist does not perform it automatically.",
       "Remove links between research records and recruitment identifiers, and review transcripts and other content for names, contact details, and other identifying information. Random IDs alone do not make data anonymous.",
       "Manage identifying links and content in live records, exports, recipients' copies, and backups under the stated policy. Verify that the retained anonymized research data can no longer be linked to a participant.",
-      "Document completion of anonymization without retaining a participant-to-research-data lookup. Keep any separately required consent, recruitment, or payment records under their own purpose, retention, access, and deletion rules."
+      "Document completion of anonymization without retaining a participant-to-research-data lookup. Delete individual consent, recruitment, and payment records according to the purposes and deadlines stated in the notice."
     ]
   },
   {
@@ -69,7 +72,8 @@
     "title": "Collection and recruitment identifiers",
     "sections": [
       "Personal information collected",
-      "Pseudonymized research data collected"
+      "Pseudonymized research data collected",
+      "Other research data"
     ],
     "tasks": [
       "Check the study's enabled collection settings against the notice. Keep recruitment identifiers separate from normal research and corpus exports, use independent random study IDs, and follow the stated recruitment, payment, and request-handling purposes.",
@@ -81,7 +85,8 @@
     "title": "Access and confidentiality",
     "sections": [
       "Confidentiality",
-      "Data storage"
+      "Data storage",
+      "Confidentiality of the data"
     ],
     "tasks": [
       "Restrict research and administrative access to authorized roles. Apply the declared storage-location and security safeguards, retention schedules, and backup arrangements.",
@@ -93,7 +98,8 @@
     "title": "Recipients, transfers, and publication",
     "sections": [
       "Disclosure and publication",
-      "Pseudonymized research data collected"
+      "Pseudonymized research data collected",
+      "Other research data"
     ],
     "tasks": [
       "Verify recipients, service providers, processing regions, transfer arrangements, and publication licenses against the notice. Review research content for identifiability before release; use controlled access until anonymization has been verified.",
@@ -118,7 +124,7 @@
       "Declaration of consent"
     ],
     "tasks": [
-      "Provide the complete versioned participant information before participation, check the stated eligibility requirements, collect the required acceptance, and retain the appropriate consent evidence."
+      "Provide the complete versioned participant information before participation, check the stated eligibility requirements, collect the required acceptance, and delete individual consent evidence at the time stated in the notice."
     ]
   },
   {

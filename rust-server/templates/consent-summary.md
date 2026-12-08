@@ -1,0 +1,13 @@
+### Before you participate
+
+This scientific study collects dialogue and game data to study communication and evaluate AI chatbots. You will play a collaborative game using voice and game controls. Your partner may be another person or an AI chatbot; an AI partner will be explicitly identified. You must be at least 18 years old.
+
+- **Time and payment:** The duration is stated on Prolific. Compensation is {{payment}}. All payments, including bonuses and partial payments, are handled through Prolific under its terms and policies; the study team reviews participation and authorizes payments. Your Prolific ID and completion/payment information are used and shared with Prolific for this purpose. Failed verification is reviewed by the study team, rather than automatically rejected. If you do not start, you receive no compensation.
+- **Your choice:** Participation is voluntary. You can mute your microphone, leave the game, or withdraw without giving a reason. Contact {{email}} with questions, technical problems, or a request to access, correct, or delete your identifiable data before anonymization.
+- **Communication rules:** Keep conversation to the fictional task. Do not share real-world sensitive information, contact details, or credentials. Be respectful. Do not record, identify, copy, or redistribute your partner's communications.
+- **Data collected:** We collect your Prolific ID, completion/payment details, live microphone input, game actions, timing, scores, study identifiers, and message transcripts. Speechmatics processes speech for transcription; Parlando stores final transcripts, not voice recordings. AI speech uses ElevenLabs, which receives the AI's output text and may therefore receive information repeated from the conversation. The full privacy notice explains hosting, provider processing, and retention. Microphones may remain connected for up to one minute after normal completion; mute or leave to stop voice communication.
+- **After the study:** Until {{end date}}, study data is pseudonymized and can be linked to your participation. Afterwards, identifying links and identifying or sensitive content are removed during an anonymization review. Once genuinely anonymized, individual data cannot be located, changed, or deleted. Individual consent records are not retained after anonymization. Verified anonymized research data will be reused and published on {{data platform}} under {{license}}.
+
+Study contact: {{name}}, {{institution}} — {{email}}.
+
+This is a summary. The full informed consent and privacy notice linked below provide the complete information and conditions.

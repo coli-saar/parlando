@@ -3,7 +3,9 @@ import { safeMarkdown } from '../documentMarkdown.mjs';
 
 /** A configured form; acceptance stays one server decision for its exact saved text. */
 interface ConsentFormProps {
-  consent: { id: string; title: string; body: string; required: boolean };
+  consent: { id: string; title: string; body: string; required: boolean; summary?: string };
+  informationUrl?: string;
+  privacyUrl?: string;
   onChange(accepted: boolean): void;
 }
 
@@ -37,10 +39,12 @@ function consentPassages(body: string): ConsentPassage[] {
  * All present declarations must be checked to submit acceptance for the parent form.
  * Forms without recognized declarations receive one acceptance control after the text.
  */
-export function ParticipantConsentForm({ consent, onChange }: ConsentFormProps) {
+export function ParticipantConsentForm({ consent, onChange, informationUrl, privacyUrl }: ConsentFormProps) {
   const id = useId();
   const [checks, setChecks] = useState<Record<number, boolean>>({});
-  const passages = consentPassages(consent.body);
+  const allPassages = consentPassages(consent.body);
+  const shortened = Boolean(consent.summary?.trim() && informationUrl);
+  const passages = shortened ? allPassages.filter(passage => passage.declaration) : allPassages;
   const declarations = passages.flatMap((passage, index) => passage.declaration ? [index] : []);
   const controls = declarations.length ? declarations : [passages.length];
   /** Propagates only aggregate acceptance, so partial acknowledgement cannot admit entry. */
@@ -51,6 +55,10 @@ export function ParticipantConsentForm({ consent, onChange }: ConsentFormProps) 
   };
   return <section className="consent-form" style={{ overflowWrap: 'anywhere', minWidth: 0 }} aria-labelledby={`${id}-title`}>
     <h3 id={`${id}-title`}>{consent.title}{consent.required && ' (required)'}</h3>
+    {shortened && <>
+      <div className="document-markdown" dangerouslySetInnerHTML={{ __html: safeMarkdown(consent.summary!) }} />
+      <p>Please read the <a href={informationUrl} target="_blank" rel="noopener noreferrer">full informed consent</a>{privacyUrl && <> and <a href={privacyUrl} target="_blank" rel="noopener noreferrer">privacy notice</a></>} before deciding whether to participate.</p>
+    </>}
     {passages.map((passage, index) => passage.declaration
       ? <div className="consent-declaration" key={index} style={{ display: 'flex', alignItems: 'baseline', gap: '.5rem' }}>
           <input type="checkbox" checked={Boolean(checks[index])} aria-labelledby={`${id}-${index}`} onChange={event => update(index, event.target.checked)} />

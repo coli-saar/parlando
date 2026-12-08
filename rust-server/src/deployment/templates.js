@@ -1,4 +1,5 @@
 import { createConsentEditor } from './consent-config.js';
+import CONSENT_SUMMARY from './consent-summary.js';
 import CONSENT_TEMPLATES from './consent-templates.js';
 import IMPRINT_TEMPLATES from './imprint-templates.js';
 import PRIVACY_TEMPLATES from './privacy-notice-templates.js';
@@ -41,6 +42,7 @@ export function createTemplateLibrary(root, request, notify) {
   let current = null;
   const drafts = new Map();
   let notices = {};
+  let summaries = [];
   let values = {};
   root.innerHTML = `<p>Create reusable document templates, then apply a saved template in an experiment's configuration. Saving here does not change published experiment pages.</p>
     <form data-library-form>
@@ -66,7 +68,7 @@ export function createTemplateLibrary(root, request, notify) {
   // Returns the hosting variant: `railway` when external hosting is ticked, else `institute`.
   const hosting = () => editors.querySelector('[data-template-hosting]').checked ? 'railway' : 'institute';
 
-  // Captures the three documents as a single reusable snapshot, including field bindings.
+  // Captures the documents and landing summaries as one snapshot with field bindings.
   function read() {
     const notice = key => ({
       [NOTICES[key].selector]: NOTICES[key].templates.some(template => template.id === jurisdiction()) ? jurisdiction() : '',
@@ -75,7 +77,7 @@ export function createTemplateLibrary(root, request, notify) {
     return {
       id: current?.id ?? null, expected_revision: current?.revision ?? 0, name: name.value,
       documents: {
-        consents: Array.from(editors.querySelectorAll('.consent-item')).map(consent.readConsentItem),
+        consents: Array.from(editors.querySelectorAll('.consent-item')).map((item, index) => ({ ...consent.readConsentItem(item), summary: summaries[index].body, summary_editor_data: structuredClone(summaries[index].data) })),
         imprint: notice('imprint'),
         privacy_notice: notice('privacy_notice'),
         hosting: hosting(),
@@ -87,10 +89,11 @@ export function createTemplateLibrary(root, request, notify) {
   // Keeps the current document draft when moving between saved templates.
   function stash() { drafts.set(String(current?.id || ''), read()); }
 
-  // Redraws all three previews from the current linked documents.
+  // Redraws document and landing-summary previews from their linked text.
   function renderPreviews() {
     editors.querySelector('[data-consent-previews]').innerHTML = Array.from(editors.querySelectorAll('.consent-item'), item =>
       `<div class="document-markdown">${consent.renderConsentPreview(item)}</div>`).join('');
+    editors.querySelector('[data-summary-previews]').innerHTML = summaries.map(summary => consent.renderLinkedPreview(summary)).join('');
     for (const key of Object.keys(NOTICES)) {
       editors.querySelector(`[data-notice-preview="${key}"]`).innerHTML = notices[key].body.trim()
         ? consent.renderLinkedPreview(notices[key])
@@ -110,6 +113,10 @@ export function createTemplateLibrary(root, request, notify) {
   // Writes one shared value into every document that binds it.
   function applyValue(key, value) {
     values[key] = value;
+    summaries.forEach((summary, index) => {
+      consent.updateLinkedText(summary, key, value);
+      editors.querySelector(`[data-summary-text="${index}"]`).value = summary.body;
+    });
     consent.setConsentFact(editors.querySelector('[data-consent-editor]'), key, value);
     for (const notice of Object.keys(NOTICES)) {
       consent.updateLinkedText(notices[notice], key, value);
@@ -148,6 +155,7 @@ export function createTemplateLibrary(root, request, notify) {
     const stored = [documents.notice_fields?.privacy_notice, documents.notice_fields?.imprint, documents.consents?.[0]?.editor_data];
     values = Object.assign({}, ...stored.map(data => Object.fromEntries(Object.entries(data?.values || {}).filter(([, value]) => value))));
     values.last_updated ||= today();
+    summaries = (documents.consents?.length ? documents.consents : [{}]).map(item => consent.createLinkedText(item.summary || CONSENT_SUMMARY, item.summary_editor_data));
     name.value = draft?.name ?? record?.name ?? 'Default template';
     select.value = record ? String(record.id) : '';
     const options = [['', 'Select jurisdiction'], ...JURISDICTIONS].map(([id, title]) =>
@@ -160,9 +168,12 @@ export function createTemplateLibrary(root, request, notify) {
         <div class="template-fields" data-notice-fields></div>
         <p class="config-help">Last updated: <strong data-last-updated></strong>, set automatically to the date this document was created.</p>
         ${consent.renderConsentEditor({ path: 'direct.consents' }, documents.consents || [], chosenHosting)}
+        <p class="config-help">Review the landing-page summary whenever you change the full consent, especially data collection. Participants see the summary, links to the full documents, and the original consent declarations.</p>
+        ${summaries.map((summary, index) => `<label>Landing-page summary<textarea rows="12" maxlength="20000" data-summary-text="${index}">${escapeHtml(summary.body)}</textarea></label>`).join('')}
         ${textEditor('imprint')}${textEditor('privacy_notice')}
         <p class="config-help">Changing the jurisdiction replaces both notice drafts with its templates. Changing external hosting also replaces the informed consent, including edits to its data-collection sections. The informed consent’s {{privacy notice URL}} is filled in automatically with each experiment’s own privacy notice page. Replace any other remaining {{placeholders}} directly in the text. Save this template to reuse it in experiments.</p>
       </div></section>
+      <section class="template-section"><h2>Landing-page summary</h2><div class="document-markdown" data-summary-previews></div></section>
       <section class="template-section"><h2>Informed consent</h2><div data-consent-previews></div></section>
       <section class="template-section"><h2>Imprint</h2><div class="document-markdown" data-notice-preview="imprint"></div></section>
       <section class="template-section"><h2>Privacy notice</h2><div class="document-markdown" data-notice-preview="privacy_notice"></div></section>`;
@@ -181,6 +192,9 @@ export function createTemplateLibrary(root, request, notify) {
     const key = event.target.dataset.consentFact || event.target.dataset.noticeField;
     if (key) {
       applyValue(key, event.target.value);
+      renderPreviews();
+    } else if (event.target.matches('[data-summary-text]')) {
+      consent.editLinkedText(summaries[Number(event.target.dataset.summaryText)], event.target.value);
       renderPreviews();
     } else if (event.target.matches('[data-notice-text]')) {
       consent.editLinkedText(notices[event.target.dataset.noticeText], event.target.value);

@@ -126,6 +126,7 @@ fn consent_configuration_hash(config: &ExperimentConfig) -> Result<String, AppEr
             "title": item.title,
             "body": item.body,
             "required": item.required,
+            "summary": item.summary,
         })).collect::<Vec<_>>(),
     });
     let canonical = serde_json::to_string(&presented)
@@ -576,6 +577,7 @@ async fn public_config(State(state): State<Arc<AppState>>) -> Json<PublicConfigR
             .consents
             .iter()
             .map(|item| ConsentItemResponse {
+                summary: item.summary.clone(),
                 id: item.id.clone(),
                 title: item.title.clone(),
                 body: study_sites::fill_privacy_notice_url(&item.body, &privacy_url),

@@ -604,6 +604,7 @@ async fn template_asset(State(host): State<Arc<Host>>, RoutePath(name): RoutePat
     let (parts, _) = request.into_parts();
     admin(&host, &parts)?.browser_session(&parts).await?;
     let body = match name.as_str() {
+        "consent-summary.js" => format!("export default {};", serde_json::to_string(include_str!("../../templates/consent-summary.md")).map_err(internal)?),
         "templates.js" => include_str!("templates.js").to_owned(),
         "templates.css" => return Ok(([(CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("templates.css")).into_response()),
         "consent-config.js" => include_str!("../app/consent_config.mjs").to_owned(),

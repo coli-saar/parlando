@@ -76,6 +76,8 @@ export interface RecruitmentInfo {
 }
 
 export interface ConsentItem {
+  /** Optional landing-page overview; declarations still come from the full body. */
+  summary?: string;
   id: string;
   title: string;
   /** Plain-text consent copy. */

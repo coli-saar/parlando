@@ -20,6 +20,7 @@ pub(super) fn step_five_config() -> ExperimentConfig {
                 body: "Agree?".to_string(),
                 required: true,
                 editor_data: None,
+                ..Default::default()
             }],
         },
         ..ExperimentConfig::default()

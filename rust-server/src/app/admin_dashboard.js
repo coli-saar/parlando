@@ -579,6 +579,28 @@ function consentBodyForAudience(body, audience, title = '') {
   }).join('\n').trim();
 }
 
+// Drops catalogue boundary labels before Markdown headings after audience selection.
+// Keep standalone labels, custom prose and fenced examples; never edit saved forms.
+function removeDuplicateConsentLabels(body) {
+  const lines = body.split('\n');
+  const headings = new Set(CONSENT_TEMPLATE_OPTIONS.map(item => item.title));
+  let fence = null;
+  return lines.filter((line, index) => {
+    const trimmed = line.trim();
+    const marker = trimmed.match(/^(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !trimmed.slice(marker[1].length).trim()) fence = null;
+      return true;
+    }
+    if (!fence && (index === 0 || !lines[index - 1].trim()) && headings.has(trimmed)) {
+      const next = lines.slice(index + 1).find(line => line.trim()) || '';
+      if (/^\s*#{1,6} /.test(next)) return false;
+    }
+    return true;
+  }).join('\n').trim();
+}
+
 // Derives operational tasks from the original consent, including sections omitted from
 // the conductor summary. Tasks are grouped once; custom commitments require manual review.
 function conductorResponsibilities(items) {
@@ -606,18 +628,18 @@ function renderConsentDocument(items = []) {
     const audience = target.dataset.consentDocument;
     const documentTitle = { participants: 'Information for participants', conductors: 'Information for study conductors', 'data-protection': 'Information for data protection managers' }[audience];
     const excluded = ['Subject of this study', 'Possible benefit of the study', 'Declaration of consent', 'Communication and privacy rules'];
-    const forms = items
+    const forms = (audience === 'conductors' ? [] : items)
       .filter(item => audience !== 'conductors' || !excluded.includes(item.title?.trim()))
-      .map(item => ({ ...item, body: consentBodyForAudience(item.body || '', audience, item.title || '') }))
+      .map(item => ({ ...item, body: removeDuplicateConsentLabels(consentBodyForAudience(item.body || '', audience, item.title || '')) }))
       .filter(item => item.body.trim());
-    const content = forms.length
+    const content = audience === 'conductors' && items.some(item => item.body?.trim()) ? '' : forms.length
       ? forms.map(item => `<section>${item.title && !['consent form', 'informed consent form'].includes(item.title.trim().toLowerCase()) ? `<h3>${escapeHtml(item.title)}</h3>` : ''}<div class="document-markdown">${safeMarkdown(item.body)}</div></section>`).join('')
       : '<p class="muted">Please configure the informed consent form.</p>';
     const consentUrl = state.experiment?.information_sites?.participants;
-    const consentLink = audience === 'data-protection' && consentUrl
+    const consentLink = ['conductors', 'data-protection'].includes(audience) && consentUrl
       ? `<p><a href="${escapeHtml(consentUrl)}" target="_blank" rel="noopener">View information for participants</a></p>` : '';
     const responsibilities = audience === 'conductors' ? conductorResponsibilities(items) : [];
-    const todo = responsibilities.length ? `<section><h3>TODO for study conductors</h3><p>Responsibilities derived from the included template sections. Review additional commitments in edited text. This checklist does not perform or track the work.</p>${responsibilities.map(rule => `<section><h4>${escapeHtml(rule.title)}</h4><ul>${rule.tasks.map(task => `<li>${escapeHtml(task)}</li>`).join('')}</ul></section>`).join('')}</section>` : '';
+    const todo = responsibilities.length ? `<section><h3>Study-conductor checklist</h3><p>Responsibilities derived from the included template sections. Review additional commitments in edited text. Checks are temporary and reset when this page is reloaded or refreshed. Download the Markdown checklist to keep your own record.</p>${responsibilities.map(rule => `<section><h4>${escapeHtml(rule.title)}</h4><ul style="list-style:none;padding-left:0">${rule.tasks.map(task => `<li><label><input type="checkbox"> ${escapeHtml(task)}</label></li>`).join('')}</ul></section>`).join('')}</section>` : '';
     target.innerHTML = `<article class="privacy-document"><h2>${escapeHtml(documentTitle)}</h2>${consentLink}${content}${todo}</article>${draft ? '<p class="muted">Draft preview. Save a new revision to update the public page and download.</p>' : ''}`;
   });
 }

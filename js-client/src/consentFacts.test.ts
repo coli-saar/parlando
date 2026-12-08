@@ -101,3 +101,19 @@ it('edits only the collection excerpt while preserving fixed prose and field upd
   expect(saved.body).toContain('Actions and scores.');
   expect(editor.querySelector('script')).toBeNull();
 });
+
+/** Preview-only label suppression keeps heading text, editable ranges and saved bindings intact. */
+it('shows Markdown headings without duplicate plain catalogue labels', () => {
+  const editor = mount();
+  const before = api.readConsentItem(editor.querySelector('.consent-item'));
+  const rendered = preview(editor);
+  expect(Array.from(rendered.querySelectorAll('h3'), heading => heading.textContent)).toEqual(['Personal data', 'Research data']);
+  expect(Array.from(rendered.querySelectorAll('p'), paragraph => paragraph.textContent)).not.toContain('Personal information collected');
+  expect(rendered.textContent).not.toContain('Other research data');
+  expect(rendered.textContent).toContain('Rights');
+  expect(api.readConsentItem(editor.querySelector('.consent-item'))).toEqual(before);
+  type(editor, '[data-consent-collection="informed_consent_personal_information_collected_v1"]', '### Personal data\n\nUpdated {{email}}.');
+  fact(editor, 'email', 'contact@example.org');
+  expect(preview(editor).textContent).toContain('Updated contact@example.org.');
+  expect(preview(editor).textContent).not.toContain('Personal information collected');
+});

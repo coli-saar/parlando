@@ -111,9 +111,15 @@ pub struct ConsentFactBinding {
 pub struct ConsentItemConfig {
     pub id: String,
     pub title: String,
-    /// Plain-text consent copy displayed without HTML interpretation.
+    /// Complete consent Markdown rendered with the shared safe renderer.
     pub body: String,
     pub required: bool,
+    /// Optional Markdown overview shown before the original consent declarations on entry.
+    /// The complete body remains the authoritative participant information document.
+    pub summary: String,
+    /// Private shared-field bindings for the editable landing-page overview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary_editor_data: Option<ConsentEditorData>,
     /// Optional field values and bindings for editing; never substituted at participation time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_data: Option<ConsentEditorData>,
@@ -753,6 +759,20 @@ impl ExperimentConfig {
             if item.body.trim().is_empty() || item.body.chars().count() > 20_000 {
                 bail!("direct consent bodies must contain 1 to 20000 characters");
             }
+            let summary_length = item.summary.chars().count();
+            if summary_length > 20_000 {
+                bail!("Landing-page summary contains {summary_length} characters; the maximum is 20000.");
+            }
+            // Report incomplete template fields separately from length, so a short draft
+            // directs the conductor to the missing study detail rather than to shortening it.
+            if item.summary.contains("{{") || item.summary.contains("}}") {
+                let missing = item.summary.find("{{").map(|start| {
+                    let remaining = &item.summary[start..];
+                    let end = remaining.find("}}").map_or(remaining.len(), |end| end + 2);
+                    remaining[..end].chars().take(200).collect::<String>()
+                }).unwrap_or_else(|| "unmatched }}".to_string());
+                bail!("Landing-page summary contains an unresolved template placeholder: {missing}. Complete the shared study fields or edit the summary in Templates, save it, and apply it to this experiment again.");
+            }
             // The privacy notice link is filled in when the text is shown, so it may remain.
             let unresolved = item.body.replace(PRIVACY_NOTICE_URL_PLACEHOLDER, "");
             if unresolved.contains("{{") || unresolved.contains("}}") {
@@ -931,6 +951,7 @@ mod tests {
             body: "Agree?".to_string(),
             required: true,
             editor_data: None,
+            ..Default::default()
         });
 
         config
@@ -1132,6 +1153,27 @@ mod tests {
         assert!(zero_limit.validate().is_err());
     }
 
+    /// Keeps incomplete summary fields distinct from the actual Unicode character limit.
+    #[test]
+    fn consent_summary_validation_explains_the_actual_problem() {
+        let mut config = valid_config();
+        config.direct.consents = vec![ConsentItemConfig {
+            id: "study".into(), title: "Consent Form".into(), body: "Complete consent.".into(),
+            summary: "Contact {{email}}.".into(), ..Default::default()
+        }];
+        let error = config.validate().unwrap_err().to_string();
+        assert!(error.contains("{{email}}"), "{error}");
+        assert!(!error.contains("20000"), "{error}");
+        config.direct.consents[0].summary = "é".repeat(20_000);
+        config.validate().unwrap();
+        config.direct.consents[0].summary.push('é');
+        let error = config.validate().unwrap_err().to_string();
+        assert!(error.contains("20001 characters"), "{error}");
+        assert!(!error.contains("placeholder"), "{error}");
+        config.direct.consents[0].summary.clear();
+        config.validate().unwrap();
+    }
+
     /// Confirms consent uniqueness, content bounds, and information-link pairing.
     #[test]
     fn validation_checks_consent_and_participant_information_boundaries() {
@@ -1141,12 +1183,15 @@ mod tests {
             body: "b".repeat(20_000),
             required: true,
             editor_data: None,
+            ..Default::default()
         };
         let mut config = valid_config();
         config.direct.consents = vec![valid_item.clone()];
         config.validate().unwrap();
 
         for invalid in [
+            ConsentItemConfig { summary: "{{name}}".into(), ..valid_item.clone() },
+            ConsentItemConfig { summary: "s".repeat(20_001), ..valid_item.clone() },
             ConsentItemConfig {
                 id: " ".to_string(),
                 ..valid_item.clone()

@@ -662,6 +662,9 @@ mod tests {
         documents.consents.push(crate::config::ConsentItemConfig {
             id: "consent".into(), title: "Consent Form".into(), body: "Draft {{name}}".into(),
             required: true, editor_data: Some(crate::config::ConsentEditorData::default()),
+            summary: "Short overview".into(),
+            summary_editor_data: Some(crate::config::ConsentEditorData::default()),
+            ..Default::default()
         });
         let first = store.save_document_template(None, 0, "Study", documents.clone()).await.unwrap().unwrap();
         assert_eq!(first.revision, 1);
@@ -673,6 +676,8 @@ mod tests {
         let saved = reopened.document_templates().await.unwrap();
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].name, "Updated study");
+        assert_eq!(saved[0].documents.consents[0].summary, "Short overview");
+        assert!(saved[0].documents.consents[0].summary_editor_data.is_some());
         assert_eq!(saved[0].documents.imprint.text, "Reviewed imprint");
         assert_eq!(saved[0].documents.notice_fields.as_ref().unwrap().imprint.values["name"], "Alex");
         assert!(saved[0].documents.consents[0].editor_data.is_some());

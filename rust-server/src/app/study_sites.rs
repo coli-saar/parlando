@@ -124,6 +124,42 @@ fn consent_body_for_audience(body: &str, audience: &str, title: &str) -> String 
         .to_owned()
 }
 
+/// Removes catalogue boundary labels only when followed by a Markdown heading.
+/// Run after audience projection: stored labels still delimit sections and TODOs.
+/// Standalone labels, custom prose, and fenced examples remain unchanged.
+fn remove_duplicate_consent_labels(body: &str) -> String {
+    let lines: Vec<_> = body.lines().collect();
+    let headings = consent_section_headings();
+    let mut fence: Option<(char, usize)> = None;
+    lines.iter().enumerate().filter_map(|(index, line)| {
+        let trimmed = line.trim();
+        let marker = trimmed.chars().next().unwrap_or(' ');
+        let run = trimmed.chars().take_while(|ch| *ch == marker).count();
+        if matches!(marker, '`' | '~') && run >= 3 {
+            match fence {
+                None => fence = Some((marker, run)),
+                Some((opening, length)) if opening == marker && run >= length
+                    && trimmed[run..].trim().is_empty() => fence = None,
+                _ => {}
+            }
+            return Some(*line);
+        }
+        if fence.is_none() && (index == 0 || lines[index - 1].trim().is_empty())
+            && headings.contains(&trimmed)
+        {
+            let next = lines[index + 1..].iter().find(|line| !line.trim().is_empty());
+            if let Some(next) = next {
+                let next = next.trim_start();
+                let level = next.chars().take_while(|ch| *ch == '#').count();
+                if (1..=6).contains(&level) && next[level..].starts_with(' ') {
+                    return None;
+                }
+            }
+        }
+        Some(*line)
+    }).collect::<Vec<_>>().join("\n").trim().to_owned()
+}
+
 /// Selects public consent copy once for both HTML pages and Markdown downloads.
 /// With `privacy_url`, the privacy notice link placeholder is filled in for display.
 fn consent_document_forms(audience: &str, config: &Value, privacy_url: Option<&str>) -> Vec<(String, String)> {
@@ -145,6 +181,7 @@ fn consent_document_forms(audience: &str, config: &Value, privacy_url: Option<&s
                 audience,
                 title,
             );
+            let body = remove_duplicate_consent_labels(&body);
             let body = match privacy_url {
                 Some(url) => fill_privacy_notice_url(&body, url),
                 None => body,
@@ -175,7 +212,13 @@ fn conductor_responsibilities(config: &Value) -> Vec<&'static ConsentResponsibil
         serde_json::from_str(include_str!("consent_responsibilities.json"))
             .expect("valid embedded consent responsibilities")
     });
-    let forms = consent_document_forms("participants", config, None);
+    // Read stored section markers before presentation removes duplicate labels.
+    let forms: Vec<_> = config.pointer("/direct/consents").and_then(Value::as_array)
+        .into_iter().flatten().filter_map(|form| {
+            let body = form.get("body").and_then(Value::as_str).unwrap_or("");
+            (!body.trim().is_empty()).then_some((
+                form.get("title").and_then(Value::as_str).unwrap_or(""), body))
+        }).collect();
     if forms.is_empty() {
         return Vec::new();
     }
@@ -205,21 +248,21 @@ fn conductor_responsibilities(config: &Value) -> Vec<&'static ConsentResponsibil
         .collect()
 }
 
-/// Renders informational tasks without interactive controls or implied completion tracking.
+/// Renders locally checkable tasks; completion is intentionally not saved or shared.
 fn conductor_todo_html(config: &Value) -> String {
     let rules = conductor_responsibilities(config);
     if rules.is_empty() {
         return String::new();
     }
-    let mut html = String::from("<section><h2>TODO for study conductors</h2><p>Responsibilities derived from the included template sections. Review additional commitments in edited text. This checklist does not perform or track the work.</p>");
+    let mut html = String::from("<section><h2>Study-conductor checklist</h2><p>Responsibilities derived from the included template sections. Review additional commitments in edited text. Checks are temporary and reset when this page is reloaded or refreshed. Download the Markdown checklist to keep your own record.</p>");
     for rule in rules {
         html.push_str(&format!(
-            "<section data-responsibility=\"{}\"><h3>{}</h3><ul>",
+            "<section data-responsibility=\"{}\"><h3>{}</h3><ul style=\"list-style:none;padding-left:0\">",
             escape_document_text(&rule.id),
             escape_document_text(&rule.title)
         ));
         for task in &rule.tasks {
-            html.push_str(&format!("<li>{}</li>", escape_document_text(task)));
+            html.push_str(&format!("<li><label><input type=\"checkbox\"> {}</label></li>", escape_document_text(task)));
         }
         html.push_str("</ul></section>");
     }
@@ -233,7 +276,7 @@ fn conductor_todo_markdown(config: &Value) -> String {
     if rules.is_empty() {
         return String::new();
     }
-    let mut markdown = String::from("## TODO for study conductors\n\nResponsibilities derived from the included template sections. Review additional commitments in edited text. This checklist does not perform or track the work.\n\n");
+    let mut markdown = String::from("## Study-conductor checklist\n\nResponsibilities derived from the included template sections. Review additional commitments in edited text. Mark completed tasks in your own copy; Parlando does not save completion status.\n\n");
     for rule in rules {
         markdown.push_str(&format!("### {}\n\n", rule.title));
         for task in &rule.tasks {
@@ -275,6 +318,12 @@ fn information_site_markdown(audience: &str, config: &Value, consent_url: &str) 
         return format!("# {}\n\n{}\n", information_document_title(audience), escape_document_text(if audience == "privacy" && text.trim().is_empty() { "Please configure the privacy notice." } else { text }));
     }
     let mut markdown = format!("# {}\n\n", information_document_title(audience));
+    if audience == "conductors" {
+        markdown.push_str(&format!("[View information for participants](<{consent_url}>)\n\n"));
+        let checklist = conductor_todo_markdown(config);
+        markdown.push_str(if checklist.is_empty() { "Please configure the informed consent form.\n" } else { &checklist });
+        return markdown;
+    }
     if audience == "data-protection" {
         markdown.push_str(&format!(
             "[View information for participants](<{consent_url}>)\n\n"
@@ -302,9 +351,6 @@ fn information_site_markdown(audience: &str, config: &Value, consent_url: &str) 
         }
         markdown.push('\n');
     }
-    if audience == "conductors" {
-        markdown.push_str(&conductor_todo_markdown(config));
-    }
     markdown
 }
 
@@ -326,6 +372,13 @@ fn information_site_html(
 ) -> String {
     let enhanced_template = if audience == "imprint" && config.pointer("/direct/imprint/text").and_then(Value::as_str).unwrap_or("").trim().is_empty() { template.to_owned() } else { markdown_document_shell(template, consent_url) };
     let template = enhanced_template.as_str();
+    if audience == "conductors" {
+        let checklist = conductor_todo_html(config);
+        let content = if checklist.is_empty() { "<p>Please configure the informed consent form.</p>" } else { &checklist };
+        return template.replace("{{content}}", &format!(
+            "<main><h1>{}</h1><p><a href=\"{}\">View information for participants</a></p>{content}</main>",
+            information_document_title(audience), escape_document_text(consent_url)));
+    }
     if matches!(audience, "participants" | "conductors" | "data-protection") {
         let mut content = String::new();
         for (title, body) in consent_document_forms(audience, config, privacy_url_from_consent_url(consent_url).as_deref()) {
@@ -338,9 +391,6 @@ fn information_site_html(
         }
         if content.is_empty() {
             content.push_str("<p>Please configure the informed consent form.</p>");
-        }
-        if audience == "conductors" {
-            content.push_str(&conductor_todo_html(config));
         }
         let link = if audience == "data-protection" {
             format!(
@@ -501,7 +551,7 @@ mod tests {
     /// Audience documents preserve form order and escape copy without exposing private fields.
     #[test]
     fn audience_documents_render_public_consent_copy() {
-        for audience in ["participants", "conductors"] {
+        for audience in ["participants"] {
             let template = SITES.iter().find(|(name, _)| *name == audience).unwrap().1;
             let config = json!({"direct": {"consents": [
             {"id": "private-id", "title": "First <form>", "body": "Line one\n<script>literal</script>", "required": true},
@@ -519,6 +569,26 @@ mod tests {
             assert!(!html.contains("private-"));
             assert!(!html.contains("<script>"));
             assert!(!html.contains("{{content}}"));
+        }
+    }
+
+    /// Public pages and downloads omit redundant labels after selecting audience sections.
+    #[test]
+    fn generated_documents_keep_only_markdown_section_headings() {
+        let body = "Subject of this study\n### Subject of this study\n\nStudy purpose.\n\nData storage\n\n### Data storage\n\nStorage details.";
+        let config = json!({"direct": {"consents": [{"title": "Consent Form", "body": body}]}});
+        for audience in ["participants", "conductors", "data-protection"] {
+            let template = SITES.iter().find(|(name, _)| *name == audience).unwrap().1;
+            for output in [information_site_html(audience, template, &config, ""),
+                information_site_markdown(audience, &config, "")] {
+                assert_eq!(output.contains("### Data storage"), audience != "conductors", "{output}");
+                assert!(!output.contains("Data storage\n\n### Data storage"), "{output}");
+                assert!(!output.contains("Subject of this study\n###"), "{output}");
+                assert_eq!(output.contains("Study purpose."), audience == "participants");
+            }
+        }
+        for custom in ["Data storage\nStorage details.", "Custom label\n### Custom heading", "```text\n\nData storage\n### Data storage\n```"] {
+            assert_eq!(remove_duplicate_consent_labels(custom), custom);
         }
     }
 
@@ -566,7 +636,7 @@ mod tests {
                 let expected = if audience == "data-protection" {
                     DATA_PROTECTION_SECTIONS.contains(title)
                 } else {
-                    audience != "conductors" || !CONDUCTOR_EXCLUDED_SECTIONS.contains(title)
+                    audience != "conductors"
                 };
                 assert_eq!(html.contains(&format!("Copy for {title}.")), expected);
                 assert_eq!(
@@ -617,6 +687,24 @@ mod tests {
         assert!(empty.contains(&format!("href=\"{url}\"")));
     }
 
+    /// Checklist derivation uses stored labels even when public prose removes them.
+    #[test]
+    fn conductor_checklist_uses_original_sections_without_repeating_prose() {
+        let body = "Other research data\n### Other research data\n\nPrivate research wording.\n\nData storage\n### Data storage\n\nStorage wording.";
+        let config = json!({"direct": {"consents": [{"title": "Consent Form", "body": body}]}});
+        let ids: Vec<_> = conductor_responsibilities(&config).iter().map(|rule| rule.id.as_str()).collect();
+        for id in ["collection", "anonymization", "requests", "access", "publication"] {
+            assert!(ids.contains(&id), "missing {id}");
+        }
+        let template = SITES.iter().find(|(name, _)| *name == "conductors").unwrap().1;
+        for output in [information_site_html("conductors", template, &config, "/information/participants/"), information_site_markdown("conductors", &config, "/information/participants/")] {
+            assert!(!output.contains("Private research wording."));
+            assert!(!output.contains("Storage wording."));
+            assert!(output.contains("View information for participants"));
+            assert!(output.contains("Anonymization and study closure"));
+        }
+    }
+
     /// TODOs derive from original selected sections, deduplicate groups, and stay conductor-only.
     #[test]
     fn conductor_todos_follow_selected_responsibilities() {
@@ -640,15 +728,18 @@ mod tests {
             let html = information_site_html(audience, template, &config, url);
             let markdown = information_site_markdown(audience, &config, url);
             assert_eq!(
-                html.contains("TODO for study conductors"),
+                html.contains("Study-conductor checklist"),
                 audience == "conductors"
             );
             assert_eq!(
-                markdown.contains("TODO for study conductors"),
+                markdown.contains("Study-conductor checklist"),
                 audience == "conductors"
             );
             if audience == "conductors" {
-                assert!(html.contains("two weeks after participation"));
+                assert!(html.contains("study end date"));
+                assert!(html.contains("<input type=\"checkbox\">"));
+                assert!(html.contains(&format!("href=\"{url}\"")));
+                assert!(!html.contains("Storage details."));
                 assert!(markdown.contains("- [ ]"));
                 assert!(!html.contains("<h2>Declaration of consent</h2>"));
             }
@@ -698,16 +789,16 @@ mod tests {
                 information_document_title(audience)
             )));
             assert!(!html.contains("<h2>Consent Form</h2>"));
-            assert!(markdown.contains("## Personal information collected\n- Contact information"));
-            assert!(markdown.contains("- &lt;script&gt;literal&lt;/script&gt;"));
-            assert!(markdown.contains("## Data storage\nSecure storage."));
+            assert_eq!(markdown.contains("## Personal information collected\n- Contact information"), audience != "conductors");
+            assert_eq!(markdown.contains("- &lt;script&gt;literal&lt;/script&gt;"), audience != "conductors");
+            assert_eq!(markdown.contains("## Data storage\nSecure storage."), audience != "conductors");
             assert_eq!(
                 markdown.contains("Study purpose."),
                 audience == "participants"
             );
             assert_eq!(
                 markdown.contains(&format!("[View information for participants](<{url}>)")),
-                audience == "data-protection"
+                matches!(audience, "data-protection" | "conductors")
             );
             assert!(information_site_markdown(audience, &json!({}), url)
                 .contains("Please configure the informed consent form."));

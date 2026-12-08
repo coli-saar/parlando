@@ -37,9 +37,11 @@ pub struct ParticipantCreateResponse {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ConsentItemResponse {
+    /// Optional short landing-page overview; full consent remains in `body`.
+    pub summary: String,
     pub id: String,
     pub title: String,
-    /// Plain-text consent copy safe to render directly.
+    /// Complete consent Markdown, rendered through the client’s safe Markdown renderer.
     pub body: String,
     pub required: bool,
 }

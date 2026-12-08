@@ -14,11 +14,11 @@ function unit(file: string, names: string[], values: unknown[], exports: string)
 }
 const { createConsentEditor } = unit('app/consent_config.mjs', [], [], 'createConsentEditor');
 const IMPRINTS = [{ id: 'EU', title: 'EU', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.\nAddress: {{full postal address}}\nLegal form: {{if applicable}}\nRegister: {{if applicable}}' }, { id: 'DE', title: 'Germany', body: 'Operator: {{full legal name of the operating institution or individual}}. Contact {{name}}, {{public contact email}}.' }];
-const PRIVACY = [{ id: 'EU', title: 'EU/EEA', description: 'EU scope', body: 'Last reviewed: {{DATE_LAST_REVIEWED}}\nContact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.\nAddress: {{full postal address}}\n:::institute\nHosted by the institute.\n:::\n:::railway\nHosted by Railway for {{Railway backup retention}}.\n:::' }];
+const PRIVACY = [{ id: 'EU', title: 'EU/EEA', description: 'EU scope', body: 'Last updated: {{DATE_LAST_UPDATED}}\nContact {{your name}} at {{your institution}}, {{your email}} until {{end date}}.\nAddress: {{full postal address}}\n:::institute\nHosted by the institute.\n:::\n:::railway\nHosted by Railway for {{Railway backup retention}}.\n:::' }];
 const imprint = unit('app/imprint_config.mjs', ['IMPRINT_TEMPLATES', 'safeMarkdown'], [IMPRINTS, (s: string) => s], 'generateImprint');
 const privacy = unit('app/privacy_notice_config.mjs', ['PRIVACY_TEMPLATES', 'safeMarkdown', 'selectVariant'], [PRIVACY, (s: string) => s, selectVariant], 'generatePrivacyNotice');
 const CONSENTS = [{ id: 'study', title: 'Study', description: 'Study text', body: '{{name}} studies games.\n:::institute\nStored at the institute.\n:::\n:::railway\nStored on Railway.\n:::' }];
-const { createTemplateLibrary } = unit('deployment/templates.js', ['createConsentEditor', 'CONSENT_TEMPLATES', 'IMPRINT_TEMPLATES', 'PRIVACY_TEMPLATES', 'safeMarkdown', 'selectVariant', 'generateImprint', 'generatePrivacyNotice'], [createConsentEditor, CONSENTS, IMPRINTS, PRIVACY, safeMarkdown, selectVariant, imprint.generateImprint, privacy.generatePrivacyNotice], 'createTemplateLibrary');
+const { createTemplateLibrary } = unit('deployment/templates.js', ['CONSENT_SUMMARY', 'createConsentEditor', 'CONSENT_TEMPLATES', 'IMPRINT_TEMPLATES', 'PRIVACY_TEMPLATES', 'safeMarkdown', 'selectVariant', 'generateImprint', 'generatePrivacyNotice'], [readFileSync(resolve(base, '../templates/consent-summary.md'), 'utf8'), createConsentEditor, CONSENTS, IMPRINTS, PRIVACY, safeMarkdown, selectVariant, imprint.generateImprint, privacy.generatePrivacyNotice], 'createTemplateLibrary');
 
 /** Mounts the library against an in-memory template store. */
 function mountLibrary() {
@@ -43,7 +43,7 @@ function mountLibrary() {
   return { root, request, library, text, input, records: () => records };
 }
 
-/** Today's local date in the format the page writes for "last reviewed". */
+/** Today's local date in the format the page writes for "last updated". */
 function today() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -53,7 +53,7 @@ function today() {
 it('places one shared input section above the three document previews', () => {
   const { root } = mountLibrary();
   const sections = Array.from(root.querySelectorAll('.template-section'));
-  expect(sections.map(section => section.querySelector('h2')!.textContent)).toEqual(['Study details', 'Informed consent', 'Imprint', 'Privacy notice']);
+  expect(sections.map(section => section.querySelector('h2')!.textContent)).toEqual(['Study details', 'Landing-page summary', 'Informed consent', 'Imprint', 'Privacy notice']);
   for (const preview of sections.slice(1)) expect(preview.querySelector('input, select, textarea')).toBeNull();
   expect(sections[0].querySelector('[data-consent-editor]')).not.toBeNull();
   expect(root.querySelectorAll('select[data-template-jurisdiction]')).toHaveLength(1);
@@ -119,13 +119,13 @@ it('applies documents to an experiment draft without changing saved configuratio
   expect(fetch).toHaveBeenCalledOnce();
 });
 
-/** Details both notices ask for have one input; "last reviewed" is the creation date. */
+/** Details both notices ask for have one input; "last updated" is the creation date. */
 it('shares notice details, dates new documents, and keeps values across jurisdictions', async () => {
   const { root, text, input, records } = mountLibrary();
   const field = (name: string) => root.querySelector<HTMLTextAreaElement>(`[data-notice-field="notice:${name}"]`)!;
   expect(Array.from(root.querySelectorAll('[data-notice-field]'), item => item.getAttribute('data-notice-field'))).toEqual(['notice:Address', 'notice:Legal form', 'notice:Register']);
-  expect(root.querySelector('[data-last-reviewed]')!.textContent).toBe(today());
-  expect(text('privacy_notice')).toContain(`Last reviewed: ${today()}`);
+  expect(root.querySelector('[data-last-updated]')!.textContent).toBe(today());
+  expect(text('privacy_notice')).toContain(`Last updated: ${today()}`);
   expect(root.querySelector('[data-notice-field*="reviewed" i]')).toBeNull();
   input('[data-notice-field="notice:Address"]', 'Example road 1');
   input('[data-notice-field="notice:Legal form"]', 'University');
@@ -135,7 +135,7 @@ it('shares notice details, dates new documents, and keeps values across jurisdic
   fireEvent.submit(root.querySelector('form')!);
   await waitFor(() => expect(root.querySelector('[data-library-status]')!.textContent).toContain('Template saved'));
   expect(field('Address').value).toBe('Example road 1');
-  expect(records()[0].documents.privacy_notice.text).toContain(`Last reviewed: ${today()}`);
+  expect(records()[0].documents.privacy_notice.text).toContain(`Last updated: ${today()}`);
   input('[data-notice-field="notice:Legal form"]', '');
   expect(text('imprint')).toContain('Legal form: {{if applicable}}\nRegister: Registration 123');
   input('[data-consent-fact="name"]', 'Alex');
@@ -195,4 +195,22 @@ it('switches documents to the Railway variant and saves the hosting choice', asy
   expect(records()[0].documents.hosting).toBe('railway');
   expect(records()[0].documents.consents[0].body).toContain('Stored on Railway.');
   expect(root.querySelector<HTMLInputElement>('[data-template-hosting]')!.checked).toBe(true);
+});
+
+/** The short version shares facts but keeps conductor edits across save and reopening. */
+it('saves an editable summary with shared facts and restores its bindings', async () => {
+  const { root, library, input, records } = mountLibrary();
+  await library.refresh();
+  input('[data-consent-fact="name"]', 'Alex');
+  input('[data-consent-fact="payment"]', '€14 per hour');
+  const field = root.querySelector<HTMLTextAreaElement>('[data-summary-text="0"]')!;
+  expect(field.value).toContain('€14 per hour');
+  expect(field.value).toContain('Alex');
+  input('[data-summary-text="0"]', field.value + '\nStudy-specific clarification.');
+  fireEvent.submit(root.querySelector('form')!);
+  await waitFor(() => expect(records()).toHaveLength(1));
+  expect(records()[0].documents.consents[0].summary).toContain('Study-specific clarification.');
+  input('[data-consent-fact="name"]', 'Sam');
+  expect(root.querySelector('[data-summary-previews]')!.textContent).toContain('Sam');
+  expect(field.value).toContain('Study-specific clarification.');
 });
