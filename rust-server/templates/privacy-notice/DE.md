@@ -145,7 +145,7 @@ The study does not ask for special categories of personal data, such as informat
 
 #### German data protection law
 
-As a public body of the Saarland, Saarland University is subject to the GDPR and the Saarland Data Protection Act (Saarländisches Datenschutzgesetz, SDSG). This study relies on your consent as described above. It does not rely on a statutory research exemption, and none of your rights are restricted.
+As a public body of the Saarland, Saarland University is subject to the GDPR and the Saarland Data Protection Act (Saarländisches Datenschutzgesetz, SDSG). This study relies on your consent as described above. It does not invoke a statutory research exemption to restrict your rights. The identification requirements in Article 11 GDPR are explained under “Your rights” below.
 
 #### International transfers
 
@@ -173,6 +173,8 @@ To request access, correction, deletion, or withdrawal of consent, email {{study
 
 Please submit requests concerning research contributions before the planned anonymization at the end of the study ({{end date}}). After anonymization, there is no means to access, modify or delete individual records; only the anonymized dataset as a whole can be accessed.
 Recruitment verification is handled through Prolific. For requests concerning study data, the study conductor matches the supplied participant identifier to the study record and, where needed, confirms the request through the participant’s Prolific account.
+
+Under [Article 11 GDPR (DSGVO)](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng/), we need not retain or collect additional identifying information solely to comply with the GDPR when identification is unnecessary for our processing purposes. If we can demonstrate that we cannot identify you, we will inform you where possible. In that case, Articles 15–20 do not apply unless you provide additional information enabling identification. Pseudonymization alone does not establish this condition: we must consider available identifiers and other means of linking records to you. This is distinct from genuine anonymization.
 
 For questions or concerns about how your personal data are handled, contact {{institute}} at {{email}}. This is the study’s internal contact, not an independent supervisory authority.
 

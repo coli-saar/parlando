@@ -177,9 +177,9 @@ async fn compiled_game_router_hosts_multiple_experiments() {
         assert_eq!(content_type.as_deref(), Some("text/html; charset=utf-8"));
         if matches!(audience, "participants" | "conductors" | "data-protection") {
             assert!(body.contains("/e/primary/information/document-markdown.js"));
-            if audience != "data-protection" { assert!(body.contains("data-study-markdown")); }
+            if audience == "participants" { assert!(body.contains("data-study-markdown")); }
             assert!(body.contains(if audience == "participants" { "Information for participants" } else { "Information for " }));
-            if audience == "data-protection" {
+            if matches!(audience, "data-protection" | "conductors") {
                 assert!(!body.contains("Agree?"));
                 assert!(body.contains("View information for participants"));
                 assert!(body.contains("/e/primary/information/participants/"));
@@ -214,7 +214,7 @@ async fn compiled_game_router_hosts_multiple_experiments() {
             .oneshot(
                 Request::builder()
                     .uri(&download_path)
-                    .header(http::header::COOKIE, cookie)
+                    .header(http::header::COOKIE, cookie.clone())
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -231,6 +231,18 @@ async fn compiled_game_router_hosts_multiple_experiments() {
         );
         let downloaded = to_bytes(download.into_body(), usize::MAX).await.unwrap();
         let markdown = String::from_utf8(downloaded.to_vec()).unwrap();
+        let json_download = router.clone().oneshot(Request::builder()
+            .uri(format!("{download_path}?format=json"))
+            .header(http::header::COOKIE, cookie)
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(json_download.status(), StatusCode::OK);
+        assert_eq!(json_download.headers()[http::header::CONTENT_TYPE], "application/json; charset=utf-8");
+        assert_eq!(json_download.headers()[http::header::CONTENT_DISPOSITION], format!("attachment; filename=\"primary-{audience}.json\""));
+        let bytes = to_bytes(json_download.into_body(), usize::MAX).await.unwrap();
+        let document: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(document["content"], markdown);
+        assert_eq!(document["document"], audience);
+
         assert!(!markdown.contains("<html"));
         if audience == "privacy" {
             assert!(markdown.starts_with("# Privacy notice"));
@@ -238,7 +250,7 @@ async fn compiled_game_router_hosts_multiple_experiments() {
             assert!(markdown.starts_with("# Imprint"));
         } else {
             assert!(markdown.starts_with(if audience == "participants" { "# Information for participants" } else { "# Information for " }));
-            if audience == "data-protection" {
+            if matches!(audience, "data-protection" | "conductors") {
                 assert!(markdown.contains("[View information for participants](<"));
                 assert!(!markdown.contains("Agree?"));
             } else {
