@@ -254,6 +254,10 @@ Diese Funktion wahrt den gemeinsamen Spielverlauf und die Daten der anderen Roll
 
 Da die Teilnehmerkennung nur innerhalb eines Experiments gilt, entfällt mit der Löschung ihrer Rekrutierungszuordnung und der internen Teilnehmerkennung die von Parlando bereitgestellte Identifizierungsmöglichkeit. Dies lässt die gesondert zu prüfenden Grenzen unberührt: noch vorhandene Backups oder außerhalb Parlandos geführte Zuordnungslisten sowie identifizierende Angaben im freien Dialoginhalt können weiterhin eine Zuordnung ermöglichen und müssen nach dem lokalen Lösch- und Veröffentlichungskonzept behandelt werden.
 
+### Identifizierung bei Betroffenenanfragen (Art. 11 DSGVO)
+
+Ist eine Identifizierung für die Verarbeitungszwecke nicht erforderlich, verlangt [Art. 11 DSGVO](https://eur-lex.europa.eu/eli/reg/2016/679/oj?locale=de) keine zusätzlichen Identifizierungsdaten allein zur Einhaltung der DSGVO. Kann die verantwortliche Stelle nachweisen, dass sie die betroffene Person nicht identifizieren kann, teilt sie ihr dies nach Möglichkeit mit. Dann gelten Art. 15–20 nicht, außer die Person stellt zusätzliche Informationen bereit, die ihre Identifizierung ermöglichen. Pseudonymisierung allein genügt hierfür nicht; vorhandene Kennungen und andere Zuordnungsmöglichkeiten sind zu berücksichtigen. Diese Regelung ist von echter Anonymisierung zu unterscheiden.
+
 ## 14. Datenschutzstatus der Installation
 
 Der Adminbereich erzeugt einen als Markdown oder JSON herunterladbaren Datenschutzstatus. Er enthält keine Secrets und weist aus:

@@ -52,6 +52,7 @@ pub fn contract_config() -> ExperimentConfig {
                 title: "Contract consent".to_string(),
                 body: "I agree to the deterministic contract fixture.".to_string(),
                 required: true,
+                ..ConsentItemConfig::default()
             }],
         },
         agents: AgentsConfig {
