@@ -352,6 +352,7 @@ fn config(mode: AgentsMode) -> ExperimentConfig {
                 title: "Study consent".to_string(),
                 body: "I agree".to_string(),
                 required: true,
+                ..ConsentItemConfig::default()
             }],
             ..DirectConfig::default()
         },
